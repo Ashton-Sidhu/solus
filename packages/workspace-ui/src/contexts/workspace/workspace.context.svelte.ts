@@ -1786,8 +1786,7 @@ export class WorkspaceContext implements SurfaceContext {
 
 
   get settingsTab(): SettingsTab {
-    const tab = this.router.params('settings')?.tab ?? 'general'
-    return tab === 'projects' ? 'providers' : tab
+    return this.router.params('settings')?.tab ?? 'general'
   }
 
   get settingsProjectCwd(): string | null {
@@ -1813,7 +1812,7 @@ export class WorkspaceContext implements SurfaceContext {
   }
 
   selectSettingsTab(tab: SettingsTab) {
-    this.router.navigate({ name: 'settings', params: { tab: tab === 'projects' ? 'providers' : tab, projectCwd: this.settingsProjectCwd ?? undefined } }, { replace: true })
+    this.router.navigate({ name: 'settings', params: { tab, projectCwd: this.settingsProjectCwd ?? undefined } }, { replace: true })
   }
 
 

@@ -29,7 +29,6 @@ export const settingsSectionLoaders = {
   'webhooks': () => import('../../webhooks/SettingsTabWebhooks.svelte'),
   'vault': () => import('../../vault/SettingsTabVault.svelte'),
   'keybindings': () => import('../SettingsTabKeybindings.svelte'),
-  projects: () => import('../SettingsTabProviders.svelte'),
 }
 
 type SettingsSectionName = keyof typeof settingsSectionLoaders

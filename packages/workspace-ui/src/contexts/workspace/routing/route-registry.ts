@@ -35,7 +35,6 @@ export type SettingsTab =
   | 'voice'
   | 'telemetry'
   | 'experimental'
-  | 'projects'
   | 'keybindings'
   | 'webhooks'
   | 'vault'
@@ -66,7 +65,6 @@ const SETTINGS_TABS: ReadonlySet<string> = new Set<SettingsTab>([
   'voice',
   'telemetry',
   'experimental',
-  'projects',
   'keybindings',
   'webhooks',
   'vault',
@@ -288,8 +286,9 @@ export const ROUTES: RouteTable = {
       const [tab, ...cwd] = s.split('/')
       let settingsTab: SettingsTab | undefined
       if (tab) {
-        if (!isSettingsTab(tab)) return null
-        settingsTab = tab === 'projects' ? 'providers' : tab
+        const named = tab === 'projects' ? 'providers' : tab
+        if (!isSettingsTab(named)) return null
+        settingsTab = named
       }
       const rest = optional(cwd.join('/'))
       if (settingsTab === 'webhooks') return rest ? { tab: settingsTab, webhooks: rest } : { tab: settingsTab }
@@ -304,7 +303,7 @@ export const ROUTES: RouteTable = {
       if (p.tab === 'webhooks') return p.webhooks ? `webhooks/${p.webhooks}` : 'webhooks'
       if (p.tab === 'mcp' && p.project) return `mcp/${MCP_PROJECT_SCOPE}${p.project}`
       if (p.tab === 'sharing' || p.tab === 'cloud') return p.host ? `${p.tab}/${p.host}` : p.tab
-      return p.projectCwd ? `${p.tab === 'projects' ? 'providers' : p.tab ?? 'providers'}/${p.projectCwd}` : p.tab === 'projects' ? 'providers' : p.tab ?? ''
+      return p.projectCwd ? `${p.tab ?? 'providers'}/${p.projectCwd}` : p.tab ?? ''
     },
     placement: 'destination',
     component: () => import('../../../components/settings/SettingsDialog.svelte'),
