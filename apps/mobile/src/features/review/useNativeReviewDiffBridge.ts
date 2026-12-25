@@ -29,7 +29,7 @@ export function useNativeReviewDiffBridge(input: {
     viewedFileIds,
   } = input;
   const { nativeReviewDiffStyle } = useAppearanceCodeSurface();
-  const { themeAppearance: scheme, themeId } = useAppearancePreferences();
+  const { themeAppearance: scheme } = useAppearancePreferences();
   const appTheme = useUniwindTheme();
   const [surfaceGeneration, setSurfaceGeneration] = useState(0);
   const hasMountedContentRef = useRef(false);
@@ -113,7 +113,6 @@ export function useNativeReviewDiffBridge(input: {
   };
 
   return {
-    themeId,
     theme,
     rowsJson,
     collapsedFileIdsJson,

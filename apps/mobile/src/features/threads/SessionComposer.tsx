@@ -5,13 +5,12 @@ import { seatProviderSchema } from "@solus/contracts/seats";
 import { AGENT_LABELS, isSessionBusyStatus } from "@solus/contracts/types";
 import { videoMimeType } from "@solus/contracts/media-types";
 import type { ConversationMeta, ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import { useConversationMeta, useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
+import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import {
   selectAttachments,
   selectFailedAttachments,
   selectHostAttachmentCount,
   selectIsBusy,
-  selectIsCompacting,
   selectIsSteerable,
   selectMediaOrder,
   selectPendingImages,
@@ -110,10 +109,8 @@ export const SessionComposer = memo(function SessionComposer(props: SessionCompo
   const workingDirectory = useConversationMeta(store, selectWorkingDirectory);
   const busy = useConversationMeta(store, selectIsBusy);
   const steerable = useConversationMeta(store, selectIsSteerable);
-  const isCompacting = useConversationMeta(store, selectIsCompacting);
   const queueHeld = useConversationMeta(store, selectQueueHeld);
   const othersTurnAuthor = useConversationMeta(store, useMemo(() => selectOthersTurnAuthor(store), [store]));
-  const hasCompactablePrompt = useFeedSummary(store.feed).hasCompactablePrompt;
   const machine = useHostMachine(hostId);
   const edit = actions.edit;
   const seatProvider = seatProviderSchema.safeParse(provider);
@@ -147,9 +144,7 @@ export const SessionComposer = memo(function SessionComposer(props: SessionCompo
       contentMaxWidth={props.contentMaxWidth}
       draftControls={props.draftControls}
       connectionState={props.connectionState}
-      compactBeforeSend={null}
       connectToSend={connectToSend}
-      hasCompactableConversation={hasCompactablePrompt && !isCompacting}
       redirectsApproval={props.redirectsApproval}
       canStopThread={props.canStop}
       sendBlockedReason={props.sendBlockedReason}

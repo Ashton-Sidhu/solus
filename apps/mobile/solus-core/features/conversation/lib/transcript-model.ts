@@ -156,7 +156,6 @@ export class TranscriptModel {
     update: (item) => this.replace(item),
   })
   private streamTarget: string | null = null
-  get isCompacting(): boolean { return this.runningCompactionId !== null }
   private runningCompactionId: string | null = null
   private proseSinceUser = false
   private lastResponseId: string | null = null

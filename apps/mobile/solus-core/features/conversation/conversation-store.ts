@@ -22,7 +22,6 @@ export interface FeedChange {
 }
 
 export interface ConversationMeta {
-  isCompacting: boolean
   goal: ThreadGoal | null
   phase: ConversationPhase
   status: SessionStatus
@@ -211,7 +210,6 @@ export class ConversationStore {
       pendingText: this.controller.pendingText,
       canStopTurn: this.controller.canStopTurn,
       backgroundWorkRunning: model.backgroundWorkRunning,
-      isCompacting: model.isCompacting,
       goal: this.controller.threadGoal.goal,
       permissions: model.permissions,
       questions: keepSameItems(previous?.questions, this.controller.requestAnswers.visibleQuestions(model.questions)),

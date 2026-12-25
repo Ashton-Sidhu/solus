@@ -34,7 +34,6 @@ export interface FeedSummary {
   readonly lastTurnAt: number
   readonly hasRows: boolean
   readonly hasPrompt: boolean
-  readonly hasCompactablePrompt: boolean
   readonly latestPromptId: string | null
   readonly isWorking: boolean
 }
@@ -57,7 +56,6 @@ interface BuiltTurn {
   resources?: TurnResources
   isStale: boolean
   isOwnPrompt: boolean
-  isCompactablePrompt: boolean
   rows: readonly FeedRow[]
   groupedHead: UserRow | null
   rowStart: number
@@ -65,7 +63,7 @@ interface BuiltTurn {
 
 const IDLE_STATE: FeedSourceState = { isBusy: false, historyGapOrdinal: null, queued: [] }
 const NO_ROWS: readonly FeedRow[] = []
-const EMPTY_SUMMARY: FeedSummary = { lastTurnAt: 0, hasRows: false, hasPrompt: false, hasCompactablePrompt: false, latestPromptId: null, isWorking: false }
+const EMPTY_SUMMARY: FeedSummary = { lastTurnAt: 0, hasRows: false, hasPrompt: false, latestPromptId: null, isWorking: false }
 
 export function staticFeedSource(sessionId: string, model: { readonly order: readonly string[]; readonly items: ReadonlyMap<string, TranscriptItem> }): FeedSource {
   return {
@@ -327,7 +325,7 @@ export class ConversationFeed {
         current = held ? { ...held, ids: [], index: turnIndex } : {
           index: turnIndex, key, promptId, afterGap: false, nextPromptAt: Infinity, nextStartedAt: null, ids: [], grouped: [], turns: [], isAwaitingInput: false,
           isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
-          isOwnPrompt: false, isCompactablePrompt: false, groupedHead: null, rowStart: 0, rows: NO_ROWS,
+          isOwnPrompt: false, groupedHead: null, rowStart: 0, rows: NO_ROWS,
         }
         current.afterGap = index === gapIndex
         turns.push(current)
@@ -421,7 +419,6 @@ export class ConversationFeed {
       built.visibility = this.visibility
       built.isStale = false
       built.isOwnPrompt = !!prompt && !prompt.sender && !hostNoticeKind(prompt)
-      built.isCompactablePrompt = !!prompt && !prompt.isCompactCommand && !prompt.monitor
     }
     this.assemble(firstBuilt, latestPromptId, isWorking)
   }
@@ -468,12 +465,11 @@ export class ConversationFeed {
     }
     const hasRows = length > 0
     for (const row of tail) append(row)
-    const hasCompactablePrompt = turns.some((built) => built.isCompactablePrompt)
     const summary = this.summaryValue
     const lastTurnAt = turns.at(-1)?.turns.at(-1)?.startedAt ?? 0
     const summaryChanged = summary.lastTurnAt !== lastTurnAt || summary.hasRows !== hasRows || summary.hasPrompt !== (latestPromptId !== null)
-      || summary.hasCompactablePrompt !== hasCompactablePrompt || summary.latestPromptId !== latestPromptId || summary.isWorking !== isWorking
-    if (summaryChanged) this.summaryValue = { lastTurnAt, hasRows, hasPrompt: latestPromptId !== null, hasCompactablePrompt, latestPromptId, isWorking }
+      || summary.latestPromptId !== latestPromptId || summary.isWorking !== isWorking
+    if (summaryChanged) this.summaryValue = { lastTurnAt, hasRows, hasPrompt: latestPromptId !== null, latestPromptId, isWorking }
     const rowsChanged = rows !== undefined || length !== held.length
     if (rowsChanged) this.rowsValue = rows ?? held.slice(0, length)
     if (rowsChanged || summaryChanged) this.changes.notify()

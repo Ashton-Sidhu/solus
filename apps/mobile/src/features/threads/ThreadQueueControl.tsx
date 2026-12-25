@@ -85,11 +85,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
         : queue.entries.map((entry) => ({
             entry,
             attachments: hostQueueAttachments(entry)
-              .map((attachment) =>
-                queueChatAttachment(attachment, resolveQueueImage(store), target.threadId),
-            ),
+              .map((attachment) => queueChatAttachment(attachment, resolveQueueImage(store))),
           })),
-    [store, queue, target.threadId],
+    [store, queue],
   );
 
   const hadQueuedRuns = useRef(queuedRuns.length > 0);

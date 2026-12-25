@@ -99,8 +99,6 @@ function settled(
   };
 }
 
-const DRAFT_TOOLBAR_ENTERING = toolbarFlip(90, 0);
-const DRAFT_TOOLBAR_EXITING = toolbarFlip(0, 90);
 const DICTATION_TOOLBAR_ENTERING = toolbarFlip(-90, 0);
 const DICTATION_TOOLBAR_EXITING = toolbarFlip(0, -90);
 const WAVEFORM_BAR_HEIGHT = 32;
@@ -167,20 +165,13 @@ export function ComposerDictationDraftContent(props: {
 
 export function ComposerDictationToolbar(props: {
   readonly children: ReactNode;
-  readonly showsDictation: boolean;
   readonly visible?: boolean;
   readonly onShown?: () => void;
   readonly onHidden?: () => void;
 }) {
   const reducedMotion = useReducedMotion();
-  const entering = settled(
-    props.showsDictation ? DICTATION_TOOLBAR_ENTERING : DRAFT_TOOLBAR_ENTERING,
-    props.onShown,
-  );
-  const exiting = settled(
-    props.showsDictation ? DICTATION_TOOLBAR_EXITING : DRAFT_TOOLBAR_EXITING,
-    props.onHidden,
-  );
+  const entering = settled(DICTATION_TOOLBAR_ENTERING, props.onShown);
+  const exiting = settled(DICTATION_TOOLBAR_EXITING, props.onHidden);
   const shown = props.visible !== false;
   const reportShown = useEffectEvent(() => props.onShown?.());
   const reportHidden = useEffectEvent(() => props.onHidden?.());
@@ -197,7 +188,6 @@ export function ComposerDictationToolbar(props: {
     <View className="relative h-[44px] overflow-hidden">
       {props.visible !== false ? (
         <Animated.View
-          key={props.showsDictation ? "dictation" : "draft"}
           className="absolute inset-0"
           entering={reducedMotion ? undefined : entering}
           exiting={reducedMotion ? undefined : exiting}
@@ -433,12 +423,11 @@ export function ComposerDictationStatus(props: {
     opacity: withTiming(recording ? 0 : 1, DICTATION_TIMING),
   }));
 
-  if (!props.presentation.statusLabel || props.presentation.statusKind === "error") return null;
   return (
     <View className="relative h-11 min-w-0 flex-1 justify-center">
       <View
         accessible
-        accessibilityLabel={props.presentation.statusLabel}
+        accessibilityLabel={props.presentation.statusLabel ?? undefined}
         accessibilityLiveRegion={props.phase === "recording" ? "none" : "polite"}
         className="h-11"
       >
@@ -465,7 +454,6 @@ export function ComposerDictationCancelAction(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  if (props.presentation.leadingAction !== "cancel") return null;
   return (
     <VoiceActionButton
       size={props.size}
@@ -484,33 +472,25 @@ export function ComposerDictationPrimaryAction({
   readonly size?: "regular" | "large";
   readonly state: VoiceInputState;
   readonly presentation: VoiceComposerPresentation;
-  readonly isAvailable: boolean;
-  readonly disabled?: boolean;
-  readonly onStart: () => void;
   readonly onConfirm: () => void;
-  readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  if (props.presentation.trailingAction === "confirm") {
-    return (
-      <VoiceActionButton
-        ref={ref}
-        size={props.size}
-        accessibilityLabel={
-          props.presentation.confirmationEnabled
-            ? props.state.rawAudio ? gt("Attach recording") : gt("Finish dictation")
-            : (props.presentation.statusLabel ?? gt("Preparing voice input"))
-        }
-        disabled={!props.presentation.confirmationEnabled}
-        icon="checkmark"
-        loading={!props.presentation.confirmationEnabled}
-        onPress={props.onConfirm}
-        variant="primary"
-      />
-    );
-  }
-
-  return <ComposerDictationStartAction ref={ref} {...props} />;
+  return (
+    <VoiceActionButton
+      ref={ref}
+      size={props.size}
+      accessibilityLabel={
+        props.presentation.confirmationEnabled
+          ? props.state.rawAudio ? gt("Attach recording") : gt("Finish dictation")
+          : (props.presentation.statusLabel ?? gt("Preparing voice input"))
+      }
+      disabled={!props.presentation.confirmationEnabled}
+      icon="checkmark"
+      loading={!props.presentation.confirmationEnabled}
+      onPress={props.onConfirm}
+      variant="primary"
+    />
+  );
 }
 
 export function ComposerDictationStartAction({

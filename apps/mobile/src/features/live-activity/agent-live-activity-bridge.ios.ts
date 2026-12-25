@@ -1,10 +1,6 @@
-import {
-  getAgentLiveActivities,
-  startAgentLiveActivity,
-} from "../agent-awareness/agentLiveActivity";
 import Constants from "expo-constants";
 import type { LiveActivity } from "expo-widgets";
-import type { AgentActivityProps } from "../../widgets/AgentActivity";
+import AgentActivity, { type AgentActivityProps } from "../../widgets/AgentActivity";
 import type {
   LiveActivityBridge,
   LiveActivityHandle,
@@ -43,9 +39,9 @@ function handleOf(
 }
 
 export const agentLiveActivityBridge: LiveActivityBridge = {
-  instances: () => getAgentLiveActivities().map(handleOf),
+  instances: () => AgentActivity.getInstances().map(handleOf),
   start: (props, staleDate) => {
-    const activity = startAgentLiveActivity({ ...props, appScheme }, staleDate);
+    const activity = AgentActivity.start({ ...props, appScheme }, undefined, staleDate);
     return activity ? handleOf(activity) : null;
   },
 };

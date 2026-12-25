@@ -65,7 +65,7 @@ export function beginHostQueuedRunEdit(
       context,
       hostRevision: entry.revision ?? 0,
       existingAttachments: hostQueueAttachments(entry).map((attachment) =>
-        queueChatAttachment(attachment, resolvePath, sessionId),
+        queueChatAttachment(attachment, resolvePath),
       ),
       hostInitialModel: entry.provider && entry.modelConfig
         ? { provider: entry.provider, modelConfig: entry.modelConfig }

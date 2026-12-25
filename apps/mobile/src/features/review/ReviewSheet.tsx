@@ -57,7 +57,6 @@ import { useReviewCommentSelectionController } from "./useReviewCommentSelection
 import { resolveReviewAvailability } from "./reviewAvailability";
 import { resolveSelectedReviewFileId } from "./reviewPaneSelection";
 import { buildReviewSectionMenu } from "./review-section-menu";
-import { reportShowcaseSceneRendered } from "../showcase/showcaseRenderSignal";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 function ReviewHeader(
@@ -193,8 +192,6 @@ function ReviewHeader(
     />
   );
 }
-
-const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
 const ReviewNotice = function ReviewNotice(props: { readonly notice: string }) {
   return (
@@ -484,7 +481,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
   });
   const NativeReviewDiffView = resolveNativeReviewDiffView();
   const nativeReviewDiffViewRef = useRef<NativeReviewDiffViewHandle>(null);
-  const showcasedReviewDrawRef = useRef<string | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const handlePullToRefresh = async () => {
     setIsPullRefreshing(true);
@@ -529,10 +525,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
     selectedRowIds: commentSelection.selectedRowIds,
     canHighlight: parsedDiff.kind === "files",
   });
-  const showcaseReviewKey =
-    SHOWCASE_ENABLED && parsedDiff.kind === "files"
-      ? `${reviewKey}:${selectedSection.id}:${nativeBridge.tokensResetKey}:${nativeBridge.themeId}`
-      : null;
   const handleNativeDebug = (event: NativeSyntheticEvent<Record<string, unknown>>) => {
     nativeBridge.onDebug(event);
     if (filePath && selectedSection.kind === "session" && linkedPath.current !== filePath &&
@@ -543,15 +535,6 @@ function SessionReview(props: ReviewSheetProps & { controller: ConversationContr
         void handleSelectFile(file.id);
       }
     }
-    if (
-      showcaseReviewKey === null ||
-      showcasedReviewDrawRef.current === showcaseReviewKey ||
-      !isNativeReviewDiffDrawEvent(event.nativeEvent)
-    ) {
-      return;
-    }
-    showcasedReviewDrawRef.current = showcaseReviewKey;
-    reportShowcaseSceneRendered({ scene: "review", themeId: nativeBridge.themeId });
   };
 
   const handleSelectRepository = (key: string | null) => {

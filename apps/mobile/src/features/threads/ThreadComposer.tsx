@@ -70,10 +70,8 @@ import {
 import { fileRoutePathSegments } from "../files/filePath";
 import {
   ComposerActionButton,
-  ComposerInlineControl,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
-import { formatTokens } from "@solus-mobile/lib/shared/usageFormat";
 import { ComposerModelControl } from "../../components/ComposerModelControl";
 import {
   composerStripAttachments,
@@ -132,12 +130,6 @@ export interface ThreadComposerProps {
   readonly draftControls?: ReactNode;
   readonly bottomInset?: number;
   readonly connectionState: HostConnectionPhase;
-  readonly hasCompactableConversation: boolean;
-  readonly compactBeforeSend?: {
-    readonly tokens: number;
-    readonly keepFullHistory: boolean;
-    readonly toggleKeepFullHistory: () => void;
-  } | null;
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
   readonly sendBlockedReason?: string | null;
@@ -651,32 +643,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     </View>
   );
 
-  const compactBeforeSend =
-    props.compactBeforeSend && !showResumeAction && queuedEdit === null
-      ? props.compactBeforeSend
-      : null;
-  const compactTokens = compactBeforeSend ? formatTokens(compactBeforeSend.tokens) : null;
-  const compactControl =
-    compactBeforeSend && compactTokens !== null ? (
-      <ComposerInlineControl
-        size={controlSize}
-        icon="arrow.down.right.and.arrow.up.left"
-        label={compactTokens}
-        selected={!compactBeforeSend.keepFullHistory}
-        showChevron={false}
-        disabled={!props.canOperateThread}
-        accessibilityLabel={
-          compactBeforeSend.keepFullHistory
-            ? gt("Next send keeps all {tokens} tokens of history", { tokens: compactTokens })
-            : gt("Next send compacts {tokens} tokens of history first", { tokens: compactTokens })
-        }
-        accessibilityHint={
-          compactBeforeSend.keepFullHistory ? gt("Compacts first") : gt("Keeps the full history")
-        }
-        onPress={compactBeforeSend.toggleKeepFullHistory}
-      />
-    ) : null;
-
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
@@ -761,12 +727,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
                 style={[
-                  {
-                    minWidth:
-                      compactEditor.isExpanded || compactControl !== null
-                        ? 0
-                        : INLINE_EDITOR_MIN_WIDTH,
-                  },
+                  { minWidth: compactEditor.isExpanded ? 0 : INLINE_EDITOR_MIN_WIDTH },
                   compactEditor.containerStyle,
                   compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
                 ]}
@@ -873,7 +834,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   className="min-w-0 shrink flex-row items-center"
                   entering={compactEditor.toolbarControlsEntering}
                 >
-                  {compactControl}
                   {modelControl}
                 </Animated.View>
                 <ComposerDictationStartAction
@@ -924,7 +884,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             style={{ position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }}
           >
             <ComposerDictationToolbar
-              showsDictation={isVoiceInputPresented}
               visible={isVoiceInputPresented}
               onShown={focusFinish}
               onHidden={focusStart}
@@ -951,11 +910,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   size={controlSize}
                   state={voiceInput.state}
                   presentation={voicePresentation}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
                   onConfirm={voiceInput.stop}
-                  onCancel={voiceInput.cancel}
                 />
                 {stopAction}
               </ComposerToolbarRow>

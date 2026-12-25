@@ -2,9 +2,8 @@ import { uploadAttachmentId } from "./upload-attachment-id";
 import type { PickedFile, UploadedAttachment } from "@solus-mobile/features/conversation/lib/attachments";
 import type { DraftComposerAttachment, DraftComposerImageAttachment, DraftComposerFileAttachment } from "../../lib/composerImages";
 import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
-import { attachmentKind, storedAttachmentImageMime, videoMimeType } from "@solus/contracts/media-types";
+import { attachmentKind, storedAttachmentImageMime } from "@solus/contracts/media-types";
 import { hostPathBaseName, UPLOAD_NAME_PREFIX } from "@solus/contracts/host-path";
-import { sentVideoHandoff } from "../../lib/sentVideoHandoff";
 
 import type { QueueAttachment } from "@solus/contracts/session-queue";
 
@@ -37,7 +36,6 @@ export type ChatAttachment = ChatImageAttachment | ChatFileAttachment | ChatDesi
 export function queueChatAttachment(
   a: QueueAttachment,
   resolvePath: (path: string, refresh?: boolean) => Promise<string>,
-  sessionId?: string,
 ): ChatAttachment {
   const item = {
     id: a.id,
@@ -69,21 +67,6 @@ export function queueChatAttachment(
       return image;
     }
   }
-  if (a.type === "file" && a.hostPath && videoMimeType(a)) {
-    const path = a.hostPath;
-    const handoff = sessionId ? sentVideoHandoff("", -1, sessionId, path) : undefined;
-    const video: UploadVideo = {
-      ...item,
-      type: "file",
-      mimeType: videoMimeType(a)!,
-      videoPreview: {
-        ...(handoff && { uri: handoff.uri }),
-        path,
-        resolveUrl: (refresh) => resolvePath(path, refresh),
-      },
-    };
-    return video;
-  }
   return { ...item, type: a.type };
 }
 interface UploadImage extends ChatImageAttachment {
@@ -94,13 +77,6 @@ interface UploadImage extends ChatImageAttachment {
 export function isUploadImage(a: ChatAttachment): a is UploadImage {
   return a.type === "image" && "preview" in a;
 }
-
-export interface UploadVideo extends ChatFileAttachment {
-  readonly videoPreview:
-    | { readonly uri: string; readonly path?: string; readonly resolveUrl?: (refresh?: boolean) => Promise<string> }
-    | { readonly path?: string; readonly resolveUrl: (refresh?: boolean) => Promise<string> };
-}
-
 
 export function uploadImagePreview(
   image: UploadImage,

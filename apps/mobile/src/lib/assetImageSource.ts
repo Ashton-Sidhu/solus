@@ -2,8 +2,6 @@ import {
   SOURCE_CONTROL_MEDIA_ASSET,
   type AssetResource,
 } from "@solus-mobile/lib/client/contracts/assets";
-import { githubMediaUrl } from "@solus-mobile/lib/source-control/github-links";
-import type { ImageSource } from "expo-image";
 
 export function assetImageCacheKey(
   environmentId: string,
@@ -14,12 +12,6 @@ export function assetImageCacheKey(
     case "attachment":
       if (resource.attachmentId.startsWith("upload:")) return undefined;
       return `t3-attachment:${JSON.stringify([environmentId, resource.attachmentId])}`;
-    case SOURCE_CONTROL_MEDIA_ASSET: {
-      const media = githubMediaUrl(resource.url);
-      return media?.immutable
-        ? `t3-media:${JSON.stringify([environmentId, media.fetchUrl])}`
-        : undefined;
-    }
     case "media-file":
     case "workspace-file":
     case "draft-workspace-file":
@@ -31,17 +23,8 @@ export function assetImageCacheKey(
             resource.path,
             fileRevision,
           ])}`;
+    case SOURCE_CONTROL_MEDIA_ASSET:
     case "tool-output-image":
       return undefined;
   }
-}
-
-export function assetImageSource(
-  environmentId: string,
-  resource: AssetResource,
-  uri: string,
-  fileRevision?: string,
-): ImageSource {
-  const cacheKey = assetImageCacheKey(environmentId, resource, fileRevision);
-  return cacheKey === undefined ? { uri } : { uri, cacheKey };
 }

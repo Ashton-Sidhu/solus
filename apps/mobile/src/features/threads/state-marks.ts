@@ -57,8 +57,6 @@ export const STATE_GLYPHS = {
   },
 } as const satisfies Record<string, StateGlyph>;
 
-export type StateGlyphName = keyof typeof STATE_GLYPHS;
-
 export const DOT_MARK_LABEL = {
   starting: msg("Starting", { $context: "thread status, the agent starts" }),
   thinking: msg("Thinking", { $context: "thread status" }),
@@ -74,18 +72,6 @@ export const DOT_MARK_LABEL = {
     $context: "thread status, the agent waits on the agents it started",
   }),
 } satisfies Record<DotMarkName, string>;
-
-export type StateMark =
-  | { readonly kind: "dot"; readonly mark: DotMarkName; readonly startedAt: number | null }
-  | { readonly kind: "glyph"; readonly glyph: StateGlyphName };
-
-
-
-
-
-
-
-
 
 export const STATUS_LABEL_BY_STATUS = {
   approval: STATE_GLYPHS.approval,

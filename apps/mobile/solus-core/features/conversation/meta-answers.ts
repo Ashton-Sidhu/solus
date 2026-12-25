@@ -7,7 +7,6 @@ export const selectIsSteerable = (meta: ConversationMeta) => isSteerableStatus(m
 export const selectCanStopTurn = (meta: ConversationMeta) => meta.canStopTurn
 export const selectPhaseKind = (meta: ConversationMeta) => meta.phase.kind
 export const selectLoadError = (meta: ConversationMeta) => meta.phase.kind === 'error' ? meta.phase : null
-export const selectIsCompacting = (meta: ConversationMeta) => meta.isCompacting
 export const selectGoal = (meta: ConversationMeta) => meta.goal
 export const selectQueueLength = (meta: ConversationMeta) => meta.queue.entries.length
 export const selectQueueHeld = (meta: ConversationMeta) => meta.queue.held

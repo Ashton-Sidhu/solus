@@ -56,7 +56,7 @@ export type ComposerCommandItem =
 
 interface ComposerCommandPopoverProps {
   readonly items: ReadonlyArray<ComposerCommandItem>;
-  readonly triggerKind: ComposerTriggerKind | null;
+  readonly triggerKind: ComposerTriggerKind;
   readonly isLoading: boolean;
   readonly error?: string | null;
   readonly onSelect: (item: ComposerCommandItem) => void;
@@ -95,7 +95,7 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
 }
 
 function groupLabel(
-  triggerKind: ComposerTriggerKind | null,
+  triggerKind: ComposerTriggerKind,
   items: ReadonlyArray<ComposerCommandItem>,
   resolve: MessageResolver,
 ): string | null {
@@ -112,26 +112,6 @@ function groupLabel(
         : resolve(msg("Mentions"));
     default:
       return null;
-  }
-}
-
-function emptyText(
-  triggerKind: ComposerTriggerKind | null,
-  isLoading: boolean,
-  resolve: MessageResolver,
-): string {
-  if (isLoading) {
-    return triggerKind === "path" ? resolve(msg("Searching files…")) : resolve(msg("Loading…"));
-  }
-  switch (triggerKind) {
-    case "pull-request":
-      return resolve(msg("No matching pull requests."));
-    case "path":
-      return resolve(msg("No matching mentions."));
-    case "slash-command":
-      return resolve(msg("No matching commands."));
-    default:
-      return resolve(msg("No results."));
   }
 }
 
@@ -214,7 +194,8 @@ export const ComposerCommandPopover = memo(function ComposerCommandPopover(
       ) : (
         <View className="px-3.5 py-2.5">
           <Text className="text-xs text-foreground-tertiary">
-            {props.error ?? emptyText(props.triggerKind, props.isLoading, m)}
+            {props.error ??
+              (props.isLoading ? m(msg("Loading…")) : m(msg("No matching pull requests.")))}
           </Text>
         </View>
       )}

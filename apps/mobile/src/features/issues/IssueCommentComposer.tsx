@@ -323,7 +323,6 @@ export function IssueCommentComposer(props: {
                 style={{ position: "absolute", bottom: chrome.paddingVertical, left: 0, right: 0 }}
               >
                 <ComposerDictationToolbar
-                  showsDictation={dictating}
                   onShown={focusFinish}
                   onHidden={focusStart}
                   visible={dictating}
@@ -351,11 +350,7 @@ export function IssueCommentComposer(props: {
                         size={chrome.controlSize}
                         state={voiceInput.state}
                         presentation={voicePresentation}
-                        isAvailable={voiceInput.isAvailable}
-                        disabled={locked}
-                        onStart={voiceInput.start}
                         onConfirm={voiceInput.stop}
-                        onCancel={voiceInput.cancel}
                       />
                       {voicePresentation.showsSend ? sendButton : null}
                     </View>
