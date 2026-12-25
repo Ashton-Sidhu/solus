@@ -5,7 +5,6 @@ import type { UserId } from '@solus/contracts/user'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { followStep, peopleFrom, sameFocus, type FocusReport, type PeopleOptions, type PresencePerson } from '../../components/presence/lib/presence-people'
-import { hostPeopleAcrossHosts, rosterPeople, type RosterPerson } from '../../components/presence/lib/host-people'
 import { sharesStore } from '../sharing/shares.store.svelte'
 import { canDriveSession } from '../sharing/resource-roles'
 import { toasts } from '../../lib/toasts'
@@ -143,11 +142,6 @@ class PresenceStore {
     const snapshot = this.sessions.get(sessionKey(serverId, sessionId))
     if (!snapshot) return []
     return peopleFrom(snapshot.participants, this.peopleOptions(serverId))
-  }
-
-  roster(): RosterPerson[] {
-    const rows = hostPeopleAcrossHosts(serverConnections.serverIds(), (serverId) => this.hostPeople(serverId))
-    return rosterPeople(rows)
   }
 
   sessionRoom(serverId: string, sessionId: string): SessionPresenceSnapshot | undefined {

@@ -56,12 +56,6 @@ export interface ListChipSpec {
   icon?: ListIcon
 }
 
-export interface ListRevealSpec {
-  label: string
-  title?: string
-  lead?: string
-}
-
 export interface ListChecksSpec {
   state: 'passing' | 'pending' | 'failing' | 'none'
   label: string
@@ -104,7 +98,6 @@ export interface ListRowSpec {
   title: string
   chips: ListChipSpec[]
   place?: ListRowPlace
-  reveal?: ListRevealSpec
   checks?: ListChecksSpec
   meta: string
   churn?: ListChurnSpec
@@ -119,20 +112,7 @@ export interface ListGroupSpec<Row extends ListRowSpec = ListRowSpec> {
   rows: Row[]
 }
 
-export interface ListSummaryStat {
-  label: string
-  tint?: ListTint
-}
-
 export type ListIcon = typeof ChevronRight
-
-export interface ListScopeOption {
-  value: string
-  projectKey: string
-  label: string
-  count: number
-}
-
 
 export interface ListFilterSpec {
   key: string
@@ -147,18 +127,6 @@ export interface ListStatusOption {
   value: string
   label: string
   count: number
-}
-
-export function updateListStatusSelection(
-  options: readonly ListStatusOption[],
-  selected: readonly string[],
-  value: string,
-  checked: boolean,
-): string[] {
-  const next = new Set(selected)
-  if (checked) next.add(value)
-  else next.delete(value)
-  return options.map((option) => option.value).filter((status) => next.has(status))
 }
 
 const timestampSchema = z.union([z.number(), z.string().transform((value) => Date.parse(value))])
@@ -282,22 +250,6 @@ export function chipSkin(
         color: 'var(--muted-foreground)',
         boxShadow: '0 0 0 .5px color-mix(in oklch, var(--foreground) 13%, transparent)',
       }
-  }
-}
-
-export function statTintColor(tint: ListTint | undefined): string | undefined {
-  switch (tint) {
-    case 'running':
-    case 'primary':
-      return 'color-mix(in oklch, var(--running) 58%, var(--foreground))'
-    case 'warning':
-      return 'color-mix(in oklch, var(--warning) 58%, var(--foreground))'
-    case 'success':
-      return 'color-mix(in oklch, var(--success) 58%, var(--foreground))'
-    case 'failure':
-      return 'color-mix(in oklch, var(--failure) 58%, var(--foreground))'
-    default:
-      return undefined
   }
 }
 

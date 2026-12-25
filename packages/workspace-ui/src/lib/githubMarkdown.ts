@@ -45,13 +45,3 @@ export function standaloneLocalVideoHref(raw: string): string | null {
   const name = href.split(/[?#]/, 1)[0];
   return videoMimeType({ name }) ? href : null;
 }
-
-const HTML_ENTITY = /&(?:#\d+|#[xX][0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/;
-let entityDecoder: HTMLTextAreaElement | null = null;
-
-export function decodeHtmlEntities(text: string): string {
-  if (!HTML_ENTITY.test(text)) return text;
-  entityDecoder ??= document.createElement("textarea");
-  entityDecoder.innerHTML = text;
-  return entityDecoder.value;
-}

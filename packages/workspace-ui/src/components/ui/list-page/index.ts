@@ -1,8 +1,6 @@
 export { default as ListPage } from './ListPage.svelte'
 export { default as ListFilterBar } from './ListFilterBar.svelte'
 export { default as ListGroup } from './ListGroup.svelte'
-export { default as ListStatusMenu } from './ListStatusMenu.svelte'
-export { default as ListScopeMenu } from './ListScopeMenu.svelte'
 export { default as ListChip } from './ListChip.svelte'
 export { default as ListAvatar } from './ListAvatar.svelte'
 export { default as SourceLogo } from './SourceLogo.svelte'

@@ -19,7 +19,7 @@
   const stored = $derived(
     pullRequests.projects.at(found.serverId, found.projectRoot)?.prFor(found.pullRequest.number) ?? null,
   );
-  const row = $derived(prRow(stored ?? found.pullRequest, { isMine: () => false }, Date.now(), null, rowKey, found.projectLabel));
+  const row = $derived(prRow(stored ?? found.pullRequest, { isMine: () => false }, Date.now(), rowKey, found.projectLabel));
 </script>
 
 <BitsConfig defaultPortalTo={layer.el ?? undefined}>

@@ -14,7 +14,6 @@ import {
   type ListChecksSpec,
   type ListGroupSpec,
   type ListIcon,
-  type ListRevealSpec,
   type ListRowSpec,
   type ListTint,
 } from '../../ui/list-page/list-page'
@@ -139,24 +138,6 @@ export function prFetchScope(statuses: readonly string[]): 'open' | 'closed' | '
   return wantsClosed ? 'closed' : 'open'
 }
 
-const BRANCH_PRINTS_WHOLE = 26
-const BRANCH_HEAD = 12
-const BRANCH_TAIL = 9
-
-export function shortBranch(ref: string): string {
-  if (ref.length <= BRANCH_PRINTS_WHOLE) return ref
-  return `${ref.slice(0, BRANCH_HEAD)}…${ref.slice(-BRANCH_TAIL)}`
-}
-
-function revealFor(pr: PullRequest, stackParent: number | null): ListRevealSpec | undefined {
-  if (!pr.headRef && stackParent === null) return undefined
-  return {
-    label: pr.headRef ? shortBranch(pr.headRef) : '',
-    title: pr.headRef,
-    lead: stackParent === null ? undefined : `stacked on #${stackParent}`,
-  }
-}
-
 function rowReadiness(pr: PullRequest, ctx: PrRowContext, conflictLabel: string | null): PrRowSpec['readiness'] {
   const status = prListStatus(pr, ctx.isReviewRequested?.(pr))
   switch (status) {
@@ -195,7 +176,6 @@ export function prRow(
   pr: PullRequest,
   ctx: PrRowContext,
   now: number,
-  stackParent: number | null = null,
   key: string = String(pr.number),
   project: string | null = null,
 ): PrRowSpec {
@@ -221,7 +201,6 @@ export function prRow(
     updated: relativeTime(pr.updatedAt, now),
     stack: pr.stack ?? null,
     chips: [...guideChips(pr, ctx), ...lensChips(pr, ctx)],
-    reveal: revealFor(pr, stackParent),
     meta: '',
     churn: pr.additions + pr.deletions > 0 ? { additions: pr.additions, deletions: pr.deletions } : undefined,
     people: [personFrom(pr.author, undefined, pr.authorAvatarUrl), ...reviewers],
@@ -291,7 +270,7 @@ export function prGroups(
   return sections.map((section) => ({
     key: section.key,
     label: section.label,
-    rows: section.prs.map((pr) => prRow(pr, ctx, now, null, keyFor?.(pr), projectOf?.(pr) ?? null)),
+    rows: section.prs.map((pr) => prRow(pr, ctx, now, keyFor?.(pr), projectOf?.(pr) ?? null)),
   }))
 }
 

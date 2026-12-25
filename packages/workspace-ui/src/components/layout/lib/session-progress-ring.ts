@@ -1,6 +1,5 @@
 import type {
   SessionProgress,
-  SessionStatus,
   TodoItem,
 } from "@solus/contracts/types";
 
@@ -18,18 +17,6 @@ export type SessionProgressRingModel = {
   segments: SessionProgressRingSegment[];
   label: string;
 };
-
-export function shouldShowSessionProgressRing(
-  progress: SessionProgress | null | undefined,
-  status: SessionStatus,
-  isActive: boolean,
-): boolean {
-  return (
-    !isActive &&
-    (status === "running" || status === "connecting") &&
-    !!progress?.todos.length
-  );
-}
 
 export function buildSessionProgressRing(
   progress: SessionProgress,
