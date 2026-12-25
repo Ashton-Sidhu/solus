@@ -8,6 +8,7 @@ import { listFolders } from '../../project-config/projects-manifest'
 import { createLogger } from '../../logger'
 import { isInsideRoot } from '../../paths'
 import { getFinder, refreshFinder } from '../../files/file-finder'
+import { listFinderEntries } from '../../files/finder-entries'
 import { searchFileRoots } from '../../files/file-search'
 import type { SolusServer } from '../server'
 import { browseFileMatches } from '../../files/file-browse'
@@ -77,7 +78,7 @@ async function listIndexedProjectFiles(
     return { ok: false, root, error: 'Unable to index project files.' }
   }
 
-  const result = finder.mixedSearch('', { pageSize: PROJECT_FILES_MAX_ENTRIES + 2 })
+  const result = await listFinderEntries(finder, PROJECT_FILES_MAX_ENTRIES + 2)
   if (!result.ok) {
     log.warn('project_files_mixed_search_failed', { root, error: result.error })
     return { ok: false, root, error: result.error }
@@ -85,10 +86,10 @@ async function listIndexedProjectFiles(
 
   const files: string[] = []
   const directories: string[] = []
-  for (const entry of result.value.items) {
-    const relativePath = normalizeFinderRelativePath(entry.item.relativePath)
+  for (const entry of result.value.entries) {
+    const relativePath = normalizeFinderRelativePath(entry.relativePath)
     if (!relativePath) continue
-    if (entry.type !== 'file') {
+    if (entry.isDirectory) {
       if (includeEmptyDirectories || includeLinkedDirectories) directories.push(relativePath)
       continue
     }
