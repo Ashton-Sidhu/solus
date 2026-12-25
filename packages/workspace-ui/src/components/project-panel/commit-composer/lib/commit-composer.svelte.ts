@@ -12,13 +12,17 @@ export class CommitComposerState {
   query = $state('')
 
   async load(api: HostApi, ctx: IpcContext): Promise<void> {
+    await this.refresh(api, ctx)
+    this.selected.clear()
+    for (const file of this.files) this.selected.add(file.path)
+  }
+
+  /** Reads the files again and keeps the selection: a file that appeared since then stays unselected. */
+  async refresh(api: HostApi, ctx: IpcContext): Promise<void> {
     this.loading = true
     this.loadError = null
     try {
-      const files = await api.diffStats(ctx, { scope: { kind: 'working-tree' } })
-      this.files = files
-      this.selected.clear()
-      for (const file of files) this.selected.add(file.path)
+      this.files = await api.diffStats(ctx, { scope: { kind: 'working-tree' } })
     } catch (error) {
       this.loadError = error instanceof Error ? error.message : String(error)
     } finally {
@@ -67,6 +71,6 @@ export class CommitComposerState {
   }
 
   get canSubmit(): boolean {
-    return !this.loading && this.selectedPaths.length > 0
+    return !this.loading && !this.loadError && this.selectedPaths.length > 0
   }
 }

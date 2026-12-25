@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { useScope } from "../../../lib/keybindings/use-keybinding.svelte";
   import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
   import {
@@ -48,11 +49,12 @@
   const layer = getPopoverLayer();
 
   const composer = new CommitComposerState();
+  const diffContext = () => session.ctxForEnvironment(env.cwd, env.checkout, sourceId);
+  // `env` is a new object on every Git status change. Only another folder may reset the user's selection.
+  const folderKey = $derived(JSON.stringify([session.serverIdFor(sourceId), env.cwd]));
   $effect(() => {
-    void composer.load(
-      api,
-      session.ctxForEnvironment(env.cwd, env.checkout, sourceId),
-    );
+    void folderKey;
+    untrack(() => void composer.load(api, diffContext()));
   });
 
   const selectedTotals = $derived(changedFileTotals(composer.selectedFiles));
@@ -86,7 +88,8 @@
       commitMessage: composer.message.trim() || undefined,
     });
     submittingAction = null;
-    if (!actions.actionError) onClose();
+    if (actions.actionError) await composer.refresh(api, diffContext());
+    else onClose();
   }
 
   function onPanelKeydown(e: KeyboardEvent) {
