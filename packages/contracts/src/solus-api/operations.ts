@@ -148,4 +148,3 @@ export const solusApiOperations = {
     response: schemas.workspaceInsightDetailSchema, status: 200, errors: [501],
   },
 } as const satisfies Record<string, ApiOperation & { scope?: schemas.SolusApiScope }>
-export type SolusApiOperation = keyof typeof solusApiOperations

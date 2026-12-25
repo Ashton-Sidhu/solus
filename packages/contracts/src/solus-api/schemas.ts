@@ -18,10 +18,8 @@ export type SolusApiScope = z.infer<typeof solusApiScopeSchema>
 export const CLIENT_SOLUS_API_SCOPES: SolusApiScope[] = ['issues:read', 'issues:write', 'works:read', 'works:write', 'sessions:read', 'sessions:write', 'runs:read', 'runs:write', 'insights:read']
 
 export const workspaceIdSchema = z.string().min(1).max(256).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/)
-export type WorkspaceId = z.infer<typeof workspaceIdSchema>
 
 export const workspaceVersionSchema = apiVersionSchema
-export type WorkspaceVersion = z.infer<typeof workspaceVersionSchema>
 
 export const workspaceRecordHomeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('local'), hostId: workspaceIdSchema }),
@@ -388,7 +386,6 @@ export const workspaceLinkSourceSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('issue'), id: z.string().min(1).max(512).meta({ description: 'The issue key.' }) }),
   workspaceSessionReferenceSchema,
 ]).meta({ description: 'The record that has the link.' })
-export type WorkspaceLinkSource = z.infer<typeof workspaceLinkSourceSchema>
 
 export const workspaceLinkTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('work'), id: workspaceIdSchema }),
@@ -507,7 +504,6 @@ export const workspaceInsightSpanSchema = z.object({
   status: z.string().max(64),
   attributes: workspaceInsightAttributesSchema,
 }).meta({ description: 'One step of a turn.' })
-export type WorkspaceInsightSpan = z.infer<typeof workspaceInsightSpanSchema>
 
 export const workspaceInsightEventSchema = z.object({
   spanId: workspaceIdSchema,

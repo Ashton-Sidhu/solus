@@ -5,20 +5,14 @@ import { organizationMemberFor, workspaceAdmissionFor } from './solus-api/admiss
 import type { WorkspaceOperations } from '../data/workspace/operations'
 import { solusApiOpenApi } from '@solus/contracts/solus-api/openapi'
 import { createServer, type RequestListener, type Server as HttpServer, type IncomingMessage, type ServerResponse } from 'http'
-import { createReadStream, existsSync, realpathSync } from 'fs'
-import { stat as readFileStat } from 'fs/promises'
-import { randomBytes } from 'crypto'
+import { existsSync } from 'fs'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { compress } from 'hono/compress'
-import { getMimeType } from 'hono/utils/mime'
 import { getRequestListener } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
-import type { File as FormidableFile } from 'formidable'
-import { resolve as pathResolve, isAbsolute } from 'path'
-import { tmpdir } from 'os'
 import { z } from 'zod'
-import { consumePairToken, generatePairToken, getHostId, getServerFingerprint, issueSessionToken, refreshSessionToken, revokeDevice, revokeSessionToken, verifyPairOpenAdminRequest, verifySessionToken } from '../admission/auth'
+import { consumePairToken, generatePairToken, getHostId, getServerFingerprint, issueSessionToken, refreshSessionToken, revokeSessionToken, verifyPairOpenAdminRequest, verifySessionToken } from '../admission/auth'
 import { createDoors, type Doors } from '../admission/doors'
 import type { PairApprovals } from '../admission/pair-approvals'
 import { normalizeCheckCode, pairApprovalStartRequestSchema, pairApprovalWaitRequestSchema, type PairApprovalStart, type PairApprovalWait } from '@solus/contracts/add-machine'
@@ -34,16 +28,11 @@ import { SESSION_BUNDLE_ROUTE_PREFIX, type SessionBundleTransfers } from '../syn
 import type { SessionBundleReceipts } from '../sync/sessions/session-bundle-receipts'
 import type { PresentToken } from '../sync/delegations'
 import { createTokenBucketRateLimiter } from './rate-limit'
-import { filePathsToAttachments } from './attachment-utils'
 import { createLogger } from '../logger'
 import { captureServerEvent } from '../analytics'
-import { isInsideRoot } from '../paths'
 import { ATLASSIAN_CALLBACK_PATH, answerOAuthCallback as answerAtlassianOAuthCallback } from '../atlassian/oauth'
-import { listFolders } from '../project-config/projects-manifest'
 import { readWav } from '../transcription/wav'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
-import { parseByteRange } from '../data/assets/byte-range'
-import { webStreamOf } from '../files/web-stream'
 import { serveAssetToken } from '../data/assets/assets'
 import { getAssetSigningSecret } from '../admission/signed-token'
 import { readGithubMediaToken, serveGithubMedia } from '../providers/github/media'
@@ -106,8 +95,6 @@ const pairRequestSchema = z.object({
   replacesSessionToken: z.string().optional(),
 })
 
-const revokeRequestSchema = z.object({ deviceId: z.string().min(1) })
-
 export interface BuiltHttpServer {
   server: HttpServer
   host: string
@@ -145,14 +132,11 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   app.use('/.well-known/oauth-*', publicCors)
   for (const path of ['/oauth/mcp/register', '/oauth/mcp/token', '/oauth/mcp/revoke']) app.use(path, publicCors)
   app.use('/pair/*', publicCors)
-  app.use('/upload', publicCors)
   app.use('/voice/transcribe', publicCors)
-  app.use('/artifact', publicCors)
   app.use('/api/assets/*', publicCors)
   app.use('/api/uploads/*', publicCors)
   app.use('/api/device-hub/*', publicCors)
   app.use('/auth/refresh', publicCors)
-  app.use('/auth/revoke', publicCors)
   app.use('/runner/*', publicCors)
   app.use('*', async (c, next) => {
     if (opts.isVerifyingUpdate?.()) return c.json({ error: 'Solus is verifying an update. Try again shortly.' }, 503)
@@ -358,17 +342,6 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     catch (error) { return c.json({ error: error instanceof Error ? error.message : String(error) }, 400) }
   })
 
-  app.post('/upload', async (c) => {
-    if (!(await authorized(c))) return c.json({ error: 'Unauthorized' }, 401)
-    try {
-      const filePaths = await receiveMultipart(c.env.incoming)
-      return c.json({ attachments: await filePathsToAttachments(filePaths) })
-    } catch (err) {
-      log.error('upload_failed', { error: err instanceof Error ? err.message : String(err) })
-      return c.json({ error: 'upload failed' }, 500)
-    }
-  })
-
   app.post('/voice/transcribe', async (c) => {
     if (!(await authorized(c))) return c.json({ error: 'Unauthorized', transcript: null }, 401)
     if (!opts.transcribeAudio) return c.json({ error: 'Voice transcription is unavailable', transcript: null }, 503)
@@ -401,51 +374,6 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     } finally {
       voiceTranscriptionActive = false
     }
-  })
-
-  app.get('/artifact', async (c) => {
-    if (!(await authorized(c))) return c.json({ error: 'Unauthorized' }, 401)
-    const rawPath = c.req.query('p')
-    if (!rawPath || !isAbsolute(rawPath)) return c.json({ error: 'absolute path required' }, 400)
-
-    const filePath = await resolveKnownProjectFile(rawPath)
-    if (!filePath) return c.json({ error: 'not found' }, 404)
-
-    let stat
-    try {
-      stat = await readFileStat(filePath)
-    } catch {
-      return c.json({ error: 'not found' }, 404)
-    }
-    if (!stat.isFile()) return c.json({ error: 'not found' }, 404)
-
-    const requestedRange = c.req.header('range')
-    const range = parseByteRange(requestedRange, stat.size)
-    if (requestedRange && !range) {
-      return new Response(null, {
-        status: 416,
-        headers: {
-          'accept-ranges': 'bytes',
-          'content-range': `bytes */${stat.size}`,
-        },
-      })
-    }
-
-    const type = getMimeType(filePath) ?? 'application/octet-stream'
-    const start = range?.start ?? 0
-    const end = range?.end ?? stat.size - 1
-    const fileStream = createReadStream(filePath, range ? { start, end } : undefined)
-    const headers = {
-      'content-type': type,
-      'content-length': String(range ? end - start + 1 : stat.size),
-      'accept-ranges': 'bytes',
-      'content-security-policy': "default-src 'none'; img-src data: *; style-src 'unsafe-inline'",
-    }
-    if (range) Object.assign(headers, { 'content-range': `bytes ${start}-${end}/${stat.size}` })
-    return new Response(webStreamOf(fileStream), {
-      status: range ? 206 : 200,
-      headers,
-    })
   })
 
   const serveSignedAsset = (c: Ctx) => {
@@ -498,14 +426,6 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   registerRunnerRoutes(app, opts)
   registerSessionRepositoryRoutes(app, opts)
   registerSessionBundleRoute(app, opts.sessionBundles, opts.sessionBundleReceipts)
-
-  app.post('/auth/revoke', async (c) => {
-    if (!verifySessionToken(readBearer(c))) return c.json({ error: 'Unauthorized' }, 401)
-    const body = await readJson(c, revokeRequestSchema)
-    if (!body) return c.json({ error: 'deviceId required' }, 400)
-    revokeDevice(body.deviceId)
-    return c.json({ ok: true })
-  })
 
   if (opts.staticDir && servesWebClient) {
     const root = opts.staticDir
@@ -564,32 +484,6 @@ function clientIp(c: Ctx): string {
   return c.env.incoming.socket.remoteAddress || 'unknown'
 }
 
-async function resolveKnownProjectFile(rawPath: string): Promise<string | null> {
-  let target: string
-  try {
-    target = realpathSync(pathResolve(rawPath))
-  } catch {
-    return null
-  }
-
-  const projects = await listFolders().catch((err) => {
-    log.warn('artifact_project_lookup_failed', { error: err instanceof Error ? err.message : String(err) })
-    return []
-  })
-
-  for (const project of projects) {
-    try {
-      const root = realpathSync(project.path)
-      if (isInsideRoot(root, target)) return target
-    } catch {}
-  }
-
-  return null
-}
-
-
-const MAX_UPLOAD_FILES = 20
-const MAX_UPLOAD_FILE_BYTES = 100 * 1024 * 1024
 
 class BodyTooLargeError extends Error {}
 
@@ -604,24 +498,3 @@ async function readLimitedBody(req: IncomingMessage, maxBytes: number): Promise<
   }
   return Buffer.concat(chunks, totalBytes)
 }
-
-async function receiveMultipart(req: IncomingMessage): Promise<string[]> {
-  const { default: formidable } = await import('formidable')
-  const form = formidable({
-    uploadDir: tmpdir(),
-    keepExtensions: true,
-    maxFiles: MAX_UPLOAD_FILES,
-    maxFileSize: MAX_UPLOAD_FILE_BYTES,
-    filename: (name, ext) => {
-      const safeName = `${name}${ext}`.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || 'upload'
-      return `solus-upload-${Date.now()}-${randomBytes(4).toString('hex')}-${safeName}`
-    },
-  })
-
-  const [, files] = await form.parse(req)
-  return Object.values(files)
-    .flat()
-    .filter((file): file is FormidableFile => !!file)
-    .map((file) => file.filepath)
-}
-

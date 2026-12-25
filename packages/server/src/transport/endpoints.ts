@@ -3,7 +3,7 @@ import { execFile } from 'child_process'
 import { existsSync } from 'fs'
 import { win32 } from 'path'
 import { createLogger } from '../logger'
-import { findOnPath, getCliPath, warmCliPath } from '../cli-env'
+import { findOnPath, warmCliPath } from '../cli-env'
 import type { DiscoveredServer } from '@solus/contracts/types'
 import { z } from 'zod'
 import type { HostRoute } from '@solus/contracts/host-routes'
@@ -198,13 +198,6 @@ export function parseTailscalePeerCandidates<T>(status: T): TailnetPeerCandidate
 export function tailscaleInstallPaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
   if (platform === 'win32') return [win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe')]
   return ['/usr/local/bin/tailscale', '/usr/bin/tailscale', '/opt/homebrew/bin/tailscale']
-}
-
-export function findTailscaleBin(): string | null {
-  for (const p of tailscaleInstallPaths(process.platform, process.env)) {
-    if (existsSync(p)) return p
-  }
-  return findOnPath('tailscale', getCliPath())
 }
 
 export async function findTailscaleBinAsync(): Promise<string | null> {

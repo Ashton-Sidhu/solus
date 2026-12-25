@@ -28,8 +28,6 @@ import { MAX_SESSION_TOOL_INPUTS, sessionHistoryPageRequestBaseSchema } from '@s
 import { appVersion } from '../../platform/paths'
 import { registerAssetHandlers } from '../handlers/asset-handlers'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
-import { upsertSessionRecord } from '../../data/sessions/session-records'
-import { organizationForNew } from '../../admission/principal'
 import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivityPageCursor, type ActivityWindow } from '../../data/activity/activity'
 import { getProvider } from '../../providers/registry'
 import { registerAuthHandlers } from '../handlers/auth-handlers'
@@ -70,7 +68,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     if (principal.kind === 'guest') {
       const share: NonNullable<ConnectionsServerInfo['share']> = { resource: principal.share.resource, role: principal.share.role }
       if (principal.share.actions) share.actions = principal.share.actions
-      Object.assign(info, { userId: principal.accountUserId, organizationId: principal.organizationId, displayName: principal.displayName, share })
+      Object.assign(info, { organizationId: principal.organizationId, displayName: principal.displayName, share })
     }
     return info
   })
@@ -80,12 +78,6 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     return provider.review.listRepositories()
   })
   registerAssetHandlers(server)
-  server.register('sessionRecordUpsert', ([record], ctx) => {
-    const organizationId = organizationForNew(ctx.principal)
-    return ctx.principal.kind === 'runner'
-      ? upsertSessionRecord(organizationId, { ...record, runnerHostId: ctx.principal.hostId }, { organizationId, ownerKey: ctx.principal.ownerUserId })
-      : upsertSessionRecord(organizationId, record)
-  })
   server.register('getSessionInfo', async ([sessionId], ctx) => {
     const record = await readVisibleSessionRecord(ctx.actor, sessionId)
     return record ? sessionMetaFromRecord(record) : null
