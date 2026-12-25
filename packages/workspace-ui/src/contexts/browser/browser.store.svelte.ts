@@ -301,7 +301,6 @@ export class BrowserStore {
     this.requestedViewports.delete(key)
     this.annotations.delete(key)
     this.cachedFrames.delete(key)
-    this.recordingErrors.delete(key)
     if (this.activeKey !== key) return
     const { serverId } = splitHostKey(key)
     const openerKey = openerPageId ? hostKey(serverId, openerPageId) : null
@@ -578,7 +577,6 @@ export class BrowserStore {
   }
 
   recordingRequests = new SvelteMap<string, 'starting' | 'stopping'>()
-  recordingErrors = new SvelteMap<string, string>()
   private startedRecordings = new Set<string>()
   onRecordingSaved: ((serverId: string, result: BrowserRecordingResult) => void) | null = null
 
@@ -590,13 +588,9 @@ export class BrowserStore {
     const key = hostKey(serverId, browserPageId)
     if (this.recordingRequests.has(key)) return
     this.recordingRequests.set(key, 'starting')
-    this.recordingErrors.delete(key)
     try {
       const state = await serverConnections.apiFor(serverId).browserRecordingStart(browserPageId, sessionId)
       if (state.startedBy === 'user') this.startedRecordings.add(key)
-    } catch (error) {
-      this.recordingErrors.set(key, error instanceof Error ? error.message : String(error))
-      throw error
     } finally {
       this.recordingRequests.delete(key)
     }
@@ -611,16 +605,12 @@ export class BrowserStore {
     if (this.recordingRequests.get(key) === 'stopping') return null
     this.startedRecordings.delete(key)
     this.recordingRequests.set(key, 'stopping')
-    this.recordingErrors.delete(key)
     const request: BrowserRecordingStopRequest = { browserPageId }
     if (attach) request.attach = attach
     try {
       const result = await serverConnections.apiFor(serverId).browserRecordingStop(request)
       this.onRecordingSaved?.(serverId, result)
       return result
-    } catch (error) {
-      this.recordingErrors.set(key, error instanceof Error ? error.message : String(error))
-      throw error
     } finally {
       this.recordingRequests.delete(key)
     }
@@ -629,9 +619,7 @@ export class BrowserStore {
   private collectEndedRecording(serverId: string, browserPageId: string): void {
     const key = hostKey(serverId, browserPageId)
     if (!this.startedRecordings.has(key)) return
-    void this.stopRecording(serverId, browserPageId).catch(() => {
-      this.recordingErrors.delete(key)
-    })
+    void this.stopRecording(serverId, browserPageId).catch(() => {})
   }
 
   openDevTools(key: string): Promise<void> {
