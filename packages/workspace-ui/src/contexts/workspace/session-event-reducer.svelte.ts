@@ -621,7 +621,7 @@ export class SessionEventReducer {
       case 'task_complete':
         this.finishProviderResultState(session)
         session.lastResult = {
-          totalCostUsd: event.costUsd,
+          totalCostUsd: event.costUsd ?? 0,
           durationMs: event.durationMs,
           numTurns: event.numTurns,
           sessionId: event.sessionId,

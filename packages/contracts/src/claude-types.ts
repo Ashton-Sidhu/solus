@@ -139,6 +139,8 @@ export interface ResultEvent {
   errors?: string[]
   terminal_reason?: TerminalReason
   total_cost_usd: number
+  /** Per model. Sent by Claude Code 2.1.314 and later; not in the SDK's types. */
+  model_usage_since_last_result?: Record<string, { costUSD: number }>
   session_id: string
   usage: ClaudeUsageData & {
     input_tokens: number
