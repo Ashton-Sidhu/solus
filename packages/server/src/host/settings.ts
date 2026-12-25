@@ -161,6 +161,7 @@ const LOCKABLE_HOST_CONFIG: ReadonlyArray<readonly [ManagedHostKey & HostConfigK
   ['continueSessionsAfterHostRestart', 'Continue sessions after a restart'],
   ['archivedAutomationRetentionDays', 'Archived automation retention'],
   ['unfiledRecordingRetentionDays', 'Unfiled recording retention'],
+  ['sessionRepositoryRetentionDays', 'Session copy retention'],
   ['otel', 'Telemetry export'],
   ['analyticsEnabled', 'Analytics'],
 ]
@@ -176,6 +177,7 @@ function withHostLocks(config: HostConfig): HostConfig {
   next.continueSessionsAfterHostRestart = policies.hostSetting('continueSessionsAfterHostRestart')?.value ?? config.continueSessionsAfterHostRestart
   next.archivedAutomationRetentionDays = policies.hostSetting('archivedAutomationRetentionDays')?.value ?? config.archivedAutomationRetentionDays
   next.unfiledRecordingRetentionDays = policies.hostSetting('unfiledRecordingRetentionDays')?.value ?? config.unfiledRecordingRetentionDays
+  next.sessionRepositoryRetentionDays = policies.hostSetting('sessionRepositoryRetentionDays')?.value ?? config.sessionRepositoryRetentionDays
   next.previewTunnelEnabled = effectivePreviewTunnelEnabled()
   next.analyticsEnabled = policies.hostSetting('analyticsEnabled')?.value ?? config.analyticsEnabled
   return next

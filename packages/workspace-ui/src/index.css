@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..600;1,400..600&display=swap');
 @import "tailwindcss";
 @import "tw-animate-css";
 
@@ -6,4 +5,5 @@
 @source "../../../apps/client/src";
 @source "../../../apps/desktop/src/renderer";
 
+@import "./lora.css";
 @import "./workspace.css";

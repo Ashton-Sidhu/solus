@@ -316,7 +316,7 @@ export const organizationSearchWords = ["organization", "organizations", "owner"
 
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
 
-export const retentionSearchWords = ["automation", "archived", "recording", "video", "delete", "retention", "days", "history"];
+export const retentionSearchWords = ["automation", "archived", "recording", "video", "delete", "retention", "days", "history", "session copies", "transcript", "disk space"];
 export const appHostSearchWords = ["app", "published", "publish", "tailscale", "tailnet", "auth key"];
 export const hostSearchWords = [...retentionSearchWords, ...webhookHostSearchWords, ...appHostSearchWords];
 

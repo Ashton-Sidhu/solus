@@ -591,8 +591,8 @@ export class SessionEmitter {
           state.rootAttrs.contextUsedTokens = event.context.usedTokens
         }
         if (event.run) state.latestCodexUsage = copyUsage(event.run)
-        if (event.partialTurn && !state.taskComplete) {
-          setUsageAttrs(state.rootAttrs, event.partialTurn.usage)
+        if (event.partialTurn) {
+          if (!state.taskComplete) setUsageAttrs(state.rootAttrs, event.partialTurn.usage)
           if (event.partialTurn.costUsd !== undefined) state.rootAttrs.costUsd = event.partialTurn.costUsd
         }
         return

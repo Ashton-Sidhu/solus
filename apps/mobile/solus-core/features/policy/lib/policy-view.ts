@@ -26,6 +26,7 @@ export const HOST_KEY_LABELS = {
   otel: 'OpenTelemetry export',
   archivedAutomationRetentionDays: 'Archived automation retention',
   unfiledRecordingRetentionDays: 'Unfiled recording retention',
+  sessionRepositoryRetentionDays: 'Session copy retention',
   solusTools: 'Solus tools',
   continueSessionsAfterHostRestart: 'Continuing sessions after a restart',
   updates: 'Solus updates',

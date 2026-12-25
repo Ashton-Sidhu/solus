@@ -36,6 +36,9 @@ export async function reloadMissedHistory(ctx: WorkspaceContext, tabId: string, 
   let opened: Pick<SessionHistoryPage, 'openingDescription' | 'resumedWatch'> | undefined
   ctx.eventReducer.holdEvents(session.id, serverId)
   try {
+    // The host may still send this client live events, and opening replays the running turn: without this they show twice.
+    await ctx.apiFor(tabId).unwatchSession(session.id)
+    ctx.eventReducer.dropHeldEvents(session.id)
     const { request, page } = ctx.sessionLoader.fetchPage(target, {
       allowCold: true, openSession: true, onOpened: (reply) => { opened = reply },
     })

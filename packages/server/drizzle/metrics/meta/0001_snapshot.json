@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "95e2f23a-6b90-4bb4-baa6-7c280d50aa5d",
-  "prevId": "00000000-0000-0000-0000-000000000000",
+  "id": "48c0a089-2fd4-43d9-bd79-a5bc0ec0c3d3",
+  "prevId": "95e2f23a-6b90-4bb4-baa6-7c280d50aa5d",
   "tables": {
     "log_events": {
       "name": "log_events",
@@ -402,10 +402,14 @@
           ],
           "isUnique": false
         },
-        "spans_trace": {
-          "name": "spans_trace",
+        "spans_trace_timing": {
+          "name": "spans_trace_timing",
           "columns": [
-            "trace_id"
+            "trace_id",
+            "ended_at",
+            "started_at",
+            "kind",
+            "span_id"
           ],
           "isUnique": false
         },

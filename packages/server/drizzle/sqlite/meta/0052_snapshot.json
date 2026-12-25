@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fb2537cf-b136-475c-a55f-a82cc32cb038",
-  "prevId": "3ec9e391-5291-4c4b-8501-dd99407a38ab",
+  "id": "8124c3ff-518a-4242-b7d9-f75e2c7f62a7",
+  "prevId": "fb2537cf-b136-475c-a55f-a82cc32cb038",
   "tables": {
     "acl_entry": {
       "name": "acl_entry",
@@ -7309,6 +7309,15 @@
             "session_id"
           ],
           "isUnique": false
+        },
+        "session_messages_role": {
+          "name": "session_messages_role",
+          "columns": [
+            "id",
+            "role",
+            "ts"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {},
@@ -7783,6 +7792,22 @@
           ],
           "isUnique": false,
           "where": "branch IS NOT NULL AND branch <> ''"
+        },
+        "transcript_index_search": {
+          "name": "transcript_index_search",
+          "columns": [
+            "parent_session_id",
+            "delegation_exchange_id",
+            "last_timestamp",
+            "session_id",
+            "custom_title",
+            "branch",
+            "project_root",
+            "provider",
+            "place"
+          ],
+          "isUnique": false,
+          "where": "parent_session_id IS NULL AND delegation_exchange_id IS NULL"
         }
       },
       "foreignKeys": {},

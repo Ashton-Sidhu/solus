@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { FileHandle } from 'node:fs/promises'
+import { open, type FileHandle } from 'node:fs/promises'
 import { z } from 'zod'
 import { HISTORY_PAGE_BYTES } from '@solus/contracts/session-history'
 
@@ -76,6 +76,48 @@ export async function readJsonlTailLines(
   if (fragments.length > 0) {
     const first = fragments.length === 1 ? fragments[0]! : Buffer.concat(fragments.reverse())
     if (first.length > 0) onLine({ offset: 0, bytes: first })
+  }
+}
+
+const JSONL_SCAN_CHUNK_BYTES = 256 * 1024
+
+/** Reads forward from a line start. Only the last line can be unterminated: its writer may still be appending. */
+export async function* readJsonlLines(
+  filePath: string,
+  startOffset: number,
+  end: number,
+): AsyncGenerator<JsonlTailLine & { isTerminated: boolean }> {
+  let file: FileHandle
+  try {
+    file = await open(filePath, 'r')
+  } catch {
+    return
+  }
+  try {
+    let position = startOffset
+    let offset = startOffset
+    let pending: Buffer[] = []
+    while (position < end) {
+      const buffer = Buffer.allocUnsafe(Math.min(JSONL_SCAN_CHUNK_BYTES, end - position))
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
+      if (bytesRead === 0) break
+      const chunk = buffer.subarray(0, bytesRead)
+      let lineStart = 0
+      for (let newline = chunk.indexOf(0x0a); newline !== -1; newline = chunk.indexOf(0x0a, lineStart)) {
+        const segment = chunk.subarray(lineStart, newline)
+        const bytes = pending.length ? Buffer.concat([...pending, segment]) : segment
+        pending = []
+        yield { offset, bytes, isTerminated: true }
+        lineStart = newline + 1
+        offset = position + lineStart
+      }
+      if (lineStart < chunk.length) pending.push(Buffer.from(chunk.subarray(lineStart)))
+      position += bytesRead
+    }
+    if (pending.length) yield { offset, bytes: Buffer.concat(pending), isTerminated: false }
+  } catch {
+  } finally {
+    await file.close()
   }
 }
 

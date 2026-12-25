@@ -8,12 +8,21 @@ import { z } from 'zod'
 const AUTO_SEED_MAX_BYTES = 500 * 1024 * 1024
 
 // Rows that would make a dev copy act for the live host: resume its runs, fire its schedules,
-// deliver its outbox, remove its task folders from disk, accept its paired devices, or reach its other hosts.
+// deliver its outbox, write its pending session archives into the real repositories, push them,
+// remove its task folders from disk, accept its paired devices, or reach its other hosts.
 const CLEARED_TABLES = [
   'runs', 'run_queue', 'run_exchanges', 'session_continuations', 'async_questions',
+  'session_storage', 'session_storage_turns', 'app_workflow_runs', 'app_workflow_steps',
   'automations', 'automation_runs', 'app_schedules', 'webhooks', 'webhook_deliveries',
   'outbox_ops', 'delivery_queue', 'runner_delivery_cursors', 'mcp_task', 'integration_resource_watch',
   'task_folders', 'host_device', 'host_list', 'vault_items',
+]
+
+// Rows the copy keeps, without the state that makes a starting host prompt a real agent session:
+// a running session counts as interrupted by the restart and reports to its parent, and a pull request watch wakes its session.
+const QUIETED_ROWS = [
+  { table: 'session_records', update: "UPDATE session_records SET status = 'interrupted' WHERE status = 'running'" },
+  { table: 'resource_links', update: 'UPDATE resource_links SET watch_id = NULL, watch_started_at = NULL, watch_user_id = NULL, watch_state = NULL WHERE watch_id IS NOT NULL' },
 ]
 
 interface Options {
@@ -110,6 +119,7 @@ function seed(options: Options, dataDir: string): void {
       const tables = new Set(snapshot.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({ name }) => name))
       snapshot.transaction(() => {
         for (const table of CLEARED_TABLES) if (tables.has(table)) snapshot.run(`DELETE FROM "${table}"`)
+        for (const { table, update } of QUIETED_ROWS) if (tables.has(table)) snapshot.run(update)
         const liveHostId = readHostId(options.liveHome)
         if (liveHostId) {
           const devHostId = ensureDevHostId(dataDir)
