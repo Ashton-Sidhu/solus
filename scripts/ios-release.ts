@@ -63,7 +63,7 @@ async function snapshot(cache: string, revision: string) {
 // Xcode tracks edits to existing native sources. CocoaPods needs the file list
 // again when one appears or disappears, or when a config or dependency changes.
 export function nativeInputs(tree: string) {
-  return tree.replace(/^100644 blob [a-f0-9]+\t(?=apps\/mobile\/(modules|native)\/.*\.(swift|m|mm|c|cpp)$)/gm, '')
+  return tree.replace(/^100644 blob [a-f0-9]+\t(?=apps\/mobile\/modules\/.*\.(swift|m|mm|c|cpp)$)/gm, '')
 }
 
 async function prepare(cache: string, revision: string, refresh: boolean) {
@@ -73,7 +73,7 @@ async function prepare(cache: string, revision: string, refresh: boolean) {
   const stamp = join(cache, 'native-inputs')
   const inputs = [
     'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.pnpmfile.cjs', 'patches', 'deps',
-    'app.config.ts', 'plugins', 'assets', 'modules', 'native', 'generated-uniwind-default-theme-variables.json',
+    'app.config.ts', 'plugins', 'assets', 'modules', 'generated-uniwind-default-theme-variables.json',
     'scripts/lib/public-config.ts', 'react-native.config.js',
   ].map(path => 'apps/mobile/' + path)
   const tree = await $`git ls-tree -r ${revision} bun.lock ${inputs}`.text()

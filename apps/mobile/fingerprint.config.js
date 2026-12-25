@@ -15,10 +15,5 @@ module.exports = {
   nativeModuleSourceType: "files",
   extraSources: [
     { type: "contents", id: "appMajorVersion", contents: majorVersion },
-    {
-      type: "file",
-      filePath: "./native/apple-speech/AppleSpeechEngine.swift",
-      reasons: ["appleSpeech"],
-    },
   ],
 };

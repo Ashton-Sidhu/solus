@@ -46,7 +46,6 @@ internal class LivePcmCapture(
 
   @Volatile var metering = -160.0
     private set
-  val isFinished get() = completion.isCompleted
 
   @Volatile var inputExhausted = false
     private set
