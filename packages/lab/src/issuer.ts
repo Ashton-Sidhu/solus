@@ -93,8 +93,6 @@ interface HostControlClaims {
   host_generation: number
 }
 
-type OrganizationMember = Extract<Persona, { kind: 'org-member' }>
-
 interface Delegation {
   hostId: string
   userId: string
@@ -256,14 +254,6 @@ export class LabIssuer {
 
   get workspaceRoute(): string | null {
     return this.workspaceUrl
-  }
-
-  issueWorkspaceGrant(persona: SignedInPersona, ttlSeconds?: number): string {
-    return this.mint(persona, { hostId: SOLUS_API_AUDIENCE, hostKind: 'api', ttlSeconds })
-  }
-
-  issueDelegatedToken(hostId: string, persona: OrganizationMember, grantId = `${persona.id}-grant`): string {
-    return this.signDelegated(hostId, persona, persona.organizationId, grantId)
   }
 
   private signDelegated(hostId: string, persona: SignedInPersona, organizationId: string | null, grantId: string): string {

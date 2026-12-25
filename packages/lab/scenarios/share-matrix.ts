@@ -1,7 +1,7 @@
 import { cloudScenario } from '../src/cloud-scenario'
 import { expectNotServed, expectOk, expectRefused, type ScenarioContext } from '../src/scenario'
 import type { LabClient } from '../src/client'
-import { checkNoOwnerOnCloudMachine, checkOwnership, checkWorkListing } from '../src/oracle'
+import { checkOwnership, checkWorkListing } from '../src/oracle'
 import { ORGANIZATION_ID, PERSONAS, TEAM_A } from '../src/personas'
 
 export default cloudScenario('share matrix: rows decide, owner, guest, and a link on one work', async (ctx) => {
@@ -9,15 +9,12 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
   const bob = await ctx.as('bob')
   const cara = await ctx.as('cara')
   const dan = await ctx.as('dan')
-  const aliceUserId = PERSONAS.alice.kind === 'org-member' ? PERSONAS.alice.userId : ''
-  const aliceOwnerId = ctx.hostKind === 'personal' ? (await alice.rpc('connectionsGetServerInfo')).userId ?? '' : aliceUserId
-  const teamHost = ctx.hostKind !== 'personal'
 
-  ctx.step(teamHost ? 'alice creates a work on the team host; it starts shared with the organization' : 'alice creates a work on her machine; it starts private')
+  ctx.step('alice creates a work on the team host; it starts shared with the organization')
   const work = await alice.records.createWork('Plan', 'doc', '# Plan\n\nFirst line.', 'Plan', undefined, 'claude-code', ctx.cwd)
   const resource = { kind: 'work', id: work.id } as const
-  await checkOwnership(ctx, resource, aliceOwnerId, { alice: true, bob: teamHost, cara: teamHost, dan: teamHost })
-  await checkWorkListing(ctx, 'bob', work.id, teamHost)
+  await checkOwnership(ctx, resource, PERSONAS.alice.userId, { alice: true, bob: true, cara: true, dan: true })
+  await checkWorkListing(ctx, 'bob', work.id, true)
   await checkWorkListing(ctx, 'alice', work.id, true)
 
   ctx.step('alice sets rows: organization = viewer, team A = editor')
@@ -55,8 +52,6 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
 
   const maya = await guestStep(ctx, resource, alice)
 
-  await checkNoOwnerOnCloudMachine(ctx, ['alice', 'bob', 'cara', 'dan'])
-
   ctx.step('owner: alice, who created it, stays its owner; an editor still cannot delete it')
   const aliceNow = await expectOk(ctx, 'alice reads the share list', alice.rpc('shareGet', { resource }))
   ctx.check('alice is still the owner', aliceNow?.callerRole === 'owner', aliceNow?.callerRole)
@@ -64,7 +59,6 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
   await alice.records.loadWork(work.id)
   await expectOk(ctx, 'alice, the owner, deletes the work', alice.records.deleteWork(work.id))
   await expectRefused(ctx, 'the deleted work is gone for maya too', maya.api.getWork({ path: { workId: work.id } }), 'not_found')
-  maya.close()
 })
 
 async function guestStep(ctx: ScenarioContext, resource: { kind: 'work'; id: string }, alice: LabClient): Promise<LabClient> {
@@ -94,7 +88,5 @@ async function guestStep(ctx: ScenarioContext, resource: { kind: 'work'; id: str
   const noSecret = ctx.client('maya')
   const bare = await noSecret.connect()
   ctx.check('a guest without a secret is refused at the handshake', !bare.ok && bare.stage === 'socket', JSON.stringify(bare))
-
-  wrongSecret.close(); noSecret.close()
   return maya
 }

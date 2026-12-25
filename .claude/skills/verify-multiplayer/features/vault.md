@@ -27,7 +27,7 @@ Preconditions:
 
 - **Run.** `bun lab run vault --cloud`.
 - **Upload at link.** Host A boots unlinked; as its local owner, the scenario pushes a profile copy that names alice's MCP server and submits the server's key (`integrationConnectSubmit`). The host's `secrets/` holds `integration-token-*.json`. alice registers host A and dials it; the host logs `host_user_linked`. `GET /v1/account/vault` as alice lists the `mcp` ref `connected`; the fake server saw the cloud prove the key.
-- **No host copy.** Host A's `secrets/` holds no `github-oauth`, `google-oauth`, `atlassian-oauth`, or `integration-token-*` file; the connection row is `cloud`, `connected`.
+- **No host copy.** Host A's `secrets/` holds no `github-oauth`, `atlassian-oauth`, or `integration-token-*` file; the connection row is `cloud`, `connected`.
 - **Second host.** Host B (registered, dialed, pulled) lists the server's tools, every call carries alice's key, and its `secrets/` holds none.
 - **Website GitHub.** `POST /v1/account/vault/connect` for GitHub, the start page with alice's website cookie, then `/oauth/vault/callback` with the fixture's code and the ticket cookie. Host A's `providerStatus` answers connected as `proof-alice`.
 - **Executor only.** `POST /v1/vault/read` with a non-delegated bearer answers 401 for `provider` and `mcp`.

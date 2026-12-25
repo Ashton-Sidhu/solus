@@ -60,5 +60,4 @@ export default cloudScenario('guest revoke: regenerate and remove the link; remo
   ctx.check('bob\'s socket stays open', bob.connected)
   await expectRefused(ctx, 'bob can no longer open the work', bob.api.getWork({ path: { workId: work.id } }), 'not_found')
   await expectOk(ctx, 'bob still uses the host', bob.records.listWorks())
-  maya.close(); oldSecret.close(); maya2.close(); noLink.close()
 })

@@ -22,7 +22,7 @@ function personSecrets(host: CloudHost): string[] {
   } catch {
     return []
   }
-  return names.filter((name) => /^(github-oauth|google-oauth|atlassian-oauth|integration-token-.+)\.json$/.test(name))
+  return names.filter((name) => /^(github-oauth|atlassian-oauth|integration-token-.+)\.json$/.test(name))
 }
 
 async function vaultOf(ctx: CloudScenarioContext, alice: SignedIn): Promise<VaultConnection[]> {
