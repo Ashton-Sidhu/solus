@@ -105,7 +105,7 @@ const guideWrite = pullRequestTool(
     instructions: z.string().trim().max(20_000).optional().describe('Review instructions for every PR in the call, as text after /review pr.'),
   },
   false, async (input, session) => {
-    await assertToolMay('prGenerateGuides')
+    await assertToolMay('generateGuide')
     const { guides, dispatcher, servesExecution } = guideHost()
     if (!servesExecution()) throw new Error('Review guides are off on this host: it does not run agents. Use a session on a host that does.')
     const actor = actorFor(session.principal)

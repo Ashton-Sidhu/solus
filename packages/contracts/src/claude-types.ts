@@ -1,7 +1,7 @@
 
 
 import type { z } from 'zod'
-import type { PermissionOption, PermissionToolInput } from './types'
+import type { PermissionToolInput } from './types'
 
 export interface ClaudeToolInput extends PermissionToolInput {
   file_path?: unknown
@@ -150,15 +150,6 @@ export interface ResultEvent {
   uuid: string
 }
 
-export interface PermissionEvent {
-  type: 'permission_request'
-  tool: { name: string; description?: string; input?: ClaudeToolInput }
-  question_id: string
-  options: PermissionOption[]
-  session_id: string
-  uuid: string
-}
-
 export interface StatusEvent {
   type: 'system'
   subtype: 'status'
@@ -183,7 +174,7 @@ export interface CompactBoundaryEvent {
   session_id: string
 }
 
-export type ClaudeEvent = InitEvent | StatusEvent | CompactBoundaryEvent | StreamEvent | AssistantEvent | UserEvent | RateLimitEvent | ResultEvent | PermissionEvent | UnknownEvent
+export type ClaudeEvent = InitEvent | StatusEvent | CompactBoundaryEvent | StreamEvent | AssistantEvent | UserEvent | RateLimitEvent | ResultEvent | UnknownEvent
 
 export interface UnknownEvent {
   type: string

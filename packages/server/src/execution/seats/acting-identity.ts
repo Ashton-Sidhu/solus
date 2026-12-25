@@ -10,7 +10,7 @@ import { createLogger } from '../../logger'
 import { MEMBER_GITHUB_FILE } from '../../providers/github/git-credential'
 import { dataDir } from '../../platform/paths'
 import { applyMemberFiles, type MemberFileChange } from './member-files'
-import { useActingScopeSource, useDefaultActingScopeForTests, withActingScope, type ActingScope, type ActingScopeSource } from '../../connection-credentials/acting-scope'
+import { useActingScopeSource, withActingScope, type ActingScope, type ActingScopeSource } from '../../connection-credentials/acting-scope'
 
 const log = createLogger('main', 'acting-identity')
 
@@ -125,10 +125,6 @@ export class ActingIdentity {
     return join(deps.memberSecrets?.(seat) ?? join(deps.memberHome(seat), '.solus'), SECRET_FILES_FOLDER)
   }
 
-  forget(): void {
-    this.answer = null
-  }
-
   revoke(): void {
     this.answer = null
     this.settled = null
@@ -213,10 +209,6 @@ export class ActingIdentities implements ActingScopeSource {
     return identity
   }
 
-  forget(memberUserKey: string): void {
-    this.members.get(memberUserKey)?.forget()
-  }
-
   revoke(memberUserKey: string): void {
     this.members.get(memberUserKey)?.revoke()
     this.members.delete(memberUserKey)
@@ -258,10 +250,6 @@ export function withActorScope<T>(actor: Actor, fn: () => T): T {
 
 export function withHostScope<T>(fn: () => T): T {
   return withActingScope(HOST_SCOPE, fn)
-}
-
-export function actAsHostForTests(): void {
-  useDefaultActingScopeForTests(HOST_SCOPE)
 }
 
 export function identityFor(seat: Seat): ActingIdentity {

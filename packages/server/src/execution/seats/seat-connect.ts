@@ -139,10 +139,9 @@ export class SeatConnector {
       entry.output = `${entry.output}${chunk.toString()}`.slice(-8_192)
       if (entry.verification) return
       const text = entry.output.replace(TERMINAL_CODES_RE, '')
-      const googleUrl = provider === 'antigravity' ? antigravitySignInUrl(text) : null
-      const parsed = googleUrl ? { url: googleUrl, requiresCodeInput: true } : provider === 'antigravity' ? null : parseAgentSignInVerification(text)
-      if (!parsed) return
-      const result = verificationResult(parsed, linkFile)
+      const url = provider === 'antigravity' ? antigravitySignInUrl(text) : claudeSignInUrl(text)
+      if (!url) return
+      const result = verificationResult(url, linkFile)
       entry.verification = result
       entry.linkAt = Date.now()
       log.info('seat_connect_link_ready', { seat: seatKey(seat), provider, pid: child.pid, ...linkFacts(entry, result, linkFile) })
@@ -395,10 +394,8 @@ function endedFacts(entry: ActiveConnect, outcome: ConnectOutcome) {
 
 type LoginEmailState = 'machine-login' | 'account' | 'none' | 'invalid' | 'flag-unsupported' | 'help-unreadable'
 
-function signInFlowOf(result: SeatConnectStartResult): 'host-callback' | 'device-code' | 'paste-code' | 'browser' {
-  if (result.finishesInBrowser) return 'host-callback'
-  if (result.userCode) return 'device-code'
-  return result.requiresCodeInput ? 'paste-code' : 'browser'
+function signInFlowOf(result: SeatConnectStartResult): 'host-callback' | 'paste-code' {
+  return result.finishesInBrowser ? 'host-callback' : 'paste-code'
 }
 
 function linkFacts(entry: ActiveConnect, result: SeatConnectStartResult, linkFile: string | null) {
@@ -440,16 +437,11 @@ async function loginProcess(
   return launchProcess(spec.command, spec.args, { FORCE_COLOR: '0', ...seatEnv(provider, seatHome) })
 }
 
-function verificationResult(
-  parsed: { url: string; code?: string },
-  linkFile: string | null,
-): SeatConnectStartResult {
+function verificationResult(url: string, linkFile: string | null): SeatConnectStartResult {
   const hostLink = linkFile ? callbackLinkIn(linkFile) : null
-  const result: SeatConnectStartResult = hostLink
+  return hostLink
     ? { verificationUrl: hostLink, requiresCodeInput: false, finishesInBrowser: true }
-    : { verificationUrl: parsed.url, requiresCodeInput: true }
-  if (parsed.code) result.userCode = parsed.code
-  return result
+    : { verificationUrl: url, requiresCodeInput: true }
 }
 
 export function callbackLinkIn(file: string): string | null {
@@ -492,25 +484,13 @@ async function antigravityLoginProcess(profile: string, args: string[]): Promise
   return launchedProcess({ ...base, env: antigravityEnvironment(base.env, profile, { method: 'oauth-personal' }) }, binary ?? ANTIGRAVITY_COMMAND, args)
 }
 
-export function parseAgentSignInVerification(output: string): { url: string; code?: string; requiresCodeInput?: boolean } | null {
+function claudeSignInUrl(output: string): string | null {
   const text = output.replace(TERMINAL_CODES_RE, '')
-  const urls = [...text.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)]
-  const lastUrl = urls.at(-1)
-  const url = lastUrl?.[0]?.replace(/[.,;:]+$/, '')
-  const codePatterns = [
-    /enter\s+(?:this\s+)?(?:one[- ]time\s+)?code(?:[ \t]*\([^)\r\n]*\))?[ \t]*(?:is|:)?[ \t]*\r?\n[ \t]*([A-Z0-9][A-Z0-9-]{3,31})/i,
-    /(?:verification|device)\s+code\s*(?:is|:)\s*([A-Z0-9][A-Z0-9-]{3,31})/i,
-    /\bcode\s*(?:is|:)\s*([A-Z0-9][A-Z0-9-]{3,31})/i,
-  ]
-  const code = codePatterns
-    .map((pattern) => pattern.exec(text)?.[1])
-    .find((candidate): candidate is string => !!candidate)
-  if (url && code) return { url, code }
-  const isUrlComplete = !!lastUrl && lastUrl.index + lastUrl[0].length < text.length
-  if (url && isUrlComplete && /browser\s+didn['’]?t\s+open,\s*visit/i.test(text)) {
-    return { url, requiresCodeInput: true }
-  }
-  return null
+  const lastUrl = [...text.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)].at(-1)
+  if (!lastUrl) return null
+  const isUrlComplete = lastUrl.index + lastUrl[0].length < text.length
+  if (!isUrlComplete || !/browser\s+didn['’]?t\s+open,\s*visit/i.test(text)) return null
+  return lastUrl[0].replace(/[.,;:]+$/, '')
 }
 
 export function coerceAgentSignInCode(value: string): string {

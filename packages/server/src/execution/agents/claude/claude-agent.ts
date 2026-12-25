@@ -558,7 +558,6 @@ export class ClaudeAgent {
         if (unreported) yield unreported
         const isAbort = abortController.signal.aborted || err?.name === 'AbortError'
         if (isAbort) {
-          normalizer.interrupt()
           if (state.sessionId && opts.onTurnComplete) {
             try {
               const changedFiles = await opts.onTurnComplete({ partial: true, userMessagePreview })

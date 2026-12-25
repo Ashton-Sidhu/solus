@@ -20,7 +20,7 @@ export function recoverExchanges(
       if (!exchange?.report || !ledger.restoredExchangeIds.has(exchangeId)) return []
       covered.add(exchangeId)
       ledger.update(exchange, (draft) => { draft.deliveryState = 'queued'; draft.deliveryQueueId = queue.queueId })
-      return [{ exchangeId, targetSessionId: exchange.targetSessionId,
+      return [{ exchangeId,
         continuationExchangeIds: exchange.parentExchangeIds,
         item: { type: 'report' as const, report: exchange.report } }]
     })

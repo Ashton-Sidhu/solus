@@ -6,7 +6,7 @@ import { sessionRecord } from '@solus/contracts/solus-api/records'
 import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { actorFor, ownerKeyOf } from '../../../admission/actor'
-import type { WorkspaceOperations } from '../../../data/workspace/operations'
+import type { WorkspaceToolOperations } from '../../../data/workspace/tool-context'
 import type { WorkspaceRequestContext } from '../../../admission/workspace-credentials'
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { findSession, getSessionController, refusalOf } from './session-tools'
@@ -68,7 +68,7 @@ async function renameSession(title: string | undefined, callerSessionId: string 
 
 class SessionHome {
   constructor(
-    private readonly operations: WorkspaceOperations,
+    private readonly operations: WorkspaceToolOperations,
     private readonly context: WorkspaceRequestContext,
     private readonly sessionId: string,
     private readonly label: string,

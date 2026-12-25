@@ -1,11 +1,9 @@
 import { normalizeServerUrl } from '@solus/client-core/pairing'
 import { readHostHealth, refreshHostSession, type HostHealth } from '@solus/client-core/host-http'
 import type { HostIntroduction, IntroducedHostsSummary } from '@solus/contracts/host-api'
-import { getHostId, issueSessionToken, revokeDevice } from '../../admission/auth'
+import { getHostId } from '../../admission/auth'
 import { createLogger } from '../../logger'
-import { hostDisplayName } from '../../platform/host-display-name'
 import { readHostRecords, findHostRecord, saveHostRecord, saveHostConnection, hostCredential, removeHostConnection, removeHostListing, onHostRecordRemoved } from '../../host/host-list'
-import { hostIdentity } from '../../host/host-identity'
 import { newHealthNonce, routeNeedsProof } from '@solus/contracts/host-identity'
 import { routeForUrl } from '@solus/contracts/host-routes'
 import { verifyHostProof } from '@solus/contracts/host-proof'
@@ -37,22 +35,14 @@ export interface IntroductionSelf {
   identityKey(): string
 }
 
-const thisHost: IntroductionSelf = {
-  name: hostDisplayName,
-  urls: async () => [],
-  issueToken: issueSessionToken,
-  revokeDevice,
-  identityKey: () => hostIdentity().publicKey(),
-}
-
 export class IntroducedHosts {
   // A simulator can be paired to both a test server and the developer's real hosts.
   readonly automatic = process.env.SOLUS_ISOLATED_DEV !== '1'
 
   constructor(
-    private readonly fetchImpl: typeof fetch = fetch,
-    private readonly now: () => number = Date.now,
-    private readonly self: IntroductionSelf = thisHost,
+    private readonly fetchImpl: typeof fetch,
+    private readonly now: () => number,
+    private readonly self: IntroductionSelf,
   ) {
     this.stopRemoval = onHostRecordRemoved((record) => {
       if (record.introduction) this.self.revokeDevice(record.introduction.grantedDeviceId)

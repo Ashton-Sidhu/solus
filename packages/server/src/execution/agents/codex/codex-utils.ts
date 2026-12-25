@@ -261,23 +261,6 @@ export async function scanCodexPlans(thread: CodexThreadSummary, annotations: An
         if (obj.type !== 'response_item') return
         const payload = obj.payload
 
-        if (payload?.type === 'plan') {
-          const content = extractPlanText(payload)
-          if (content.trim()) {
-            const id = `codex-plan-${payload.id || activePlanTurn?.turnId || timestamp}`
-            out.push(makeCodexPlan({
-              threadId,
-              planToolUseId: id,
-              projectPath,
-              cwd,
-              timestamp,
-              content,
-              annotations,
-            }))
-          }
-          return
-        }
-
         if (
           activePlanTurn &&
           payload?.type === 'message' &&

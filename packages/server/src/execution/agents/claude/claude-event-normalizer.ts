@@ -1,5 +1,5 @@
 import { FIVE_HOUR_WINDOW_MINS, WEEKLY_WINDOW_MINS, type BackgroundTaskKind, type ContextUsage, type NormalizedEvent, type PartialTurnUsage, type PermissionMode, type UsageData } from '@solus/contracts/types'
-import type { ClaudeEvent, StreamEvent, InitEvent, StatusEvent, CompactBoundaryEvent, AssistantEvent, UserEvent, ResultEvent, RateLimitEvent, PermissionEvent, ContentDelta, ClaudeUsageData } from '@solus/contracts/claude-types'
+import type { ClaudeEvent, StreamEvent, InitEvent, StatusEvent, CompactBoundaryEvent, AssistantEvent, UserEvent, ResultEvent, RateLimitEvent, ContentDelta, ClaudeUsageData } from '@solus/contracts/claude-types'
 import type { DigestWorkflow } from '@solus/contracts/session-digest'
 import type { TurnNormalizer, TurnSummary } from '../turn-normalizer'
 import { isRateLimitMessage, normalizeResetNumber } from '../../rate-limits'
@@ -31,11 +31,6 @@ const todoInputSchema = z.object({
     status: z.string().optional(),
   })),
 })
-const exitPlanInputSchema = z.object({
-  plan: z.string().optional(),
-  planFilePath: z.string().optional(),
-})
-const permissionToolSchema = z.object({ id: z.string().optional() })
 
 interface ClaudeTaskSystemEvent {
   subtype: string
@@ -119,16 +114,12 @@ function normalize(
     case 'rate_limit_event':
       return normalizeRateLimit(raw as RateLimitEvent)
 
-    case 'permission_request':
-      return normalizePermission(raw as PermissionEvent)
-
     default:
       return []
   }
 }
 
 export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
-  private interrupted = false
   private forkPointId: string | undefined
   private readonly turnSummary: TurnSummary = {
     toolCallCount: 0,
@@ -166,8 +157,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   }
 
   push(raw: ClaudeEvent): NormalizedEvent[] {
-    if (this.interrupted) return []
-
     const events: NormalizedEvent[] = []
 
     if (raw.type === 'result') {
@@ -309,10 +298,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       if (settled) events.push(settled)
     }
     return this.emit(events)
-  }
-
-  interrupt(): void {
-    this.interrupted = true
   }
 
   private failedTurnUsage(result: ResultEvent): NormalizedEvent | null {
@@ -746,9 +731,8 @@ function addUsage(total: UsageData, extra: UsageData): UsageData {
 }
 
 function claudeWindowDurationMins(rateLimitType: string): number | null {
-  const name = rateLimitType.replace(/[\s_-]/g, '').toLowerCase()
-  if (name === 'fivehour' || name === 'session' || name === '5h') return FIVE_HOUR_WINDOW_MINS
-  if (name === 'sevenday' || name === 'weekly' || name === 'week' || name === '7d') return WEEKLY_WINDOW_MINS
+  if (rateLimitType === 'five_hour') return FIVE_HOUR_WINDOW_MINS
+  if (rateLimitType === 'seven_day') return WEEKLY_WINDOW_MINS
   return null
 }
 
@@ -775,43 +759,4 @@ function normalizeRateLimit(event: RateLimitEvent): NormalizedEvent[] {
     isUsingOverage: info.isUsingOverage,
   })
   return events
-}
-
-function normalizePermission(event: PermissionEvent): NormalizedEvent[] {
-  const toolName = event.tool?.name || 'unknown'
-  const toolUseId = permissionToolSchema.parse(event.tool || {}).id || undefined
-
-  if (toolName === 'ExitPlanMode') {
-    const input = exitPlanInputSchema.parse(event.tool?.input || {})
-    const plan = input.plan || ''
-    const planFilePath = input.planFilePath || ''
-    if (plan) {
-      return [{
-        type: 'plan',
-        planContent: plan,
-        planFilePath,
-        questionId: event.question_id,
-        planToolUseId: toolUseId || '',
-        options: (event.options || []).map((o) => ({
-          id: o.id,
-          label: o.label,
-          kind: o.kind,
-        })),
-      }]
-    }
-  }
-
-  return [{
-    type: 'permission_request',
-    questionId: event.question_id,
-    toolName,
-    toolUseId,
-    toolDescription: event.tool?.description,
-    toolInput: event.tool?.input,
-    options: (event.options || []).map((o) => ({
-      id: o.id,
-      label: o.label,
-      kind: o.kind,
-    })),
-  }]
 }

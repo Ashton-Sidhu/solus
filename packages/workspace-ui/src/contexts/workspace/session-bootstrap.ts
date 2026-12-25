@@ -545,7 +545,6 @@ async function hydrateTab(ctx: WorkspaceContext, snapTab: PersistedTab): Promise
       session.rateLimitInfo = info.rateLimitInfo
       session.backgroundWorkRunning = !!info.backgroundWorkRunning
       session.backgroundTasks = info.backgroundTasks
-      if (info.handoffFrom) session.handoffFrom = info.handoffFrom
       ctx.lifecycle.reconcileQueuedPrompts(snapTab.tabId, info.queuedPrompts)
     } else if (info === null && (isSessionBusyStatus(session.status) || session.status === 'background')) {
       session.status = 'idle'

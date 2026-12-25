@@ -22,11 +22,9 @@ export interface BuildHandoffDeps {
 
 export interface BuiltHandoff {
   transcriptFilePath: string | null
-  reasoningFilePath: null
 }
-export interface ComposeHandoffSeedInput extends Omit<BuiltHandoff, 'reasoningFilePath'> {
+export interface ComposeHandoffSeedInput extends BuiltHandoff {
   fromProvider: AgentId
-  reasoningFilePath?: string | null
 }
 
 interface HistoryItem {
@@ -129,7 +127,7 @@ export async function buildHandoff(oldSessionId: string, projectPath: string, de
     messages.push({ role: 'assistant', content: deps.partialReply, timestamp: (deps.now ?? Date.now)() })
   }
   const items = historyItems(messages, deps.fromProvider)
-  if (!items.length) return { transcriptFilePath: null, reasoningFilePath: null }
+  if (!items.length) return { transcriptFilePath: null }
   const selected = selectHistory(items, budget, complete || opening.length > 0, deps.sourceStatus, deps.nextPrompt)
   const omitted = items.length - selected.length
   const header = `# Conversation handoff\n\nSource session: ${oldSessionId}\nSource project: ${projectPath}\n`
@@ -144,7 +142,7 @@ export async function buildHandoff(oldSessionId: string, projectPath: string, de
   const stamp = deps.now ? String(deps.now()) : `${Date.now()}-${randomUUID()}`
   const transcriptFilePath = join(root, `${safeSessionId}-transcript-${stamp}.md`)
   await writeFile(transcriptFilePath, `${header}${retrieval}\n${body}\n`, 'utf8')
-  return { transcriptFilePath, reasoningFilePath: null }
+  return { transcriptFilePath }
 }
 
 export function composeHandoffSeed({ fromProvider, transcriptFilePath }: ComposeHandoffSeedInput): string {

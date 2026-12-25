@@ -68,7 +68,6 @@ import {
   claudeThreadFiles,
 } from './claude-session-helpers'
 import {
-  _planListCache,
   _planScanInFlight,
   scanPlansInDir,
   annotateScanned,
@@ -767,7 +766,6 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       const descriptors = groupBySession(allScanned)
       descriptors.sort((a, b) => b.timestamp - a.timestamp)
       if (allProjects) await replaceIndexedPlansForProvider('claude-code', indexedPlans)
-      _planListCache.set(cacheKey, descriptors)
       return descriptors
     })()
     _planScanInFlight.set(cacheKey, scan)
@@ -776,12 +774,6 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     } finally {
       _planScanInFlight.delete(cacheKey)
     }
-  }
-
-  invalidatePlanCache(sessionId: string): void {
-    _planListCache.invalidateWhere(
-      (_key, descriptors) => descriptors.some((descriptor) => descriptor.sessionId === sessionId),
-    )
   }
 
   async loadPlanContent(sessionId: string, projectPath: string, planToolUseId: string): Promise<string | null> {

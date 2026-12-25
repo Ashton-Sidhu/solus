@@ -10,7 +10,6 @@ import type {
   PlanDescriptor,
   PluginCommandsResult,
   PromptOptions,
-  PromptVia,
   ThreadGoal,
   ThreadGoalSetRequest,
 } from '@solus/contracts/types'
@@ -34,7 +33,7 @@ export interface PermissionResponder {
   respondToPermission(questionId: string, decision: string, updatedPayload?: string, feedback?: string): boolean
   respondToQuestion(questionId: string, answers: Record<string, string>): boolean
   clearPendingForSession(sessionId: string): void
-  setCurrentSessionId(sessionId: string): void
+  setCurrentSessionId?(sessionId: string): void
 }
 
 export interface RunHandle {
@@ -59,15 +58,6 @@ export interface RunTrackingSnapshot {
   activeRunSessionIds: string[]
   pendingRunSessionIds: Array<string | null>
   finishedRunSessionIds: string[]
-}
-
-export interface BackendEvents {
-  normalized: (sessionId: string | null, event: NormalizedEvent) => void
-  exit: (sessionId: string | null, code: number | null, signal: string | null, run?: RunHandle) => void
-  error: (sessionId: string | null, err: Error, run?: RunHandle) => void
-  'background-task-completed': (sessionId: string, prompt: string, via: PromptVia | undefined) => void
-  'background-work-ended': (sessionId: string) => void
-  'thread-handed-off': (sessionId: string, model: string | null) => void
 }
 
 export interface ProviderPageRequest {

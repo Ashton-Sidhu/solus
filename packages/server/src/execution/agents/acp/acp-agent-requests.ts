@@ -59,7 +59,6 @@ export class AcpAgentRequests {
       clearPendingForSession: (threadId) => {
         for (const pending of this.pending.values()) if (pending.threadId === threadId) pending.finish(null)
       },
-      setCurrentSessionId: () => {},
     }
   }
 

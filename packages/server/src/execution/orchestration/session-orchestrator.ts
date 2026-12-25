@@ -3,7 +3,6 @@ import { recoverExchanges } from './recover-exchanges'
 import { ExchangeLedger, NO_REPLY, type ExchangeIdentity } from './exchange-ledger'
 import type { RunLedger } from '../../data/sessions/run-ledger'
 import { CHILD_INTERRUPTED_BY_RESTART, promptedUpdate, settledUpdate, requestId, requestNotice, sessionLinkOf } from './exchange-reports'
-export { CHILD_INTERRUPTED_BY_RESTART, turnEnding } from './exchange-reports'
 import {
   promptTitle,
   updateLineOf,
@@ -431,7 +430,6 @@ export class SessionOrchestrator {
       log.info('session_child_interrupted_by_restart', { sessionId: childSessionId, parentSessionId: delegation.parentSessionId })
       this.delivery.deliver(delegation.parentSessionId, {
         exchangeId: delegation.messageId,
-        targetSessionId: childSessionId,
         item: { type: 'report', report: {
           messageId: delegation.messageId,
           sessionId: childSessionId,
@@ -719,7 +717,6 @@ export class SessionOrchestrator {
     if (hasReport) {
       const entry = {
         exchangeId: exchange.exchangeId,
-        targetSessionId: exchange.targetSessionId,
         continuationExchangeIds: exchange.parentExchangeIds,
         item,
       }
@@ -791,7 +788,6 @@ export class SessionOrchestrator {
     this.delivery.deliver(exchange.senderSessionId, item.then((resolved) => ({
       item: resolved,
       exchangeId: exchange.exchangeId,
-      targetSessionId: exchange.targetSessionId,
       noticeKey: openKey,
     })))
   }

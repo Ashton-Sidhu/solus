@@ -10,6 +10,5 @@ export interface TurnSummary {
 
 export interface TurnNormalizer<Raw> {
   push(raw: Raw): NormalizedEvent[]
-  interrupt(): void
   readonly summary: TurnSummary
 }

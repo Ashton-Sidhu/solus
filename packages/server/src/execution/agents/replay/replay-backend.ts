@@ -101,7 +101,6 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
           if (pending.nativeSessionId === nativeSessionId) pending.finish('cancelled')
         }
       },
-      setCurrentSessionId: () => {},
     }
   }
 

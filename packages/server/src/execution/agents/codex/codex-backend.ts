@@ -819,7 +819,6 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       }
       this.promoteToActive(handle, threadId)
 
-      this.permissions.setCurrentSessionId(threadId)
       if (!handle.isCompaction || !handle.abortController.signal.aborted) {
         this.emitThreadSessionInit(threadId, threadId, model, response)
         this.announceManagedMode(threadId, requested, request)

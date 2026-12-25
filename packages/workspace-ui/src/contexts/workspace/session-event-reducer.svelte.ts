@@ -965,19 +965,6 @@ export class SessionEventReducer {
         this.deps.applyGoalCleared(sessionId, event.threadId)
         break
 
-      case 'plan_rejected': {
-        const planMsg = session.messages.find(
-          (m) => m.role === 'plan' && m.planToolUseId === event.planToolUseId,
-        )
-        if (planMsg?.planId) {
-          const plan = this.deps.planStore.plans[planMsg.planId]
-          if (plan && plan.status === 'pending') {
-            this.deps.planStore.setStatus(planMsg.planId, 'rejected')
-          }
-        }
-        break
-      }
-
       case 'permission_mode_changed':
         session.run.permissionMode = event.permissionMode
         break

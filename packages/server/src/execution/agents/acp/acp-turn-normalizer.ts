@@ -141,7 +141,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   private readonly tools = new Map<string, ToolState>()
   private thought: { id: string; text: string } | null = null
   private nextThought = 1
-  private interrupted = false
   readonly summary: TurnSummary = { toolCallCount: 0, sawRateLimit: false, sawProtocolError: false, permissionDenials: [] }
 
   private readonly stepsCalls = new Set<string>()
@@ -155,7 +154,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   ) {}
 
   push(update: AcpSessionUpdate): NormalizedEvent[] {
-    if (this.interrupted) return []
     switch (update.sessionUpdate) {
       case 'agent_message_chunk': {
         const text = update.content.text
@@ -264,12 +262,8 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return detached
   }
 
-  interrupt(): void {
-    this.interrupted = true
-  }
-
   finish(): NormalizedEvent[] {
-    return this.interrupted ? [] : this.closeThought()
+    return this.closeThought()
   }
 
   completeServedRead(path: string, isClientRead: (title: string) => boolean, cwd?: string): NormalizedEvent[] {

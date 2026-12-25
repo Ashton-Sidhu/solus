@@ -36,7 +36,6 @@ export interface ParentDeliveryRuntime {
 export interface DeliveryEntry {
   item: OrchestrationItem
   exchangeId: string
-  targetSessionId: string
   noticeKey?: string
   continuationExchangeIds?: string[]
 }
@@ -114,11 +113,6 @@ export class ParentDelivery {
       }
       log.info('session_notice_withdrawn', { parentSessionId, noticeKey, remaining: entries.length })
     })
-  }
-
-  waitingReports(parentSessionId: string): Array<{ exchangeId: string; targetSessionId: string }> {
-    const entries = this.waitingOutbox(parentSessionId)?.entries ?? []
-    return entries.filter((entry) => entry.item.type === 'report').map(({ exchangeId, targetSessionId }) => ({ exchangeId, targetSessionId }))
   }
 
   private async putOrRetry(parentSessionId: string, entries: DeliveryEntry[], attempt: number): Promise<void> {

@@ -7,7 +7,6 @@ const contentBlockSchema = z.looseObject({
   type: z.string(),
   text: z.string().optional(),
 })
-export type AcpContentBlock = z.infer<typeof contentBlockSchema>
 
 export const initializeResultSchema = z.looseObject({
   protocolVersion: z.union([z.literal(1), z.literal(2)]),

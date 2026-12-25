@@ -27,7 +27,6 @@ import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import { AcpConnection, AcpConnectionClosedError, AcpRequestAbortedError, AcpRequestError, AcpRequestTimeoutError, isLostSession, methodNotFound, type AcpRequestLimits } from './acp-connection'
 import { defaultSpawn, stderrSummary, stopChild, sweepLeftoverTemp, type SpawnAgent } from './acp-process'
-export type { SpawnAgent } from './acp-process'
 import { AcpAgentRequests, CANCELLED_PERMISSION } from './acp-agent-requests'
 import {
   elicitationRequestSchema,

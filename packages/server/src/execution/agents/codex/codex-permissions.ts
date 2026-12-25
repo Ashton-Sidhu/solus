@@ -188,9 +188,6 @@ export class CodexPermissionResponder implements PermissionResponder {
       }
     }
   }
-
-  setCurrentSessionId(_sessionId: string): void {
-  }
 }
 
 

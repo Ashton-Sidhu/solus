@@ -27,12 +27,6 @@ export function withActingScope<T>(scope: ActingScope, fn: () => T): T {
   return storage.run(scope, fn)
 }
 
-let defaultScopeForTests: ActingScope | null = null
-
-export function useDefaultActingScopeForTests(scope: ActingScope | null): void {
-  defaultScopeForTests = scope
-}
-
 export interface ActingScopeSource {
   scopeForUser(userKey: string | null): ActingScope
 }
@@ -49,11 +43,11 @@ export function withUserScope<T>(userKey: string | null, fn: () => T): T {
 }
 
 export function captureActingScope(): ActingScope | null {
-  return storage.getStore() ?? defaultScopeForTests
+  return storage.getStore() ?? null
 }
 
 export function requireActingScope(what: string): ActingScope {
-  const scope = storage.getStore() ?? defaultScopeForTests
+  const scope = storage.getStore()
   if (scope) return scope
   const error = new NoActingScopeError(what)
   log.error('acting_scope_missing', { what, stack: error.stack })

@@ -193,10 +193,6 @@ export class AntigravityChildTranscript {
     this.rescanDue = true
   }
 
-  parentOf(childId: string): string | undefined {
-    return this.children.get(childId)?.parent
-  }
-
   claim(childId: string): string | undefined {
     const known = this.children.get(childId)?.parent
     if (known) return known

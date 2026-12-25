@@ -6,13 +6,9 @@ import { extractPlanTitle } from '../plan-text'
 import type { AnnotationIndex } from '../../../plans/annotations'
 import type { PlanDescriptor, PlanRevisionSummary } from '@solus/contracts/types'
 import { runBounded } from '../../../lib/concurrency'
-import { MemoryCache } from '@solus/contracts/cache'
 import { z } from 'zod'
 import { resolveHomePath } from '../../../platform/paths'
 import { sessionIdOfThread } from '../../../data/sessions/session-lineage'
-
-export const PLAN_LIST_TTL = 60_000
-export const _planListCache = new MemoryCache<string, PlanDescriptor[]>({ ttlMs: PLAN_LIST_TTL, maxEntries: 64 })
 
 export const _planScanInFlight = new Map<string, Promise<PlanDescriptor[]>>()
 const MAX_CONCURRENT_PLAN_SCANS = 8
@@ -56,7 +52,6 @@ const SCAN_CHUNK_BYTES = 256 * 1024
 function classifyToolResult(content: string, isError: boolean): DerivedStatus | 'skip' {
   if (isError && content.includes('You are not in plan mode')) return 'skip'
   if (!isError && /approved your plan/i.test(content)) return 'accepted'
-  if (isError && /user doesn't want to proceed|tool use was rejected/i.test(content)) return 'rejected'
   if (isError) return 'rejected'
   return 'pending'
 }

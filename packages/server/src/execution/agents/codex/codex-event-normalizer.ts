@@ -73,7 +73,6 @@ const rateLimitWindowSchema = z.object({
   windowDurationMins: finiteNumberSchema.nullish(),
 })
 const rateLimitsSchema = z.object({
-  rateLimitReachedType: z.string().nullish(),
   primary: rateLimitWindowSchema.nullish(),
   secondary: rateLimitWindowSchema.nullish(),
   credits: z.object({ hasCredits: z.boolean().nullish() }).nullish(),
@@ -152,17 +151,6 @@ function normalizeCodexNotification(method: string, params: any, opts?: { planMo
   switch (method) {
     case 'account/rateLimits/updated':
       return normalizeCodexRateLimitsUpdated(params)
-
-    case 'thread/started': {
-      const thread = params?.thread || {}
-      if (!thread.id) return []
-      return [{
-        type: 'session_init',
-        sessionId: thread.id,
-        model: thread.model || 'codex',
-        skills: [],
-      }]
-    }
 
     case 'model/rerouted': {
       const fromModel = parsedString(params?.fromModel)
@@ -566,8 +554,6 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
   if (!parsed.success) return []
   const rateLimits = parsed.data
 
-  const reachedType = rateLimits.rateLimitReachedType?.toLowerCase() ?? null
-
   const events: NormalizedEvent[] = []
   const windows: UsageWindowUpdate[] = []
   for (const [key, window] of [
@@ -587,18 +573,7 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
       resetsAt: resetsAt * 1000,
     })
 
-    let status: 'limited' | null = null
-    if (reachedType && (
-      reachedType === key ||
-      reachedType.includes(key) ||
-      (key === 'primary' && (reachedType.includes('5h') || reachedType.includes('5-hour') || reachedType.includes('five'))) ||
-      (key === 'secondary' && (reachedType.includes('week') || reachedType.includes('weekly')))
-    )) {
-      status = 'limited'
-    } else if (usedPercent !== null && usedPercent >= 100) {
-      status = 'limited'
-    }
-    if (!status) continue
+    if (usedPercent === null || usedPercent < 100) continue
 
     let durationLabel: string
     if (windowDurationMins === 300) {
@@ -618,7 +593,7 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
 
     events.push({
       type: 'rate_limit',
-      status,
+      status: 'limited',
       resetsAt,
       rateLimitType: `Codex ${windowDurationMins === 300 || windowDurationMins === 10_080 ? durationLabel : `${key} ${durationLabel}`}`,
       windowDurationMins,
@@ -732,16 +707,6 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
     const durationMs = parsedFiniteNumber(item.durationMs)
     if (completedAtMs !== undefined) event.completedAtMs = completedAtMs
     if (durationMs !== undefined) event.durationMs = durationMs
-    return [event]
-  }
-  if (item.type === 'reasoning') {
-    const event: Extract<NormalizedEvent, { type: 'thinking' }> = {
-      type: 'thinking',
-      state: 'stop',
-      parentToolUseId: codexParentToolUseId(params),
-    }
-    const text = codexReasoningText(item)
-    if (text) event.text = text
     return [event]
   }
   const parentToolUseId = codexParentToolUseId(params)

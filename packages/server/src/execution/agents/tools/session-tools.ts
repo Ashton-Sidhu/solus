@@ -8,7 +8,7 @@ import { matchSessionIndex, pageSessionMatches } from '../../../db/session-searc
 import { visibleProjectRoots, visibleSessionIds } from '../../../data/sessions/session-records'
 import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
-import { MODEL_PROFILES, builtInModelFor, isLegacyModel } from '@solus/contracts/types'
+import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
 import type { AgentId, AgentTarget, ModelProfiles, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
@@ -242,30 +242,9 @@ const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
 
-function fallbackAgentTargets(): AgentTarget[] {
-  return AGENT_PROVIDER_VALUES.map((agentProvider) => {
-    const profiles = MODEL_PROFILES[agentProvider] ?? {}
-    const models = Object.entries(profiles).map(([id, profile]) => ({
-      id,
-      label: profile.label,
-      reasoningLevels: profile.reasoningLevels,
-      defaultReasoningEffort: profile.defaultReasoningEffort,
-      defaultContextWindow: profile.defaultContextWindow,
-    }))
-    return {
-      provider: agentProvider,
-      label: agentProvider === 'claude-code' ? 'Claude Code' : 'Codex',
-      available: true,
-      defaultModel: builtInModelFor(agentProvider),
-      models,
-    }
-  })
-}
-
 export async function listAgentTargets(): Promise<AgentTarget[]> {
-  return sessionController?.listAgentTargets
-    ? await sessionController.listAgentTargets()
-    : fallbackAgentTargets()
+  if (!sessionController?.listAgentTargets) throw new Error('This host does not list its agents.')
+  return sessionController.listAgentTargets()
 }
 
 function truncate(text: string, max: number): string {
@@ -423,13 +402,6 @@ function currentModelsOnly(targets: readonly AgentTarget[], profiles: ModelProfi
 }
 
 const NO_HOST_REACH = 'Only a person with access to this host can reach their other hosts from it.'
-
-async function listHostsTool(_args: Record<string, never>, deps: SessionToolDeps): Promise<SessionToolResult> {
-  const caller = reachCallerOf(deps.ctx)
-  const hosts = caller ? await listedRemoteHosts(caller) : null
-  if (!hosts) return { ok: false, text: 'Only a person with host access can list their other hosts.' }
-  return { ok: true, text: JSON.stringify({ hosts }, null, 2) }
-}
 
 export async function listedRemoteHosts(caller: ReachCaller): Promise<ListedRemoteHost[] | null> {
   const request = reachRequestOf(caller)
@@ -806,7 +778,6 @@ async function stopSessionTool(args: z.infer<z.ZodObject<typeof stopSessionField
 }
 
 const SESSION_TOOL_HANDLERS = new Map<string, SessionToolHandler>([
-  ['solus_host_list', validatedSessionTool(z.object({}), listHostsTool, () => 'solus_host_list takes no arguments.')],
   ['list_agent_targets', validatedSessionTool(z.object(listAgentTargetsFields), listAgentTargetsTool, () => 'list_agent_targets received invalid arguments.')],
   ['solus_session_read', validatedSessionTool(z.object(readSessionFields), readSessionTool,
     (error) => `solus_session_read received invalid arguments: ${error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`)],

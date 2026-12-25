@@ -15,9 +15,9 @@ type JsonObject = { [key: string]: Json }
 const REFUSED_KEYWORDS = ['$id', '$anchor', '$dynamicRef', '$dynamicAnchor', '$recursiveRef', '$recursiveAnchor', 'pattern', 'patternProperties', 'uniqueItems', 'dependencies', 'additionalItems', 'unevaluatedProperties', 'unevaluatedItems'] as const
 const BRANCHES = ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else', 'contains', 'dependentSchemas'] as const
 const LISTS_OF_VALUES = ['enum', 'required', 'dependentRequired'] as const
-const ONE_SCHEMA = ['additionalItems', 'additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items', 'not', 'propertyNames', 'then', 'unevaluatedItems', 'unevaluatedProperties'] as const
+const ONE_SCHEMA = ['additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items', 'not', 'propertyNames', 'then'] as const
 const SCHEMA_LIST = ['allOf', 'anyOf', 'items', 'oneOf', 'prefixItems'] as const
-const SCHEMA_MAP = ['$defs', 'definitions', 'dependencies', 'dependentSchemas', 'properties'] as const
+const SCHEMA_MAP = ['$defs', 'definitions', 'dependentSchemas', 'properties'] as const
 const dialectSchema = z.string().regex(/^https?:\/\/json-schema\.org\/draft\/2020-12\/schema#?$/)
 const referenceSchema = z.string().regex(/^#(?:\/|$)/)
 

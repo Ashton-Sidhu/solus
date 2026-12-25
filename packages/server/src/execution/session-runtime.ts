@@ -337,7 +337,6 @@ export class SessionRuntime extends EventEmitter {
 
     if (session) {
       session.agentSessionId = null
-      delete session.handoffFrom
       session.runInput = { ...runInputFromContext(ctx, actingPreferences(ctx.session.organizationId)), agentSessionId: null }
       session.gitContext = ctx.session.gitContext ?? undefined
     }

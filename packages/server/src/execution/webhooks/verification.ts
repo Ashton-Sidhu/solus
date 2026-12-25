@@ -300,10 +300,6 @@ async function refreshJwks(url: string, cache: JwksCache, now: number, fetchImpl
   }
 }
 
-export function clearJwksCacheForTests(): void {
-  jwksCaches.clear()
-}
-
 function decodePart<T>(part: string, schema: z.ZodType<T>): T | null {
   try {
     return schema.parse(JSON.parse(Buffer.from(part, 'base64url').toString('utf8')))
