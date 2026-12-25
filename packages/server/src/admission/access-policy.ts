@@ -203,7 +203,6 @@ export const RESOURCE_LOCATORS = {
   deviceClose: sessionFieldAt(0, 'sessionId'),
   automationRead: ownedIdAt('automation', 0),
   automationListRuns: ownedIdAt('automation', 0),
-  automationReadRun: ownedIdAt('automation', 0),
   automationUpdate: ownedIdAt('automation', 0),
   automationSetEnabled: ownedIdAt('automation', 0),
   automationDelete: ownedIdAt('automation', 0),
@@ -224,7 +223,7 @@ export const RESOURCE_LOCATORS = {
 
 export const RECORD_READS_DECIDED_IN_QUERY: ReadonlySet<RpcMethod> = new Set<RpcMethod>([
   'loadWorkRevisions', 'loadWorkRevision', 'loadWorkAnnotations', 'workReviewGet',
-  'automationRead', 'automationListRuns', 'automationReadRun',
+  'automationRead', 'automationListRuns',
   'webhookRead', 'webhookListDeliveries', 'webhookReadDelivery',
   'sessionTree', 'sessionArtifactsList',
 ])

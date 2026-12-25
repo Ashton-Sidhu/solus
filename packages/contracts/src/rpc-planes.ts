@@ -546,7 +546,6 @@ export const RPC_PLANES = {
   automationCancel: 'execution',
   automationListRuns: 'collaboration',
   automationRecentRuns: 'collaboration',
-  automationReadRun: 'collaboration',
   appList: 'execution',
   appRead: 'execution',
   appUi: 'execution',

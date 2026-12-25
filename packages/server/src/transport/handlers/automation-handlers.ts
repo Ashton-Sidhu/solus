@@ -16,7 +16,6 @@ import {
   deleteAutomation,
   listRuns,
   listRecentRuns,
-  loadRun,
   withAutomationRole,
 } from '../../data/automations/automations-store'
 import { triggerAutomationRun, cancelAutomationRun } from '../../execution/automations/automation-runner'
@@ -114,11 +113,5 @@ export function registerAutomationHandlers(server: SolusServer): void {
   server.register('automationRecentRuns', async (args, ctx) => {
     const [perAutomation] = args
     return listRecentRuns(perAutomation, ctx.actor)
-  })
-
-  server.register('automationReadRun', async ([automationId, runId], ctx) => {
-    const run = await loadRun(ctx.actor, automationId, runId)
-    if (!run) await readable('automationReadRun', ctx, automationId)
-    return run
   })
 }

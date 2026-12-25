@@ -407,7 +407,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   presenceSetEditing: 'edit', setWorkPinned: 'edit', linkWorkSession: 'edit', 
   shareSet: 'share', shareSetLink: 'share',
   workExportForCloud: 'own', workMarkMoved: 'own',
-  automationRead: 'read', automationListRuns: 'read', automationReadRun: 'read',
+  automationRead: 'read', automationListRuns: 'read',
   automationUpdate: 'edit', automationSetEnabled: 'edit', automationDelete: 'edit',
   automationRun: 'drive', automationCancel: 'drive',
   webhookRead: 'read', webhookListDeliveries: 'read', webhookReadDelivery: 'read',

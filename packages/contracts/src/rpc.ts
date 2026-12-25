@@ -634,7 +634,6 @@ export const RPC_INVOKE_METHODS = [
   'automationCancel',
   'automationListRuns',
   'automationRecentRuns',
-  'automationReadRun',
 
   'appList',
   'appRead',

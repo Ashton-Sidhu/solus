@@ -873,7 +873,6 @@ export interface SolusAPI {
   automationCancel(id: string): Promise<boolean>
   automationListRuns(id: string): Promise<AutomationRun[]>
   automationRecentRuns(perAutomation: number): Promise<AutomationRunPoint[]>
-  automationReadRun(automationId: string, runId: string): Promise<AutomationRun | null>
 
   webhookList(): Promise<Webhook[]>
   webhookRead(id: string): Promise<Webhook | WebhookWithUrl | null>
