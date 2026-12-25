@@ -10,7 +10,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
-    "paths": { "@/*": ["./src/*"], "@solus/app": ["./src/solus-app.ts"], "@solus/app/backend": ["./src/solus-app-backend.ts"] }
+    "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "app.ts"]
+  "include": ["src"]
 }

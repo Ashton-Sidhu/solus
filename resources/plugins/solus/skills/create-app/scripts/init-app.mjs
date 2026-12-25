@@ -19,9 +19,7 @@ export async function initApp(directory, { install = true, example } = {}) {
   const shared = resolve(skillDirectory, '../visual-artifacts')
   await mkdir(resolve(projectDirectory, '.artifact'))
   await cp(resolve(shared, 'scripts/bundle-artifact.mjs'), resolve(projectDirectory, '.artifact/bundle-artifact.mjs'))
-  for (const name of ['solus-app.ts', 'solus-app-backend.ts', 'assets.d.ts']) {
-    await cp(resolve(shared, 'assets/react/src', name), resolve(projectDirectory, 'sdk', name))
-  }
+  await cp(resolve(shared, 'assets/react/src/assets.d.ts'), resolve(projectDirectory, 'sdk/assets.d.ts'))
   await writeFile(resolve(projectDirectory, '.gitignore'), 'node_modules/\nbundle.html\ndist/\n')
   if (install) {
     execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: projectDirectory, stdio: 'inherit' })
