@@ -86,7 +86,7 @@ jobs:
                   return 1
                 fi
               fi
-              sleep 3
+              sleep 10
             done
           }
           fetch_bundle bundle-node dist
