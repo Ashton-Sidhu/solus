@@ -12,7 +12,7 @@ import { handoffDividerText } from "@solus-mobile/features/conversation/lib/prov
 import { ThreadMcpApp } from "@solus-mobile/features/threads/ThreadMcpApp";
 import { WorktreeOfferCard } from "@solus-mobile/features/threads/WorktreeOfferCard";
 import { AppText } from "../../components/ui/AppText";
-import { ConversationMedia, conversationImageSource } from "./ConversationMedia";
+import { conversationImageSource } from "./ConversationMedia";
 import { TranscriptQuestion } from "./RequestCards";
 import { syncSetupCardView } from "@solus-mobile/features/conversation/lib/session-continuation";
 import { sessionSyncNames } from "./session-continuation";
@@ -78,9 +78,6 @@ export function ConversationCard({ store, item }: { store: ConversationStore; it
       );
     case "mcp_app":
       return <ThreadMcpApp store={store} id={item.id} />;
-    case "image":
-    case "browser_snapshot":
-      return <ConversationMedia store={store} {...conversationImageProps(item)} />;
     case "browser_recording":
       return (
         <BrowserRecordingCard

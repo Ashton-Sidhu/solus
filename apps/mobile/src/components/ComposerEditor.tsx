@@ -7,11 +7,7 @@ import { useState, useSyncExternalStore } from "react";
 import { encodeComposerContextFragment } from "@solus-mobile/lib/shared/composerContextClipboard";
 import { hasThreadLinks } from "@solus-mobile/lib/shared/threadLinks";
 import { collectComposerContextReferences } from "@solus-mobile/features/composer/context-references";
-import {
-  collectAssistantCitations,
-  serializeAssistantCitation,
-  withAssistantCitationComment,
-} from "@solus-mobile/lib/shared/assistantCitations";
+import { collectAssistantCitations } from "@solus-mobile/lib/shared/assistantCitations";
 import { AssistantCitationSheet } from "./AssistantCitationSheet";
 import { ComposerEditor as NativeComposerEditor } from "../native/T3ComposerEditor";
 import type { ComposerEditorProps as NativeComposerEditorProps } from "../native/T3ComposerEditor";
@@ -34,7 +30,6 @@ import {
   useComposerDraftSelection,
 } from "../features/threads/composer-drafts";
 import { importComposerContextClipboard } from "../lib/composerContextClipboard";
-import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLinkPresentation";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { composerEnterBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { solus } from "../runtime";
@@ -44,7 +39,6 @@ import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
 import { ComposerContextSheet } from "./ComposerContextSheet";
 import { AppText as Text } from "./ui/AppText";
 import {
-  assistantCitationDraftWithinLimit,
   composerDocumentAttachment,
   composerMentionPath,
   type ComposerDocumentAttachment,
@@ -267,30 +261,6 @@ export function ComposerEditor({
           }
           setSelected(null);
         };
-  const commentSelectedCitation =
-    props.readOnly || props.editable === false || !selected || !selectedCitation
-      ? undefined
-      : (comment: string) => {
-          if (props.value.slice(selected.start, selected.end) !== selected.source) return;
-          const next = serializeAssistantCitation(
-            withAssistantCitationComment(selectedCitation, comment),
-          );
-          const text =
-            props.value.slice(0, selected.start) + next + props.value.slice(selected.end);
-          if (!assistantCitationDraftWithinLimit(text)) {
-            Dialog.alert(
-              gt("Could not update quote"),
-              gt(
-                "This comment would make the message too long to send. Shorten the comment or draft.",
-              ),
-            );
-            return;
-          }
-          const cursor = selected.start + next.length;
-          if (draftKey)
-            rememberComposerDraftSelection(draftKey, text, { start: cursor, end: cursor });
-          changeText(text);
-        };
   return (
     <>
       <NativeComposerEditor
@@ -313,14 +283,9 @@ export function ComposerEditor({
             onInertChipPress?.();
             return;
           }
-          const path = composerMentionPath(selection.source, draftContext);
+          const path = composerMentionPath(selection.source);
           if (path && onOpenMention) {
             onOpenMention(path);
-            return;
-          }
-          const model = enrichedModelReference(selection.source, props.models);
-          if (model) {
-            Dialog.alert(model.label, enrichedModelDetails(model));
             return;
           }
           const document = composerDocumentAttachment(selection.source, draftContext);
@@ -350,19 +315,6 @@ export function ComposerEditor({
           citation={selectedCitation}
           onClose={() => setSelected(null)}
           onRemove={removeSelected}
-          onCommentChange={commentSelectedCitation}
-          canChangeComment={
-            selected && commentSelectedCitation
-              ? (comment) =>
-                  assistantCitationDraftWithinLimit(
-                    props.value.slice(0, selected.start) +
-                      serializeAssistantCitation(
-                        withAssistantCitationComment(selectedCitation, comment),
-                      ) +
-                      props.value.slice(selected.end),
-                  )
-              : undefined
-          }
         />
       ) : null}
       {selected && (selectedReference || selectedSkill) ? (
@@ -373,27 +325,20 @@ export function ComposerEditor({
             selectedSkill?.name ??
             gt("Skill", { $context: "agent skill" })
           }
-          record={
-            record ??
-            (selectedSkill
-              ? {
-                  version: 1,
-                  kind: "skill",
-                  contextId: "skill-preview",
-                  label: selectedSkill.name,
-                  name: selectedSkill.name,
-                }
-              : undefined)
+          record={record}
+          skill={
+            selectedSkill && {
+              name: selectedSkill.name,
+              description: selectedSkill.description,
+              onOpen:
+                selectedSkill.path && onOpenMention
+                  ? () => {
+                      setSelected(null);
+                      onOpenMention(selectedSkill.path!);
+                    }
+                  : undefined,
+            }
           }
-          {...(selectedSkill?.description ? { skillDescription: selectedSkill.description } : {})}
-          {...(selectedSkill?.path && onOpenMention
-            ? {
-                onOpenSkill: () => {
-                  setSelected(null);
-                  onOpenMention(selectedSkill.path!);
-                },
-              }
-            : {})}
           onOpenThread={(thread) => {
             setSelected(null);
             openThreadLink(thread);

@@ -25,12 +25,6 @@ const CONTEXT_CHIP_PRESENTATIONS = {
   video: { accent: "#d06217", icon: "film" },
   file: { accent: "#0090cd", icon: null },
   mention: { accent: "#0096af", icon: null },
-  terminal: { accent: "#009f6e", icon: "terminal" },
-  element: { accent: "#b87501", icon: "mouse-pointer-click" },
-  "preview-annotation": {
-    accent: "#b87501",
-    icon: "mouse-pointer-click",
-  },
   "review-comment": { accent: "#8a70dd", icon: "message-circle" },
   citation: { accent: "#8a70dd", icon: "message-circle" },
   "pull-request": {
@@ -42,8 +36,6 @@ const CONTEXT_CHIP_PRESENTATIONS = {
     accent: "#009c96",
     icon: "messages-square",
   },
-  environment: { accent: "#3f9a4f", icon: "server" },
-  response: { accent: "#7f8793", icon: null },
 } as const satisfies Record<string, ContextChipPresentation>;
 
 const CHIP_CONTRAST = 5;

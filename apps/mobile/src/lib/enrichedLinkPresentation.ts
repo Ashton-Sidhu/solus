@@ -7,10 +7,7 @@ import {
   UNAVAILABLE_CONTEXT_CHIP_PRESENTATION,
 } from "./composerChipPresentation";
 import type { MessageResolver } from "../i18n/messages";
-import type {
-  SelectableMarkdownModel,
-  SelectableMarkdownSkill,
-} from "../native/SelectableMarkdownText.types";
+import type { SelectableMarkdownSkill } from "../native/SelectableMarkdownText.types";
 import { parseComposerContextHref } from "@solus-mobile/lib/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@solus-mobile/lib/shared/threadLinks";
 import { EXTENSIONLESS_FILE_NAMES } from "@solus-mobile/lib/shared/markdownLinks";
@@ -90,38 +87,4 @@ export function enrichedSkillReference(
 
 export function enrichedSkillInstructionsPath(skill: SelectableMarkdownSkill) {
   return skill.path && !/^[a-z][a-z\d+.-]*:\/\//i.test(skill.path) ? skill.path : undefined;
-}
-
-
-export function enrichedModelLinkRegex(models?: ReadonlyArray<SelectableMarkdownModel>) {
-  if (!models?.length) return null;
-  const alternatives = models
-    .map((model) => model.source)
-    .sort((a, b) => b.length - a.length)
-    .map((source) => source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(
-    `(?<![^\\s,(\\["'\\u200E\\u200F])(?:${alternatives.join("|")})(?=$|[\\s,"']|[.;:!?\\)\\]]+(?=$|[\\s,"']))`,
-    "u",
-  );
-}
-
-export function enrichedModelReference(
-  source: string,
-  models?: ReadonlyArray<SelectableMarkdownModel>,
-) {
-  return models?.find((model) => model.source === source);
-}
-
-export function enrichedModelDetails(model: SelectableMarkdownModel) {
-  return `${model.providerLabel}\n${model.source}`;
-}
-
-export function enrichedTextLinkRegex(
-  skills?: ReadonlyArray<SelectableMarkdownSkill>,
-  models?: ReadonlyArray<SelectableMarkdownModel>,
-) {
-  const patterns = [enrichedSkillLinkRegex(skills), enrichedModelLinkRegex(models)]
-    .filter((pattern) => pattern !== null)
-    .map((pattern) => `(?:${pattern.source})`);
-  return patterns.length ? new RegExp(patterns.join("|"), "u") : null;
 }

@@ -1,4 +1,3 @@
-import type { SelectableMarkdownModel } from "./SelectableMarkdownText.types";
 import type { ComposerContext } from "@solus-mobile/features/composer/composer-context";
 import type { Ref } from "react";
 import type { StyleProp, TextStyle, ViewStyle } from "react-native";
@@ -49,7 +48,6 @@ export interface ComposerEditorProps {
     },
   ) => void;
   readonly skills?: ReadonlyArray<ComposerSkill>;
-  readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly selection?: ComposerEditorSelection;
   readonly placeholder?: string;
   readonly autoFocus?: boolean;

@@ -1,19 +1,11 @@
 import { z } from 'zod'
-import type { AssistantCitation } from '../../lib/client/contracts/assistantCitations'
 import { COMPOSER_CONTEXT_MAX_RECORDS } from '../../lib/client/contracts/composerContext'
 
 export const COMPOSER_CONTEXT_KINDS = [
   'image',
   'file',
-  'terminal',
-  'element',
-  'preview-annotation',
   'review-comment',
-  'mention',
-  'skill',
   'thread',
-  'environment',
-  'response',
 ] as const
 
 export const COMPOSER_CONTEXT_LABEL_MAX_CHARS = 200
@@ -26,7 +18,6 @@ const label = z.string().max(COMPOSER_CONTEXT_LABEL_MAX_CHARS)
 const nonEmpty = (max: number) => z.string().trim().min(1).max(max)
 const bounded = (max: number) => z.string().max(max)
 const short = bounded(2_048)
-const nullableShort = short.nullable()
 const count = z.number().int().nonnegative()
 
 const base = { version: z.literal(1), contextId, label }
@@ -37,25 +28,6 @@ const attachmentBinding = {
   mimeType: nonEmpty(100),
   sizeBytes: count,
 }
-
-const elementDetails = z.object({
-  pageUrl: short,
-  pageTitle: nullableShort,
-  tagName: nonEmpty(255),
-  selector: nullableShort,
-  htmlPreview: bounded(8_000),
-  componentName: nullableShort,
-  source: z
-    .object({
-      functionName: nullableShort,
-      fileName: nullableShort,
-      lineNumber: count.nullable(),
-      columnNumber: count.nullable(),
-    })
-    .nullable(),
-  styles: bounded(8_000),
-})
-export type ElementContextDetails = z.infer<typeof elementDetails>
 
 const pullRequestMetadata = z.object({
   number: z.number().int().positive(),
@@ -68,60 +40,8 @@ const pullRequestMetadata = z.object({
 })
 export type PullRequestContextMetadata = z.infer<typeof pullRequestMetadata>
 
-const citation = z.object({
-  version: z.literal(1),
-  environmentId: z.string().min(1),
-  threadId: z.string().min(1),
-  messageId: z.string().min(1),
-  text: z.string().min(1),
-  comment: z.string().optional(),
-  start: count,
-  end: count,
-  prefix: z.string(),
-  suffix: z.string(),
-}) satisfies z.ZodType<AssistantCitation>
-
 const imageRecord = z.object({ ...base, kind: z.literal('image'), ...attachmentBinding })
 const fileRecord = z.object({ ...base, kind: z.literal('file'), ...attachmentBinding })
-const terminalRecord = z
-  .object({
-    ...base,
-    kind: z.literal('terminal'),
-    terminalId: nonEmpty(255),
-    terminalLabel: nonEmpty(255),
-    lineStart: count,
-    lineEnd: count,
-    text: bounded(64_000),
-  })
-  .refine((record) => record.lineEnd >= record.lineStart)
-const elementRecord = z.object({ ...base, kind: z.literal('element'), ...elementDetails.shape })
-const previewAnnotationRecord = z.object({
-  ...base,
-  kind: z.literal('preview-annotation'),
-  annotationId: short,
-  pageUrl: short,
-  pageTitle: nullableShort,
-  comment: bounded(8_000),
-  targetSummary: short,
-  styleChanges: z.array(short).max(200),
-  elements: z.array(elementDetails).max(50).optional(),
-  elementIds: z.array(short).max(50).optional(),
-  regionCount: count.optional(),
-  strokeCount: count.optional(),
-  styleChangeDetails: z
-    .array(
-      z.object({
-        targetId: short,
-        selector: nullableShort,
-        property: short,
-        previousValue: bounded(8_000),
-        value: bounded(8_000),
-      }),
-    )
-    .max(200)
-    .optional(),
-  screenshotContextId: contextId.optional(),
-})
 const reviewCommentRecord = z
   .object({
     ...base,
@@ -138,8 +58,6 @@ const reviewCommentRecord = z
     pullRequest: pullRequestMetadata.optional(),
   })
   .refine((record) => record.endIndex >= record.startIndex)
-const mentionRecord = z.object({ ...base, kind: z.literal('mention'), path: nonEmpty(2_048) })
-const skillRecord = z.object({ ...base, kind: z.literal('skill'), name: nonEmpty(255) })
 const threadRecord = z.object({
   ...base,
   kind: z.literal('thread'),
@@ -147,30 +65,11 @@ const threadRecord = z.object({
   threadId: z.string().min(1),
   title: label,
 })
-const environmentRecord = z.object({ ...base, kind: z.literal('environment'), environmentId: z.string().min(1) })
-const responseRecord = z.object({
-  ...base,
-  kind: z.literal('response'),
-  citation,
-  itemId: z.string().min(1),
-  subagents: z
-    .array(z.object({ threadId: z.string().min(1), title: label, environmentId: z.string().min(1).optional() }))
-    .max(20)
-    .optional(),
-})
-
 const knownRecord = z.union([
   imageRecord,
   fileRecord,
-  terminalRecord,
-  elementRecord,
-  previewAnnotationRecord,
   reviewCommentRecord,
-  mentionRecord,
-  skillRecord,
   threadRecord,
-  environmentRecord,
-  responseRecord,
 ])
 
 type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue }

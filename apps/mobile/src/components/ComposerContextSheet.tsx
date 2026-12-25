@@ -1,11 +1,10 @@
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { T, useGT, useMessages } from "gt-react-native";
 
 import { Button } from "./ui/Button";
 import * as Dialog from "./ui/Dialog";
 import { useOpenPullRequest } from "../native/useOpenPullRequest";
-import { SourceFileSurface } from "../features/files/SourceFileSurface";
 import { filePreviewKind } from "@solus-mobile/lib/shared/filePreview";
-import type { ComposerContextRecord, ElementContextDetails } from "@solus-mobile/features/composer/composer-context";
+import type { ComposerContextRecord } from "@solus-mobile/features/composer/composer-context";
 import { formatAttachmentSize } from "@solus-mobile/lib/client/state/attachments";
 import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { useState } from "react";
@@ -24,42 +23,18 @@ import { VideoPreviewModal } from "./ui/VideoPreviewModal";
 import { ComposerContextAttachment } from "./ComposerContextAttachment";
 import { AppText as Text } from "./ui/AppText";
 import { Sheet } from "./ui/Sheet";
-import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
-import { getMobileTerminalTheme } from "../features/terminal/terminalTheme";
 
-function ContextField(props: {
-  label: string;
-  value: string | null | undefined;
-  code?: boolean;
-  language?: "html" | "css";
-}) {
+function ContextField(props: { label: string; value: string }) {
   if (!props.value) return null;
   return (
     <View className="gap-1">
       <Text className="text-xs text-foreground-muted">{props.label}</Text>
-      {props.code && props.language ? (
-        <View
-          className="overflow-hidden rounded-xl border border-border"
-          style={{ height: Math.min(260, Math.max(100, props.value.split("\n").length * 22 + 36)) }}
-        >
-          <SourceFileSurface
-            embedded
-            contents={props.value}
-            path={props.language === "html" ? "element.html" : "styles.css"}
-          />
-        </View>
-      ) : (
-        <Text
-          selectable
-          className={props.code ? "font-mono text-sm text-foreground" : "text-base text-foreground"}
-        >
-          {props.value}
-        </Text>
-      )}
+      <Text selectable className="text-base text-foreground">
+        {props.value}
+      </Text>
     </View>
   );
 }
-
 
 function OpenedFilePreview(props: {
   readonly source: FilePreviewSource;
@@ -69,31 +44,16 @@ function OpenedFilePreview(props: {
   return <FilePreviewModal source={source} onRequestClose={props.onRequestClose} />;
 }
 
-function ContextSource(props: { source: ElementContextDetails["source"] }) {
-  const gt = useGT();
-  const source = props.source;
-  if (!source) return null;
-  const location = source.fileName
-    ? `${source.fileName}${source.lineNumber !== null ? `:${source.lineNumber}${source.columnNumber !== null ? `:${source.columnNumber}` : ""}` : ""}`
-    : null;
-  return (
-    <ContextField
-      label={gt("Source", { $context: "where an element is defined in source code" })}
-      value={[source.functionName, location].filter(Boolean).join("\n")}
-      code
-    />
-  );
-}
-
 export function ComposerContextSheet(props: {
   readonly label: string;
   readonly record: ComposerContextRecord | undefined;
   readonly onClose: () => void;
   readonly onRemove?: () => void;
-  readonly onOpenAttachment?: () => void;
-  readonly onOpenPullRequest?: () => void;
-  readonly skillDescription?: string;
-  readonly onOpenSkill?: () => void;
+  readonly skill?: {
+    readonly name: string;
+    readonly description?: string;
+    readonly onOpen?: () => void;
+  };
   readonly onOpenThread?: (thread: { readonly environmentId: string; readonly threadId: string }) => void;
   readonly environmentId?: string;
   readonly projectId?: string;
@@ -110,8 +70,6 @@ export function ComposerContextSheet(props: {
   const messages = useMessages();
   const reviewColors = useReviewCommentColors();
   const insets = useSafeAreaInsets();
-  const { themeId, themeAppearance } = useAppearancePreferences();
-  const terminalTheme = getMobileTerminalTheme(themeId, themeAppearance);
   const record = props.record;
   const localAttachment =
     record && "attachmentId" in record
@@ -184,22 +142,14 @@ export function ComposerContextSheet(props: {
       }
     }
   }
-  const attachmentRecord =
-    record && "attachmentId" in record
-      ? record
-      : record?.kind === "preview-annotation" && "screenshotContextId" in record
-        ? props.records?.find(
-            (entry) => entry.contextId === record.screenshotContextId && "attachmentId" in entry,
-          )
-        : undefined;
+  const attachmentRecord = record && "attachmentId" in record ? record : undefined;
   const pullRequestUrl =
     record?.kind === "review-comment" && "pullRequest" in record
       ? record.pullRequest?.url
       : undefined;
   const term = "pr";
-  const terminal = record?.kind === "terminal" && !("payload" in record) ? record : null;
   return (
-    <Sheet title={terminal?.terminalLabel ?? props.label} onClose={props.onClose}>
+    <Sheet title={props.label} onClose={props.onClose}>
       <ScrollView
         nestedScrollEnabled
         className="flex-1"
@@ -211,14 +161,26 @@ export function ComposerContextSheet(props: {
           paddingBottom: Math.max(20, insets.bottom),
         }}
       >
-        {terminal ? (
-          <Text className="text-sm text-foreground-muted">
-            <T>
-              Lines <Var>{terminal.lineStart}</Var>–<Var>{terminal.lineEnd}</Var>
-            </T>
-          </Text>
-        ) : null}
-        {!record ? (
+        {!record && props.skill ? (
+          <View className="gap-3">
+            <ContextField
+              label={gt("Skill", { $context: "agent skill" })}
+              value={props.skill.name}
+            />
+            <ContextField
+              label={gt("Description")}
+              value={props.skill.description || gt("No description is available for this skill.")}
+            />
+            {props.skill.onOpen ? (
+              <Button
+                label={gt("View instructions")}
+                tone="secondary"
+                onPress={props.skill.onOpen}
+                fullWidth
+              />
+            ) : null}
+          </View>
+        ) : !record ? (
           <Text className="text-foreground">
             <T>
               Context unavailable. The reference was copied without its payload. Copy it again from
@@ -234,30 +196,6 @@ export function ComposerContextSheet(props: {
           </Text>
         ) : (
           <>
-            {record.kind === "terminal" ? (
-              <View
-                className="overflow-hidden rounded-xl"
-                style={{ backgroundColor: terminalTheme.background }}
-              >
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator
-                  contentContainerStyle={{ padding: 12 }}
-                >
-                  <Text
-                    selectable
-                    className="font-mono text-sm text-foreground"
-                    style={{
-                      fontSize: 13,
-                      lineHeight: 20,
-                      color: terminalTheme.foreground,
-                    }}
-                  >
-                    {record.text}
-                  </Text>
-                </ScrollView>
-              </View>
-            ) : null}
             {record.kind === "review-comment" ? (
               <>
                 {record.pullRequest ? (
@@ -288,88 +226,10 @@ export function ComposerContextSheet(props: {
                 ) : null}
               </>
             ) : null}
-            {record.kind === "preview-annotation" ? (
-              <>
-                <ContextField
-                  label={gt("Page", { $context: "web page" })}
-                  value={record.pageTitle ?? record.pageUrl}
-                />
-                <ContextField label={gt("URL")} value={record.pageUrl} />
-                <ContextField label={gt("Comment", { $context: "noun" })} value={record.comment} />
-                <ContextField
-                  label={gt("Selection", { $context: "selected part of a web page" })}
-                  value={record.targetSummary}
-                />
-                <ContextField
-                  label={gt("Requested changes")}
-                  value={record.styleChanges.join("\n")}
-                />
-                {record.elements?.map(
-                  (element, index) => (
-                    /* oxlint-disable react/no-array-index-key -- Captured DOM elements are a fixed snapshot without persistent element IDs. */ <View
-                      key={`${element.selector ?? element.tagName}:${index}`}
-                      className="gap-3"
-                    >
-                      <ContextField
-                        label={gt("Element", { $context: "HTML element on a web page" })}
-                        value={element.componentName ?? element.tagName}
-                      />
-                      <ContextField
-                        label={gt("Selector", { $context: "CSS selector" })}
-                        value={element.selector}
-                        code
-                      />
-                      <ContextSource source={element.source} />
-                      <ContextField
-                        label={gt("HTML")}
-                        value={element.htmlPreview}
-                        code
-                        language="html"
-                      />
-                      <ContextField
-                        label={gt("Styles", { $context: "CSS styles" })}
-                        value={element.styles}
-                        code
-                        language="css"
-                      />
-                    </View>
-                  ) /* oxlint-enable react/no-array-index-key */,
-                )}
-              </>
-            ) : null}
-            {record.kind === "element" ? (
-              <>
-                <ContextField label={gt("Page", { $context: "web page" })} value={record.pageUrl} />
-                <ContextField
-                  label={gt("Element", { $context: "HTML element on a web page" })}
-                  value={record.componentName ?? record.tagName}
-                />
-                <ContextField
-                  label={gt("Selector", { $context: "CSS selector" })}
-                  value={record.selector}
-                  code
-                />
-                <ContextSource source={record.source} />
-                <ContextField label={gt("HTML")} value={record.htmlPreview} code language="html" />
-                <ContextField
-                  label={gt("Styles", { $context: "CSS styles" })}
-                  value={record.styles}
-                  code
-                  language="css"
-                />
-              </>
-            ) : null}
             {record.kind === "image" ? (
               <ContextField
                 label={gt("File", { $context: "noun" })}
                 value={`${record.mimeType} · ${formatAttachmentSize(record.sizeBytes, messages)}`}
-              />
-            ) : null}
-            {record.kind === "mention" ? (
-              <ContextField
-                label={gt("Path", { $context: "file path" })}
-                value={record.path}
-                code
               />
             ) : null}
             {record.kind === "thread" ? (
@@ -385,31 +245,6 @@ export function ComposerContextSheet(props: {
                         threadId: record.threadId,
                       })
                     }
-                    fullWidth
-                  />
-                ) : null}
-              </View>
-            ) : null}
-            {record.kind === "environment" ? (
-              <ContextField label={gt("Machine", { $context: "computer" })} value={record.label} />
-            ) : null}
-            {record.kind === "skill" ? (
-              <View className="gap-3">
-                <ContextField
-                  label={gt("Skill", { $context: "agent skill" })}
-                  value={record.name}
-                />
-                <ContextField
-                  label={gt("Description")}
-                  value={
-                    props.skillDescription ?? gt("No description is available for this skill.")
-                  }
-                />
-                {props.onOpenSkill ? (
-                  <Button
-                    label={gt("View instructions")}
-                    tone="secondary"
-                    onPress={props.onOpenSkill}
                     fullWidth
                   />
                 ) : null}
@@ -456,25 +291,6 @@ export function ComposerContextSheet(props: {
               )}
             </Text>
           </Pressable>
-        ) : null}
-        {props.onOpenAttachment ? (
-          <Button
-            label={gt("Open attachment")}
-            tone="secondary"
-            onPress={props.onOpenAttachment}
-            fullWidth
-          />
-        ) : null}
-        {props.onOpenPullRequest && !pullRequestUrl ? (
-          <Button
-            label={gt(
-              "Open {term, select, mr {merge request} cr {change request} other {pull request}}",
-              { term },
-            )}
-            tone="secondary"
-            onPress={props.onOpenPullRequest}
-            fullWidth
-          />
         ) : null}
         {props.onRemove ? (
           <Button

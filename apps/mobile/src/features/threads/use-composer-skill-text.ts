@@ -10,7 +10,7 @@ import { useGT } from "gt-react-native";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
 import * as Dialog from "../../components/ui/Dialog";
-import { assistantCitationDraftWithinLimit } from "../../lib/composerContext";
+import { draftWithinSendLimit } from "../../lib/composerContext";
 import { solus } from "../../runtime";
 import {
   getComposerDraftSnapshot,
@@ -91,7 +91,7 @@ export function useComposerSkillText(
         return;
       }
       const result = replaceTextRange(draft.text, rangeStart, rangeEnd, text);
-      if (!assistantCitationDraftWithinLimit(result.text)) {
+      if (!draftWithinSendLimit(result.text)) {
         Dialog.alert(gt("The skill instructions would make this message too long."));
         return;
       }

@@ -27,14 +27,11 @@ import { useAppearancePreferences } from "../features/settings/appearance/Appear
 import { Menu } from "../components/ui/Menu";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
-import * as Dialog from "../components/ui/Dialog";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { HighlightScheme } from "../lib/highlights";
 import {
   ENRICHED_INLINE_FILE_LINK_REGEX,
-  enrichedTextLinkRegex,
-  enrichedModelDetails,
-  enrichedModelReference,
+  enrichedSkillLinkRegex,
   enrichedLinkVariantPattern,
 } from "../lib/enrichedLinkPresentation";
 import { SOLUS_CALLOUT_COLORS, type CalloutKind } from "../lib/solusThemeColors";
@@ -297,8 +294,8 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     );
   };
   const textLinkRegex = useMemo(
-    () => enrichedTextLinkRegex(props.skills, props.models),
-    [props.skills, props.models],
+    () => enrichedSkillLinkRegex(props.skills),
+    [props.skills],
   );
   const textLinkKey = useMemo(
     () =>
@@ -318,24 +315,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   } | null>(null);
   const { fileContextMenu, onFileContextMenuAction } = props;
   const onLinkPress = (url: string) => {
-    const model = enrichedModelReference(url, props.models);
-    if (model) {
-      Dialog.alert(model.label, enrichedModelDetails(model));
-      return;
-    }
     (fileHrefs.has(url) ? (props.onImagePress ?? props.onLinkPress) : props.onLinkPress)?.(url);
-  };
-  const modelContextMenu = (url: string) => {
-    const model = enrichedModelReference(url, props.models);
-    return model
-      ? {
-          title: model.label,
-          actions: [
-            { id: "enriched-copy-link", title: gt("Copy model reference") },
-            { id: "enriched-share-link", title: gt("Share model reference") },
-          ],
-        }
-      : undefined;
   };
   const performMenuAction = (url: string, actionId: string) => {
     if (actionId === "enriched-open-link") onLinkPress(url);
@@ -347,8 +327,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
-            const menu = modelContextMenu(url) ??
-              fileContextMenu?.(url) ?? {
+            const menu = fileContextMenu?.(url) ?? {
                 title: url,
                 actions: [
                   { id: "enriched-open-link", title: gt("Open link") },
@@ -408,8 +387,7 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const onLinkLongPress =
       Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
-            const menu = modelContextMenu(url) ??
-              props.fileContextMenu?.(url) ?? {
+            const menu = props.fileContextMenu?.(url) ?? {
                 title: url,
                 actions: [
                   { id: "enriched-open-link", title: gt("Open link") },

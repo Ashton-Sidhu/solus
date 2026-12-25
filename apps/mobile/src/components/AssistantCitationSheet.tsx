@@ -1,10 +1,6 @@
-import {
-  ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
-  type AssistantCitation,
-} from "@solus-mobile/lib/client/contracts/assistantCitations";
-import { useState } from "react";
-import { T, useGT } from "gt-react-native";
-import { Platform, ScrollView, TextInput, View } from "react-native";
+import type { AssistantCitation } from "@solus-mobile/lib/client/contracts/assistantCitations";
+import { useGT } from "gt-react-native";
+import { Platform, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOpenLinkedThread } from "../features/threads/useOpenLinkedThread";
 import { requestThreadMessageJump } from "../features/threads/threadMessageJump";
@@ -35,28 +31,15 @@ export function AssistantCitationSheet(props: {
   readonly citation: AssistantCitation;
   readonly onClose: () => void;
   readonly onRemove?: () => void;
-  readonly onCommentChange?: (comment: string) => void;
-  readonly canChangeComment?: (comment: string) => boolean;
 }) {
   const gt = useGT();
   const openLinkedThread = useOpenLinkedThread();
   const insets = useSafeAreaInsets();
   const citation = props.citation;
-  const [comment, setComment] = useState(citation.comment ?? "");
-  const commentChanged = comment.trim() !== (citation.comment ?? "");
-  const commentTooLong = commentChanged && props.canChangeComment?.(comment) === false;
-  const close = () => {
-    if (commentTooLong) return;
-    if (props.onCommentChange && commentChanged) {
-      props.onCommentChange(comment);
-    }
-    props.onClose();
-  };
   return (
     <Sheet
       title={gt("Quote", { $context: "noun, a quoted passage" })}
-      onClose={close}
-      dismissDisabled={commentTooLong}
+      onClose={props.onClose}
     >
       <ScrollView
         contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
@@ -75,28 +58,7 @@ export function AssistantCitationSheet(props: {
             {contextAfter(citation.suffix)}
           </Text>
         </View>
-        {props.onCommentChange ? (
-          <ListSection title={gt("Comment", { $context: "noun" })}>
-            <TextInput
-              accessibilityLabel={gt("Comment on quote")}
-              placeholder={gt("Add an optional comment…")}
-              placeholderTextColorClassName="accent-foreground-muted"
-              multiline
-              maxLength={ASSISTANT_CITATION_MAX_COMMENT_LENGTH}
-              value={comment}
-              onChangeText={setComment}
-              className="min-h-24 px-4 py-3 text-base text-foreground"
-              style={{ textAlignVertical: "top" }}
-            />
-            {commentTooLong ? (
-              <Text textRole="body" className="px-4 pb-3 text-foreground-muted">
-                <T>
-                  This comment makes the message too long to send. Shorten it to save and close.
-                </T>
-              </Text>
-            ) : null}
-          </ListSection>
-        ) : citation.comment ? (
+        {citation.comment ? (
           <ListSection title={gt("Comment", { $context: "noun" })}>
             <Text selectable textRole="body" className="px-4 py-3 text-foreground">
               {citation.comment}
@@ -108,8 +70,7 @@ export function AssistantCitationSheet(props: {
             icon="arrow.up.right"
             label={gt("Go to message")}
             onPress={() => {
-              if (commentTooLong) return;
-              close();
+              props.onClose();
               requestThreadMessageJump(
                 scopedThreadKey(
                   citation.environmentId,

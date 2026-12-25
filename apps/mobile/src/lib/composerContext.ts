@@ -1,13 +1,8 @@
-import {
-  collectComposerModelMentions,
-  type ComposerModelMentionOccurrence,
-} from "@solus-mobile/lib/client/composerModelMentions";
 import { filePreviewKind } from "@solus-mobile/lib/shared/filePreview";
 import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import {
   assistantCitationLabel,
   collectAssistantCitations,
-  expandAssistantCitationsForProvider,
 } from "@solus-mobile/lib/shared/assistantCitations";
 import type {
   ComposerContext,
@@ -30,25 +25,17 @@ import {
 } from "@solus-mobile/features/composer/context-references";
 import {
   collectComposerInlineTokens,
-  composerMathRanges,
   type ComposerInlineToken,
 } from "@solus-mobile/lib/shared/composerInlineTokens";
 import { markdownMathRanges } from "@solus-mobile/lib/shared/markdownMath";
 import type { ComposerSkill } from "../native/T3ComposerEditor.types";
 
-export function assistantCitationDraftWithinLimit(text: string): boolean {
-  return (
-    text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS &&
-    expandAssistantCitationsForProvider(text).length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS
-  );
+export function draftWithinSendLimit(text: string): boolean {
+  return text.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS;
 }
 
-export function composerMentionPath(source: string, context?: ComposerContext) {
-  const reference = collectComposerContextReferences(source)[0];
-  if (reference) {
-    const record = context?.records.find((entry) => entry.contextId === reference.contextId);
-    return record?.kind === "mention" && "path" in record ? record.path : null;
-  }
+export function composerMentionPath(source: string) {
+  if (collectComposerContextReferences(source).length > 0) return null;
   const token = collectComposerInlineTokens(`${source} `, { findMath: markdownMathRanges })[0];
   return token?.type === "mention" && token.source === source ? token.value : null;
 }
@@ -143,26 +130,10 @@ export function composerSkillLabels(
   );
 }
 
-export function collectComposerModelTokens(
-  text: string,
-  knownModels: { has(source: string): boolean },
-  preserveTrailingFrom: ReadonlyArray<ComposerModelMentionOccurrence> = [],
-): ReadonlyArray<ComposerModelMentionOccurrence> {
-  return collectComposerModelMentions(text).filter(
-    (mention) =>
-      knownModels.has(mention.source) &&
-      (/\s/u.test(text[mention.end] ?? "") ||
-        preserveTrailingFrom.some(
-          (token) => token.start === mention.start && token.source === mention.source,
-        )),
-  );
-}
-
 export function composerContextEditorTokens(
   text: string,
   tokens: readonly ComposerInlineToken[],
   knownSkills: { has(name: string): boolean },
-  modelTokens: ReadonlyArray<ComposerModelMentionOccurrence> = [],
 ) {
   const references = collectComposerContextReferences(text);
   const citations = collectAssistantCitations(text);
@@ -172,23 +143,12 @@ export function composerContextEditorTokens(
       !references.some((ref) => token.start < ref.end && token.end > ref.start) &&
       !citations.some((ref) => token.start < ref.end && token.end > ref.start),
   );
-  const taken = modelTokens.length
-    ? [...inlineTokens, ...references, ...citations, ...composerMathRanges(text, markdownMathRanges)]
-    : [];
-  const models = modelTokens.filter(
-    (mention) => !taken.some((range) => mention.start < range.end && mention.end > range.start),
-  );
   return [
     ...inlineTokens,
     ...references.map((ref) => ({
       type: "context" as const,
       value: ref.label,
       ...ref,
-    })),
-    ...models.map((mention) => ({
-      type: "model" as const,
-      value: mention.model,
-      ...mention,
     })),
     ...citations.map((ref) => ({
       type: "citation" as const,
@@ -201,16 +161,6 @@ export function composerContextEditorTokens(
 export function referencedComposerContext(text: string, context?: ComposerContext) {
   if (!context) return undefined;
   const ids = new Set(collectComposerContextReferences(text).map((ref) => ref.contextId));
-  for (const record of context.records) {
-    if (
-      ids.has(record.contextId) &&
-      record.kind === "preview-annotation" &&
-      "screenshotContextId" in record &&
-      record.screenshotContextId
-    ) {
-      ids.add(record.screenshotContextId);
-    }
-  }
   const records = context.records.filter((record) => ids.has(record.contextId));
   if (records.length === 0) return undefined;
   return records.length === context.records.length ? context : { version: 1 as const, records };
@@ -253,14 +203,6 @@ export function reidentifyComposerContext(
       records: records.map((record) => ({
         ...record,
         contextId: ids.get(record.contextId)!,
-        ...(record.kind === "preview-annotation" &&
-        "screenshotContextId" in record &&
-        record.screenshotContextId
-          ? {
-              screenshotContextId:
-                ids.get(record.screenshotContextId) ?? record.screenshotContextId,
-            }
-          : {}),
       })),
     },
   };

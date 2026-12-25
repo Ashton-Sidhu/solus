@@ -27,7 +27,7 @@ import {
   getComposerDraftSnapshot,
   insertComposerDraftText,
 } from "./composer-drafts";
-import { assistantCitationDraftWithinLimit } from "../../lib/composerContext";
+import { draftWithinSendLimit } from "../../lib/composerContext";
 import { finishThreadMessageJump } from "./threadMessageJump";
 import type { FeedRowScope } from "./rows/feed-row-scope";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
@@ -224,7 +224,7 @@ export function useSessionSendActions(
     const prefix = target.start > 0 && !/\n\n$/.test(target.text.slice(0, target.start)) ? "\n\n" : "";
     const value = `${prefix}${quoted.trim().split("\n").map((line) => `> ${line}`).join("\n")}\n\n`;
     const text = target.text.slice(0, target.start) + value + target.text.slice(target.end);
-    if (!assistantCitationDraftWithinLimit(text)) {
+    if (!draftWithinSendLimit(text)) {
       Dialog.alert(
         gt("Could not add quote"),
         gt(
