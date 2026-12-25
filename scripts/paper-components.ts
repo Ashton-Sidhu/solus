@@ -125,7 +125,6 @@ try {
   await serialize(page, near('Automations', 'synced'), 'page-header')
   await serialize(page, near('Computer maintenance', 'Sundays at 3:00 AM'), 'list-row')
   await serialize(page, `() => { let el = document.querySelector('[data-slot="input-wrap"]'); while (el && !el.textContent?.includes('Create')) el = el.parentElement; return el }`, 'describe-input')
-  await serialize(page, near('Start from scratch', 'New automation'), 'start-row-with-primary-button')
   await page.locator('[aria-label="Pull requests"]').first().click(); await page.waitForTimeout(900)
   await serialize(page, `() => document.querySelector('input[placeholder^="Search pull requests"]')?.closest('div')?.parentElement?.parentElement`, 'search-toolbar')
   await serialize(page, `() => document.querySelector('[data-slot="empty"]')`, 'empty-state')

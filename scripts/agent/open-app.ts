@@ -7,12 +7,6 @@ export async function openApp(baseURL: string, opts: { videoDir?: string; skipOn
   }
   if (opts.videoDir) contextOptions.recordVideo = { dir: opts.videoDir }
   const context = await browser.newContext(contextOptions)
-  await context.addInitScript((origin: string) => {
-    localStorage.setItem('solus.servers', JSON.stringify([
-      { id: 'local', label: 'Agent', url: origin, sessionToken: '', lastConnected: Date.now() },
-    ]))
-    localStorage.setItem('solus.activeServerId', 'local')
-  }, baseURL)
   const page = await context.newPage()
   const url = new URL(baseURL)
   if (opts.skipOnboarding !== false) url.searchParams.set('skip-onboarding', '')

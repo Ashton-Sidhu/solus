@@ -51,18 +51,12 @@ function startOrigin(): Promise<{ server: Server; origin: string }> {
   })
 }
 
-async function landAsGuest(page: Page, origin: string, resource: GuestLinkResource, secret: string, name: string): Promise<string[]> {
-  const refused: string[] = []
-  page.on('console', (message) => {
-    const text = message.text()
-    if (/FORBIDDEN|not available to a guest|not shared with you/.test(text)) refused.push(text)
-  })
+async function landAsGuest(page: Page, origin: string, resource: GuestLinkResource, secret: string, name: string): Promise<void> {
   await page.goto(cloudShareUrl(origin, resource, secret))
   await page.getByTestId('guest-name').waitFor({ timeout: 15_000 })
   await page.getByTestId('guest-name').fill(name)
   await page.getByTestId('guest-continue').click()
   await page.getByTestId('guest-shell').waitFor({ timeout: 20_000 })
-  return refused
 }
 
 

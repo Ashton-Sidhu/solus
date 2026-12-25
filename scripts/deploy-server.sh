@@ -34,7 +34,6 @@ read -r remote_os remote_arch < <(
 
 case "$remote_os" in
   Linux) package_platform=linux ;;
-  Darwin) package_platform=darwin ;;
   *)
     echo "Unsupported remote operating system: $remote_os" >&2
     exit 1

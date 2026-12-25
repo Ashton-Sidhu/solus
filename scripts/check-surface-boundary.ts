@@ -30,7 +30,6 @@ const RECORD_SURFACE_FILES = new Set([
   'conversation/UserMessageBubble.svelte',
   'conversation/MarkdownLink.svelte',
   'conversation/MarkdownText.svelte',
-  'conversation/WebLink.svelte',
   'conversation/FencedBlock.svelte',
   'conversation/HtmlBlock.svelte',
   'conversation/ToolGroupItem.svelte',

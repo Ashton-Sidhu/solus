@@ -7,7 +7,6 @@
   ],
   "ignore": [
     "resources/**",
-    "plans/**",
     "**/generated/**",
     "electron.vite.config.*.mjs",
     "apps/desktop/src/main/browser/phone-passkey-prompt.js",
