@@ -291,6 +291,7 @@ type CodexRunHandle = RunHandle & {
   shouldRetryInterruptOnStart?: boolean
   permissionMode: PermissionMode
   interrupted: boolean
+  lostAppServer?: boolean
   normalizer: CodexTurnNormalizer
   checkpoint: CheckpointTarget | null
   cwd: string
@@ -418,7 +419,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     client.on('notification', (msg: JsonRpcNotification) => this.onNotification(msg, client))
     client.on('server-request', (msg: JsonRpcRequest) => this.onServerRequest(msg, client))
     client.on('error', (err: Error) => {
-      for (const [sessionId, handle] of this.activeRuns) if (handle.client === client) this.emit('error', sessionId, err, handle)
+      this.failActiveRuns(client, err)
       for (const handle of this.pendingRuns) {
         if (handle.client !== client) continue
         handle._rejectRun(err)
@@ -436,13 +437,26 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         if (owner === client) this.unansweredStops.delete(threadId)
       }
       const exitErr = new Error('Codex app-server exited')
-      for (const [sessionId, handle] of this.activeRuns) if (handle.client === client) this.emit('error', sessionId, exitErr, handle)
+      this.failActiveRuns(client, exitErr)
       for (const handle of this.pendingRuns) {
         if (handle.client !== client) continue
         handle._rejectRun(exitErr)
         this.emit('error', handle.agentSessionId, exitErr, handle)
       }
     })
+  }
+
+  private failActiveRuns(client: CodexAppServerClient, error: Error): void {
+    for (const [sessionId, handle] of this.activeRuns) {
+      if (handle.client !== client) continue
+      handle.lostAppServer = true
+      this.forgetRoutingForSession(sessionId)
+      if (handle.turnId) this.turnOwners.delete(handle.turnId)
+      this.emit('error', sessionId, error, handle)
+      this.finishRun(handle)
+      handle._rejectRun(error)
+    }
+    this.clearIdleThreads(client)
   }
 
   private clientFor(seat: TurnSeat | undefined, runtime?: ProviderRuntime): CodexAppServerClient {
@@ -844,6 +858,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         this.buildTurnInput(handle, request),
       ])
 
+      if (handle.lostAppServer) return
       if (handle.abortController.signal.aborted) {
         this.finishRun(handle)
         handle._resolveRun()
@@ -885,6 +900,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       this.sessionByTurn.set(turnId, threadId)
       if (handle.abortController.signal.aborted) this.requestTurnInterrupt(handle)
     } catch (err: any) {
+      if (handle.lostAppServer) return
       const sessionId = handle.agentSessionId
       if (sessionId) this.forgetRoutingForSession(sessionId)
       if (handle.turnId) this.turnOwners.delete(handle.turnId)

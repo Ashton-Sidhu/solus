@@ -75,7 +75,7 @@ export class BaseAgentBackend<H extends RunHandle = RunHandle> extends EventEmit
     const sessionId = handle.agentSessionId
     if (sessionId) {
       this.finishedRuns.set(sessionId, handle)
-      this.activeRuns.delete(sessionId)
+      if (this.activeRuns.get(sessionId) === handle) this.activeRuns.delete(sessionId)
       setTimeout(() => this.finishedRuns.delete(sessionId!), 5000)
     } else {
       const idx = this.pendingRuns.indexOf(handle)
