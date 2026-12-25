@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import * as Application from "expo-application";
@@ -32,6 +33,7 @@ export function SettingsAboutRouteScreen() {
 
 function AppSettingsSection() {
   const gt = useGT();
+  const navigation = useNavigation();
   const version = Constants.expoConfig?.version ?? "0.0.0";
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
   const variantLabel = variant === "production" ? "" : capitalize(variant);
@@ -46,7 +48,16 @@ function AppSettingsSection() {
         label={gt("Open source licenses")}
         target="SettingsOpenSourceLicenses"
       />
-      <SettingsRow icon="doc.text" label={gt("Legal")} fullScreenTarget="SettingsLegal" />
+      <SettingsRow
+        icon="doc.text"
+        label={gt("Privacy Policy")}
+        onPress={() => navigation.navigate("SettingsLegal", { document: "privacy" })}
+      />
+      <SettingsRow
+        icon="doc.text"
+        label={gt("Terms of Service")}
+        onPress={() => navigation.navigate("SettingsLegal", { document: "terms" })}
+      />
       <View className="flex-row items-center gap-4 p-4">
         <SymbolView
           name="info.circle"
