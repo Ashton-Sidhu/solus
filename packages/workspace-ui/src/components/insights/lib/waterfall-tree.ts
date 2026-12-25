@@ -1,14 +1,6 @@
 import { labelForKind } from './span-palette'
 import { barExtent, unionLength, type Interval, type WaterfallRow } from './waterfall'
 
-
-
-
-
-
-
-
-
 export const GROUP_FROM = 2
 
 export interface WaterfallGroup {
@@ -17,7 +9,6 @@ export interface WaterfallGroup {
   label: string
   color: string
   memberCount: number
-  spanCount: number
   detail: string
   totalMs: number
   share: number
@@ -60,10 +51,6 @@ interface RawNode {
   children: RawNode[]
 }
 
-function countSpans(node: RawNode): number {
-  return 1 + node.children.reduce((total, child) => total + countSpans(child), 0)
-}
-
 function countErrors(node: RawNode): number {
   return (
     (node.row.status === 'error' ? 1 : 0) +
@@ -86,13 +73,6 @@ function memberDetail(members: RawNode[]): string {
   const shown = ordered.slice(0, 2).map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
   const rest = ordered.length - shown.length
   return rest > 0 ? `${shown.join(', ')}, +${rest}` : shown.join(', ')
-}
-
-function laneLabel(kind: string, members: RawNode[]): string {
-  if (kind !== 'internal.dispatch_step') return labelForKind(kind)
-  const names = members.map((member) => member.row.span?.name ?? member.row.kind)
-  const shown = names.slice(0, 3).join(', ')
-  return names.length > 3 ? `${shown}, +${names.length - 3}` : shown
 }
 
 function runsOfKind(children: RawNode[]): RawNode[][] {
@@ -124,10 +104,9 @@ function groupChildren(parentSpanId: string, children: RawNode[], totalMs: numbe
       group: {
         id,
         spanKind: kind,
-        label: laneLabel(kind, members),
+        label: labelForKind(kind),
         color: members[0].row.color,
         memberCount: members.length,
-        spanCount: members.reduce((total, member) => total + countSpans(member), 0),
         detail: memberDetail(members),
         totalMs: groupMs,
         share: groupMs / totalMs,
@@ -158,9 +137,7 @@ export interface SpanLine {
   id: string
   depth: number
   row: WaterfallRow
-  expandable: boolean
   expanded: boolean
-  hiddenCount: number
 }
 
 export interface GroupLine {
@@ -172,13 +149,6 @@ export interface GroupLine {
 }
 
 export type WaterfallLine = SpanLine | GroupLine
-
-function hiddenUnder(nodes: WaterfallNode[]): number {
-  return nodes.reduce(
-    (total, node) => total + (node.type === 'group' ? node.group.spanCount : 1 + hiddenUnder(node.children)),
-    0,
-  )
-}
 
 export function flattenTree(
   nodes: WaterfallNode[],
@@ -199,23 +169,11 @@ export function flattenTree(
       id: node.id,
       depth,
       row: node.row,
-      expandable: !isRoot && node.children.length > 0,
       expanded: isOpen,
-      hiddenCount: hiddenUnder(node.children),
     })
     if (isOpen) lines.push(...flattenTree(node.children, expanded, depth + 1))
   }
   return lines
-}
-
-export function previewLineCount(lines: WaterfallLine[], limit: number): number {
-  let topLevelCount = 0
-  for (const [index, line] of lines.entries()) {
-    if (line.depth > 1) continue
-    if (topLevelCount === limit) return index
-    topLevelCount += 1
-  }
-  return lines.length
 }
 
 export interface LineActivation {
@@ -225,42 +183,21 @@ export interface LineActivation {
 
 export function activation(line: WaterfallLine): LineActivation {
   if (line.type === 'group') return { toggleId: line.id, selectSpanId: null }
-  if (line.expandable) return { toggleId: line.id, selectSpanId: null }
   return { toggleId: null, selectSpanId: line.row.spanId }
 }
 
 export function expandableIds(nodes: WaterfallNode[]): string[] {
   const ids: string[] = []
-  const walk = (level: WaterfallNode[], depth: number): void => {
+  const walk = (level: WaterfallNode[]): void => {
     for (const node of level) {
       if (node.type === 'group') {
         ids.push(node.id)
-        walk(node.members, depth + 1)
-      } else if (node.children.length > 0) {
-        if (depth > 0) ids.push(node.id)
-        walk(node.children, depth + 1)
-      }
+        walk(node.members)
+      } else walk(node.children)
     }
   }
-  walk(nodes, 0)
+  walk(nodes)
   return ids
-}
-
-export function pathToSpan(nodes: WaterfallNode[], spanId: string): string[] {
-  const walk = (level: WaterfallNode[], ancestors: string[], depth: number): string[] | null => {
-    for (const node of level) {
-      if (node.type === 'group') {
-        const found = walk(node.members, [...ancestors, node.id], depth + 1)
-        if (found) return found
-        continue
-      }
-      if (node.row.spanId === spanId) return ancestors
-      const found = walk(node.children, depth > 0 ? [...ancestors, node.id] : ancestors, depth + 1)
-      if (found) return found
-    }
-    return null
-  }
-  return walk(nodes, [], 0) ?? []
 }
 
 export interface WaterfallBar {

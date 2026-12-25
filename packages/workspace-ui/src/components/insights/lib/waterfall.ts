@@ -1,15 +1,12 @@
 import type {
-  MetricsGapCategory,
   MetricsSpan,
   MetricsTurnTrace,
   MetricsValue,
 } from '@solus/contracts/observability-types'
 
-import { thoughtPreview } from '../../../lib/thought-preview'
 import { formatDuration } from './format'
 import { asStringOrNull } from './result-columns'
 import { PROVIDER_WAIT_KIND, USER_WAIT_KIND, colorForKind, labelForKind } from './span-palette'
-import { hostPathSegments, hostPathSeparator, isAbsoluteHostPath } from '@solus/contracts/host-path'
 
 export interface Interval {
   from: number
@@ -73,7 +70,6 @@ export interface TraceView {
   deniedPermissions: MetricsSpan[]
   providerWaitMs: number | null
   traceCoverage: number | null
-  gapSummaries: GapSummary[]
   userWaitMs: number
   queuedMs: number
 }
@@ -97,64 +93,6 @@ export interface ToolTotal {
   share: number
 }
 
-export interface GapSummary {
-  category: MetricsGapCategory
-  label: string
-  description: string
-  segments: number
-  ms: number
-  share: number
-}
-
-const GAP_DETAILS = {
-  provider_startup: {
-    label: 'Before first provider event',
-    description: 'After setup, before Solus received the first provider event.',
-  },
-  before_first_activity: {
-    label: 'Before first activity',
-    description: 'After the first provider event, before recorded thinking, text, or a tool call.',
-  },
-  between_activities: {
-    label: 'Between activities',
-    description: 'Between recorded thinking, response, and tool intervals.',
-  },
-  provider_completion: {
-    label: 'Provider completion',
-    description: 'After the last recorded activity, before the provider reported completion.',
-  },
-  turn_settlement: {
-    label: 'Turn settlement',
-    description: 'After provider completion, before Solus settled the turn.',
-  },
-  after_last_provider_event: {
-    label: 'After last provider event',
-    description: 'After the final provider event on a trace without a completion boundary.',
-  },
-  provider_wait: {
-    label: 'Unrecorded',
-    description: 'Time outside recorded activity; its cause is unknown.',
-  },
-} satisfies Record<MetricsGapCategory, { label: string; description: string }>
-
-function summarizeGaps(trace: MetricsTurnTrace, totalMs: number): GapSummary[] {
-  const totals = new Map<MetricsGapCategory, { segments: number; ms: number }>()
-  for (const segment of trace.gapSegments) {
-    const total = totals.get(segment.category) ?? { segments: 0, ms: 0 }
-    total.segments += 1
-    total.ms += segment.durationMs
-    totals.set(segment.category, total)
-  }
-  return [...totals.entries()]
-    .map(([category, total]) => ({
-      category,
-      ...GAP_DETAILS[category],
-      ...total,
-      share: total.ms / totalMs,
-    }))
-    .sort((a, b) => b.ms - a.ms)
-}
-
 export function spanDetailLabel(span: MetricsSpan): string {
   const input = asStringOrNull(span.attrs.input)
   if (input) {
@@ -171,34 +109,6 @@ export function spanDetailLabel(span: MetricsSpan): string {
   return asStringOrNull(span.attrs.decision) ?? ''
 }
 
-export function withoutLeadingCd(command: string): string {
-  return command.trim().replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '')
-}
-
-const COMPACT_DETAIL_CHARS = 60
-
-export function compactDetail(detail: string): string {
-  let text = withoutLeadingCd(detail)
-  const firstLine = text.split('\n')[0]?.trim() ?? ''
-  if (firstLine) text = firstLine
-  if (!/\s/.test(text) && (text.startsWith('~') || isAbsoluteHostPath(text))) {
-    const segments = hostPathSegments(text)
-    if (segments.length > 2) text = segments.slice(-2).join(hostPathSeparator(text))
-  }
-  return text.length > COMPACT_DETAIL_CHARS ? `${text.slice(0, COMPACT_DETAIL_CHARS - 1)}…` : text
-}
-
-export const INSTANT_STREAM_MS = 100
-
-function isInstantStream(row: WaterfallRow): boolean {
-  return (
-    row.depth > 0 &&
-    row.kind === 'response_stream' &&
-    row.durationMs != null &&
-    row.durationMs < INSTANT_STREAM_MS
-  )
-}
-
 export const SOLUS_INTERNAL_KINDS = new Set([
   'setup',
   'internal.dispatch_step',
@@ -206,41 +116,14 @@ export const SOLUS_INTERNAL_KINDS = new Set([
   'turn_settlement',
 ])
 
-export function visibleRows(
-  rows: WaterfallRow[],
-  showInternals: boolean,
-  pinnedSpanId: string | null = null,
-): WaterfallRow[] {
-  const kept: WaterfallRow[] = []
-  let hiddenAboveDepth: number | null = null
-  for (const row of rows) {
-    if (hiddenAboveDepth !== null && row.depth > hiddenAboveDepth) continue
-    hiddenAboveDepth = null
-    if (!showInternals && row.depth > 0 && SOLUS_INTERNAL_KINDS.has(row.kind)) {
-      hiddenAboveDepth = row.depth
-      continue
-    }
-    if (isInstantStream(row) && row.spanId !== pinnedSpanId) continue
-    kept.push(row)
-  }
-  return kept
+export function withoutLeadingCd(command: string): string {
+  return command.trim().replace(/^(?:cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*&&\s*)+/, '')
 }
 
-type RowLabels = Pick<WaterfallRow, 'label' | 'title'>
-
-function rowLabels(span: MetricsSpan): RowLabels {
-  if (span.kind === 'tool_call' || span.kind === 'permission_wait') {
-    const detail = spanDetailLabel(span)
-    if (!detail) return { label: span.name, title: span.name }
-    return { label: `${span.name} · ${compactDetail(detail)}`, title: `${span.name} · ${detail}` }
-  }
-  if (span.kind === 'thinking') {
-    const thought = thoughtPreview(asStringOrNull(span.attrs.thought) ?? undefined)
-    if (!thought) return { label: span.name, title: span.name }
-    return { label: `${span.name} · ${compactDetail(thought)}`, title: `${span.name} · ${thought}` }
-  }
-  if (span.kind === 'setup') return { label: 'Solus setup', title: 'Solus setup' }
-  return { label: span.name, title: span.name }
+function rowTitle(span: MetricsSpan): string {
+  if (span.kind === 'setup') return 'Solus setup'
+  const detail = span.kind === 'permission_wait' ? spanDetailLabel(span) : ''
+  return detail ? `${span.name} · ${detail}` : span.name
 }
 
 type TraceLegend = Pick<TraceView, 'legend' | 'userWaitMs'>
@@ -289,32 +172,7 @@ export function buildTraceView(trace: MetricsTurnTrace | null): TraceView | null
     null
   if (!root) return null
 
-  const gapSpans: MetricsSpan[] = trace.gapSegments
-    .filter((gap) => gap.category !== 'between_activities')
-    .map((gap, index) => ({
-      spanId: `gap:${index}:${gap.startedAt}`,
-      parentSpanId: root.spanId,
-      traceId: trace.traceId,
-      kind: PROVIDER_WAIT_KIND,
-      name: GAP_DETAILS[gap.category].label,
-      service: 'unobserved',
-      sessionId: root.sessionId,
-      provider: root.provider,
-      model: root.model,
-      projectRoot: root.projectRoot,
-      origin: root.origin,
-      startedAt: gap.startedAt,
-      endedAt: gap.endedAt,
-      durationMs: gap.durationMs,
-      status: 'unknown',
-      attrs: {
-        category: gap.category,
-        description: GAP_DETAILS[gap.category].description,
-      },
-    }))
-  const displaySpans = [...trace.spans, ...gapSpans]
-
-  const latestEnd = displaySpans.reduce(
+  const latestEnd = trace.spans.reduce(
     (max, span) => Math.max(max, span.endedAt ?? span.startedAt + (span.durationMs ?? 0)),
     root.startedAt,
   )
@@ -322,8 +180,8 @@ export function buildTraceView(trace: MetricsTurnTrace | null): TraceView | null
   const totalMs = Math.max(1, rootInterval.to - rootInterval.from)
 
   const byParent = new Map<string, MetricsSpan[]>()
-  const known = new Set(displaySpans.map((span) => span.spanId))
-  for (const span of displaySpans) {
+  const known = new Set(trace.spans.map((span) => span.spanId))
+  for (const span of trace.spans) {
     if (span.spanId === root.spanId) continue
     const parentId = span.parentSpanId && known.has(span.parentSpanId) ? span.parentSpanId : root.spanId
     const siblings = byParent.get(parentId)
@@ -344,7 +202,8 @@ export function buildTraceView(trace: MetricsTurnTrace | null): TraceView | null
       spanId: span.spanId,
       depth,
       kind: span.kind,
-      ...rowLabels(span),
+      label: span.name,
+      title: rowTitle(span),
       color: colorForKind(span.kind),
       status: span.status,
       startOffsetMs: interval.from - rootInterval.from,
@@ -417,7 +276,6 @@ export function buildTraceView(trace: MetricsTurnTrace | null): TraceView | null
     traceCoverage: trace.providerWaitMs == null
       ? null
       : Math.max(0, Math.min(1, 1 - trace.providerWaitMs / totalMs)),
-    gapSummaries: summarizeGaps(trace, totalMs),
     userWaitMs,
     queuedMs,
   }
@@ -449,23 +307,4 @@ export function spanAttributes(span: MetricsSpan): SpanAttribute[] {
       value: String(value),
     }))
     .sort((a, b) => a.key.localeCompare(b.key))
-}
-
-export function spanPayload(span: MetricsSpan): { label: string; text: string; isMarkdown?: boolean } | null {
-  const input = asStringOrNull(span.attrs.input)
-  if (input) {
-    let text = input
-    try {
-      text = JSON.stringify(JSON.parse(input), null, 2)
-    } catch {
-    }
-    return { label: span.attrs.inputTruncated === true ? 'Input (truncated)' : 'Input', text }
-  }
-  const prompt = asStringOrNull(span.attrs.prompt)
-  if (prompt) {
-    return { label: span.attrs.promptTruncated === true ? 'Prompt (truncated)' : 'Prompt', text: prompt }
-  }
-  const thought = asStringOrNull(span.attrs.thought)
-  if (thought) return { label: 'Thought', text: thought, isMarkdown: true }
-  return null
 }

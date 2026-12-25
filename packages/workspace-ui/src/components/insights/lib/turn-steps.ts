@@ -108,7 +108,7 @@ function rowTree(view: TraceView): RowNode[] {
   const roots: RowNode[] = []
   const path: RowNode[] = []
   for (const row of view.rows) {
-    if (row.depth === 0 || !row.span || row.kind === 'provider_wait') continue
+    if (row.depth === 0 || !row.span) continue
     const node: RowNode = { row, span: row.span, children: [] }
     path.length = row.depth - 1
     const parent = path[row.depth - 2]

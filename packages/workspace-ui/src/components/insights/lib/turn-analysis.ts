@@ -91,7 +91,7 @@ function lengthOutside(a: Interval[], b: Interval[]): number {
 
 export const USER_WAIT_KINDS = new Set(['permission_wait', 'question_wait'])
 
-export function waitingOn(view: TraceView): WaitingOn[] {
+export function waitingOn(view: TraceView, gapSegments: MetricsTurnTrace['gapSegments']): WaitingOn[] {
   const rows = view.rows.filter((row) => row.depth > 0)
   const turn = { from: 0, to: view.totalMs }
   const of = (kinds: string[]): Interval[] =>
@@ -101,9 +101,9 @@ export function waitingOn(view: TraceView): WaitingOn[] {
   const toolIntervals = of(['tool_call', 'agent_run', 'background_task'])
 
   const gapMs = (categories: string[]): number =>
-    view.gapSummaries
+    gapSegments
       .filter((gap) => categories.includes(gap.category))
-      .reduce((total, gap) => total + gap.ms, 0)
+      .reduce((total, gap) => total + gap.durationMs, 0)
 
   const totals = {
     user: { ms: unionLength(userIntervals), detail: 'permission and question dialogs' },
@@ -331,30 +331,6 @@ export function contextGrowth(root: MetricsSpan, session: MetricsSessionSummary 
 
 export const BASELINE_WARNING_RATIO = 2
 
-export interface SubagentRollup {
-  spanCount: number
-  toolCallCount: number
-  activeMs: number
-  errorCount: number
-}
-
-export function subagentRollup(view: TraceView, spanId: string): SubagentRollup | null {
-  const index = view.rows.findIndex((row) => row.spanId === spanId)
-  if (index === -1 || view.rows[index].kind !== 'agent_run') return null
-  const depth = view.rows[index].depth
-  const nested: WaterfallRow[] = []
-  for (const row of view.rows.slice(index + 1)) {
-    if (row.depth <= depth) break
-    nested.push(row)
-  }
-  return {
-    spanCount: nested.length,
-    toolCallCount: nested.filter((row) => row.kind === 'tool_call').length,
-    activeMs: unionLength(nested.map(intervalOfRow)),
-    errorCount: nested.filter((row) => row.status === 'error').length,
-  }
-}
-
 export function traceExportJson(trace: MetricsTurnTrace, view: TraceView, root: MetricsSpan): string {
   return JSON.stringify(
     {
@@ -374,7 +350,7 @@ export function traceExportJson(trace: MetricsTurnTrace, view: TraceView, root: 
         toolCallCount: view.toolCallCount,
         providerWaitMs: view.providerWaitMs,
         legend: view.legend.map(({ kind, ms, share }) => ({ kind, ms, share })),
-        waitingOn: waitingOn(view).map(({ party, ms, share }) => ({ party, ms, share })),
+        waitingOn: waitingOn(view, trace.gapSegments).map(({ party, ms, share }) => ({ party, ms, share })),
         repeatedCalls: repeatedCalls(trace.spans),
         cache: cacheEconomics(root),
       },
