@@ -94,7 +94,7 @@ export class GitRepository {
 
   async init(): Promise<void> {
     await mkdir(this.path, { recursive: true, mode: 0o700 })
-    await this.git(['init', '--bare', '--initial-branch=main'])
+    await this.git(['init', '--bare', '--template=', '--initial-branch=main'])
   }
 
   async head(): Promise<string | null> {

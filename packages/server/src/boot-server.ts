@@ -14,7 +14,7 @@ import { configureOtel } from './otel'
 import { getHostConfig } from './host/settings'
 import { startManagedWorktreeCleanup } from './execution/sessions/managed-worktree-cleanup'
 import { startWorkStorage } from './sync/works/work-storage-runtime'
-import { SessionArchiveWriter } from './sync/sessions/session-archive-writer'
+import { SessionArchiveWriter, startSessionRepositorySweep } from './sync/sessions/session-archive-writer'
 import { SessionPusher } from './sync/sessions/session-push'
 import { DelegatedSessionRemoteAccess } from './sync/sessions/session-remote-access'
 import { sessionCloudIdentity } from './sync/sessions/session-cloud-identity'
@@ -732,6 +732,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
   sessionArchive.resume()
+  const stopSessionRepositorySweep = startSessionRepositorySweep(sessionArchive, () => getHostConfig().config.sessionRepositoryRetentionDays)
   const presence = new PresenceManager({ describeSession: (sessionId) => opts.sessionRuntime.watchers.sessionActivityFor(sessionId) })
   const publishHostPresence = (organizationId?: string): void => {
     const rooms = organizationId ? [organizationId] : presence.organizations()
@@ -2882,6 +2883,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await shutdownStep('http', () => closeHttpServer(http, 'http'))
         await shutdownStep('tunnel_http', () => closeHttpServer(tunnelHttp, 'tunnel_http'))
         await shutdownStep('work_storage', () => workStorageRuntime.stop())
+        stopSessionRepositorySweep()
         await shutdownStep('session_archive', () => sessionArchive.stop())
         await shutdownStep('session_pusher', () => sessionPusher?.stop())
         await shutdownStep('session_bundle_transfers', () => sessionBundleTransfers.stop())

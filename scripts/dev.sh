@@ -15,6 +15,7 @@ if [ -n "$SOLUS_DEV_HOME" ] || [ "${paths[0]}" != "${paths[1]}" ]; then
 fi
 
 trap 'trap - INT TERM HUP; kill 0' INT TERM HUP
+[ -n "$(find dev-console.log -size +50M 2>/dev/null)" ] && : > dev-console.log
 
 bun run electron-vite dev "${electron_args[@]}" 2>&1 | tee -a dev-console.log &
 
