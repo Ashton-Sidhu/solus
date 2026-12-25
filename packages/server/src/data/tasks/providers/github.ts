@@ -3,6 +3,7 @@ import type { IssueAssigneeCandidate, IssueUpdatePatch } from '@solus/contracts/
 import type { GitHubClient, GraphQLParameters } from '../../../providers/github/octokit'
 import {
   GITHUB_UPLOADABLE_ASSETS,
+  githubAssetMarkdown,
   resolveUploadTarget,
   uploadGithubAsset,
 } from '../../../providers/github/asset-upload'
@@ -191,13 +192,6 @@ export function createRepoIssue(
     }
     return task
   })
-}
-
-function githubAssetMarkdown(reference: AssetReference, url: string): string {
-  if (GITHUB_UPLOADABLE_ASSETS.get(reference.extension)?.kind === 'video') return `\n\n${url}\n\n`
-  const label = reference.label || reference.assetId
-  if (reference.extension === 'svg' || !reference.isImage) return `[${label}](${url})`
-  return `![${label}](${url})`
 }
 
 interface BoardFieldWrite {

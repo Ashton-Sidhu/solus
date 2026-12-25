@@ -116,8 +116,9 @@
     for (const file of files) {
       const isImage = isInlineAssetImage(file);
       const objectUrl = URL.createObjectURL(file);
-      const preview: Preview = {
-        id: uuid(),
+      const id = uuid();
+      previews.push({
+        id,
         type: isImage ? "image" : "file",
         name: file.name || "attachment",
         path: file.name || "attachment",
@@ -125,20 +126,21 @@
         size: file.size,
         dataUrl: isImage ? objectUrl : undefined,
         objectUrl,
-      };
-      previews.push(preview);
+      });
       onEmptyChange?.(false);
       try {
         const asset = await uploadAsset(api, file);
-        const markdown = isImage
-          ? assetImageMarkdown(preview.name, asset.uri)
-          : assetFileMarkdown(preview.name, asset.uri);
-        preview.markdown = markdown;
+        const preview = previews.find((item) => item.id === id);
+        if (preview) {
+          preview.markdown = isImage
+            ? assetImageMarkdown(preview.name, asset.uri)
+            : assetFileMarkdown(preview.name, asset.uri);
+        }
       } catch (error) {
         uploadError = error instanceof Error
           ? error.message
           : "Unable to store the attachment.";
-        removePreview(preview.id);
+        removePreview(id);
       } finally {
         uploadCount -= 1;
         if (uploadCount === 0) onUploadStateChange?.(false);

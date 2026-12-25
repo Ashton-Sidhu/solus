@@ -67,6 +67,7 @@
   let message = $state("");
   let decision = $state<WorkReviewDecision>("approved");
   let summary = $state("");
+  let composer = $state<ReturnType<typeof ReviewComposer> | null>(null);
   let busy = $state(false);
   let historyOpen = $state(false);
 
@@ -117,8 +118,9 @@
       toasts.error("Save your edits first: a decision applies to the saved version.");
       return;
     }
+    const submitted = composer?.getMarkdown() || undefined;
     void run(async () => {
-      await reviews.decide(workId, { target: { kind: "current", contentVersion: await pane.contentVersion() }, decision, summary: summary.trim() || undefined });
+      await reviews.decide(workId, { target: { kind: "current", contentVersion: await pane.contentVersion() }, decision, summary: submitted });
       summary = "";
       open = false;
       requestInputFocus();
@@ -244,6 +246,7 @@
     {#if canDecide && pane}
       <section class="border-t border-(--solus-tool-border) pt-3" aria-label="Your review">
         <ReviewComposer
+          bind:this={composer}
           bind:value={decision}
           bind:body={summary}
           {choices}

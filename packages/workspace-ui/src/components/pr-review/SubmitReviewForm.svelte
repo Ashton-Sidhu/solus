@@ -31,6 +31,8 @@
   } = $props();
   const drafts = $derived(reviewDrafts.drafts);
   const body = $derived(reviewDrafts.summary);
+  let composer = $state<ReturnType<typeof ReviewComposer> | null>(null);
+  const summary = $derived(composer?.getMarkdown() ?? body.trim());
 
   const EVENTS: {
     id: DraftReview["event"];
@@ -74,7 +76,7 @@
     const submittedDraft = reviewDrafts;
     const clearSubmitted = submittedDraft.captureSubmission();
     const feedback = {
-      body: body.trim(),
+      body: summary,
       comments: drafts.map((draft) => ({ ...draft })),
     };
     const comments: DraftReviewComment[] = drafts.map((d) => {
@@ -87,7 +89,7 @@
       if (d.startLine !== undefined) comment.startLine = d.startLine;
       return comment;
     });
-    const review: DraftReview = { body: body.trim(), event, commitId: pr.headSha, baseSha: pr.baseSha, comments };
+    const review: DraftReview = { body: summary, event, commitId: pr.headSha, baseSha: pr.baseSha, comments };
     try {
       await submitReview(review);
     } catch (err) {
@@ -118,8 +120,8 @@
   }
 
   const needsContent = $derived(event !== "APPROVE" && drafts.length === 0);
-  const hasContent = $derived(body.trim().length > 0);
-  const canSubmit = $derived(reviewDrafts.ready && !submitting && (!needsContent || hasContent));
+  const hasContent = $derived(summary.length > 0);
+  const canSubmit = $derived(reviewDrafts.ready && !submitting && !composer?.isUploading() && (!needsContent || hasContent));
 
   useScope("pr-review", { exclusive: true });
   useKeybinding("pr-review.approve", () => {
@@ -143,6 +145,7 @@
   </div>
 {:else}
   <ReviewComposer
+    bind:this={composer}
     bind:value={event}
     bind:body={() => body, (value) => (reviewDrafts.summary = value)}
     {choices}

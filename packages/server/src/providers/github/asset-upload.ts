@@ -1,7 +1,9 @@
 import { readFile, stat } from 'fs/promises'
 import { z } from 'zod'
 import type { GitHubClient } from './octokit'
+import type { DraftReview } from '@solus/contracts/providers'
 import { storedAssetPath } from '../../data/assets/asset-paths'
+import { assetReferencesIn, withPublishedAssets, type AssetReference } from '../../data/tasks/task-assets'
 import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'github-asset-upload')
@@ -145,6 +147,32 @@ export async function uploadGithubAsset(
   }
   log.info('github_asset_uploaded', { assetId, repositoryId: target.repositoryId })
   return parsed.data.url
+}
+
+export function githubAssetMarkdown(reference: AssetReference, url: string): string {
+  if (GITHUB_UPLOADABLE_ASSETS.get(reference.extension)?.kind === 'video') return `\n\n${url}\n\n`
+  const label = reference.label || reference.assetId
+  if (reference.extension === 'svg' || !reference.isImage) return `[${label}](${url})`
+  return `![${label}](${url})`
+}
+
+export async function withPublishedReviewAssets(
+  review: DraftReview,
+  publish: (assetId: string) => Promise<string>,
+): Promise<DraftReview> {
+  const references = [review.body, ...review.comments.map((comment) => comment.body)].flatMap(assetReferencesIn)
+  const urlByAssetId = new Map<string, string>()
+  for (const { assetId } of references) {
+    if (!urlByAssetId.has(assetId)) urlByAssetId.set(assetId, await publish(assetId))
+  }
+  return {
+    ...review,
+    body: withPublishedAssets(review.body, urlByAssetId, githubAssetMarkdown),
+    comments: review.comments.map((comment) => ({
+      ...comment,
+      body: withPublishedAssets(comment.body, urlByAssetId, githubAssetMarkdown),
+    })),
+  }
 }
 
 async function uploadFailure(response: Response): Promise<GithubAssetUploadError> {

@@ -32,12 +32,20 @@
   } = $props();
 
   const selected = $derived(choices.find((choice) => choice.value === value) ?? choices[0]);
-  const tooLong = $derived(maxLength !== undefined && body.length > maxLength);
-  const enabled = $derived(canSubmit && !busy && !tooLong && !!selected && !selected.disabled);
   let editor: ReturnType<typeof CommentEditor> | null = $state(null);
   let focused = $state(false);
   let uploading = $state(false);
+  const tooLong = $derived(maxLength !== undefined && getMarkdown().length > maxLength);
+  const enabled = $derived(canSubmit && !busy && !tooLong && !!selected && !selected.disabled);
   $effect(() => { editor?.focus(); });
+
+  export function getMarkdown(): string {
+    return editor?.getMarkdown() ?? body.trim();
+  }
+
+  export function isUploading(): boolean {
+    return uploading;
+  }
 
   function onKeydown(event: KeyboardEvent) {
     if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && enabled && !uploading) {

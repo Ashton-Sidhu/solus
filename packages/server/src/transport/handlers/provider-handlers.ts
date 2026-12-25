@@ -1,5 +1,6 @@
 import { queueAction } from '@solus/contracts/pull-request-merge'
 import { z } from 'zod'
+import { withPublishedReviewAssets } from '../../providers/github/asset-upload'
 import { changePrReaction } from '../../providers/github/pr-social'
 import { createLogger } from '../../logger'
 import type { SessionRuntime } from '../../execution/session-runtime'
@@ -1024,7 +1025,8 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
           throw new Error("GitHub doesn't allow you to approve your own pull request")
         }
       }
-      await provider.review.createReview(repo, number, review)
+      const published = await withPublishedReviewAssets(review, (assetId) => provider.review.publishAsset(repo, assetId))
+      await provider.review.createReview(repo, number, published)
       if (checkout) void persistReviewCheckpoint(checkout, repo, provider, number, review).catch((err) => {
         log.warn('review_checkpoint_failed', { prNumber: number, error: err instanceof Error ? err.message : String(err) })
       })
