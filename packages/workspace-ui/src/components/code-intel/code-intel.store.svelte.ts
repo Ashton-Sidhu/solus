@@ -135,7 +135,7 @@ class CodeIntelStore {
 
   async reindex(serverId: string, api: HostApi, ctx: IpcContext, request: CodeIntelReindexRequest): Promise<void> {
     this.ensureWatching()
-    const result = await api.codeIntelReindex(ctx, request)
+    await api.codeIntelReindex(ctx, request)
     this.answers.clear()
     this.referencePages.clear()
   }
