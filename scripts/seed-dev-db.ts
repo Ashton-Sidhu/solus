@@ -18,6 +18,13 @@ const CLEARED_TABLES = [
   'task_folders', 'host_device', 'host_list', 'vault_items',
 ]
 
+// Rows the copy keeps, without the state that makes a starting host prompt a real agent session:
+// a running session counts as interrupted by the restart and reports to its parent, and a pull request watch wakes its session.
+const QUIETED_ROWS = [
+  { table: 'session_records', update: "UPDATE session_records SET status = 'interrupted' WHERE status = 'running'" },
+  { table: 'resource_links', update: 'UPDATE resource_links SET watch_id = NULL, watch_started_at = NULL, watch_user_id = NULL, watch_state = NULL WHERE watch_id IS NOT NULL' },
+]
+
 interface Options {
   ifMissing: boolean
   noSeed: boolean
@@ -112,6 +119,7 @@ function seed(options: Options, dataDir: string): void {
       const tables = new Set(snapshot.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({ name }) => name))
       snapshot.transaction(() => {
         for (const table of CLEARED_TABLES) if (tables.has(table)) snapshot.run(`DELETE FROM "${table}"`)
+        for (const { table, update } of QUIETED_ROWS) if (tables.has(table)) snapshot.run(update)
         const liveHostId = readHostId(options.liveHome)
         if (liveHostId) {
           const devHostId = ensureDevHostId(dataDir)
