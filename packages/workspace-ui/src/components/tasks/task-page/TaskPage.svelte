@@ -256,6 +256,10 @@
     }
   });
 
+  const bodyState = $derived(
+    externalIssue || storedTask?.hasBody ? "ready" : detailsSettled && !refreshing ? "failed" : "loading",
+  );
+
   const siblings = $derived(
     externalIssue ? [] : sortTasks(store.tasks, DEFAULT_TASK_SORT),
   );
@@ -449,6 +453,8 @@
             <TaskHeader
               {task}
               {locks}
+              {bodyState}
+              onReloadBody={() => void refresh()}
               onSaveTitle={(title) => commands.save({ title })}
               onSaveBody={(body) => commands.save({ body })}
               {moveGroups}

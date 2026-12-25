@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { untrack, type Snippet } from "svelte";
+  import type { Snippet } from "svelte";
   import type { AgentId } from "@solus/contracts/types";
   import type { Issue, IssueMoveTarget, IssuePriority } from "@solus/contracts/task-types";
   import { getAgentContext, getSurfaceContext } from "../../../contexts";
   import DocumentPromptEditor from "../../editor/DocumentPromptEditor.svelte";
   import GithubMarkdown from '../../github-markdown/GithubMarkdown.svelte';
+  import { Button } from "../../ui/button";
+  import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
   import { Input } from "../../ui/input";
   import { CATEGORY_META, relativeTime } from "../lib/tasks-api";
   import {
@@ -14,6 +16,7 @@
     taskStateLabel,
     type TaskFieldLocks,
   } from "./lib/task-page";
+  import { IssueFieldDraft } from "./lib/issue-field-draft.svelte";
   import type { TaskMoveGroup } from "./lib/task-move";
   import TaskPriorityMenu from "./TaskPriorityMenu.svelte";
   import TaskStatusMenu from "./TaskStatusMenu.svelte";
@@ -21,6 +24,8 @@
   interface Props {
     task: Issue;
     locks: TaskFieldLocks;
+    bodyState: "loading" | "failed" | "ready";
+    onReloadBody: () => void;
     onSaveTitle: (title: string) => Promise<boolean>;
     onSaveBody: (body: string) => Promise<boolean>;
     moveGroups: TaskMoveGroup[];
@@ -32,6 +37,8 @@
   let {
     task,
     locks,
+    bodyState,
+    onReloadBody,
     onSaveTitle,
     onSaveBody,
     moveGroups,
@@ -50,34 +57,19 @@
   const bars = $derived(priorityBars(task.priority));
   const openedAt = $derived(task.createdAt ? relativeTime(task.createdAt) : "");
 
-  let titleDraft = $state(untrack(() => task.title));
-  let bodyDraft = $state(untrack(() => task.body));
+  const title = new IssueFieldDraft(() => ({ issueId: task.id, text: task.title }));
+  const body = new IssueFieldDraft(() => ({ issueId: task.id, text: task.body }));
   const canEditBody = $derived(locks.body === null && !!session.workspace);
   let bodyEditor: DocumentPromptEditor | undefined = $state();
-  let seededId = untrack(() => task.id);
-  $effect(() => {
-    if (task.id === seededId) return;
-    seededId = task.id;
-    titleDraft = task.title;
-    bodyDraft = task.body;
-  });
 
-  async function commitTitle() {
-    const next = titleDraft.trim();
-    if (!next || next === task.title) {
-      titleDraft = task.title;
-      return;
-    }
-    await onSaveTitle(next);
-    titleDraft = task.title;
+  function commitTitle() {
+    const next = title.value.trim();
+    if (next) void title.save(next, onSaveTitle);
+    else title.discard();
   }
 
-  async function commitBody() {
-    const next = bodyEditor?.getMarkdown() ?? bodyDraft;
-    bodyDraft = next;
-    if (next === task.body) return;
-    await onSaveBody(next);
-    bodyDraft = task.body;
+  function commitBody() {
+    void body.save(bodyEditor?.getMarkdown() ?? body.value, onSaveBody);
   }
 </script>
 
@@ -149,12 +141,12 @@
   <Input
     bare
     class="m-0 w-full text-2xl leading-[1.25] font-medium text-pretty outline-none"
-    bind:value={titleDraft}
-    onblur={() => void commitTitle()}
+    bind:value={() => title.value, (value) => title.edit(value)}
+    onblur={commitTitle}
     onkeydown={(e) => {
       if (e.key === "Enter") e.currentTarget.blur();
       if (e.key === "Escape") {
-        titleDraft = task.title;
+        title.discard();
         e.currentTarget.blur();
       }
     }}
@@ -173,21 +165,35 @@
 {/if}
 
 <div class="task-description-prose pt-[18px]">
-  {#if canEditBody}
-    <DocumentPromptEditor
-      bind:this={bodyEditor}
-      value={bodyDraft}
-      onValueChange={(v) => (bodyDraft = v)}
-      onBlur={() => void commitBody()}
-      dragHandle={false}
-      placeholder="Describe the work…"
-      dictation
-      pluginCommands={session.pluginCommands}
-      provider={editorProvider}
-      workingDirectory={editorCwd}
-      menuPlacement="down"
-      maxHeight={4000}
-    />
+  {#if bodyState === "loading"}
+    <ContentSkeleton label="Loading description" />
+  {:else if bodyState === "failed"}
+    <div class="flex items-center gap-2 text-workspace-chrome text-muted-foreground">
+      The description didn’t load.
+      <Button variant="outline" size="sm" onclick={onReloadBody}>Try again</Button>
+    </div>
+  {:else if canEditBody}
+    {#key task.id}
+      <DocumentPromptEditor
+        bind:this={bodyEditor}
+        value={body.value}
+        onInput={() => {
+          if (!body.isEdited) body.edit(body.value);
+        }}
+        onValueChange={(value) => {
+          if (body.isEdited) body.edit(value);
+        }}
+        onBlur={commitBody}
+        dragHandle={false}
+        placeholder="Describe the work…"
+        dictation
+        pluginCommands={session.pluginCommands}
+        provider={editorProvider}
+        workingDirectory={editorCwd}
+        menuPlacement="down"
+        maxHeight={4000}
+      />
+    {/key}
   {:else if task.body.trim()}
     <div class="prose max-w-[104ch]" title={locks.body ?? undefined}>
       <GithubMarkdown source={task.body} policy="local" />

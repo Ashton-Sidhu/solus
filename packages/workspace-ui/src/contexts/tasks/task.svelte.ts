@@ -74,6 +74,8 @@ export class Issue implements TaskRecord {
 
   #known = $state(false)
 
+  #hasBody = $state(false)
+
   #serverId = $state<string | null>(null)
 
   #details = $state<IssueDetails | null>(null)
@@ -97,6 +99,11 @@ export class Issue implements TaskRecord {
 
   get isKnown(): boolean {
     return this.#known
+  }
+
+  /** A list row has no body, so `body` is empty until a full record arrives. */
+  get hasBody(): boolean {
+    return this.#hasBody
   }
 
   get serverId(): string | null {
@@ -416,6 +423,7 @@ export class Issue implements TaskRecord {
     this.title = record.title
     if ('body' in record) {
       this.body = record.body
+      this.#hasBody = true
       if (!sameEpic(this.epic, record.epic)) this.epic = record.epic
     }
     this.url = record.url
