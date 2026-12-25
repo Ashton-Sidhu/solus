@@ -13,7 +13,7 @@ import type { IssueSnapshot, SessionIssueLink } from './task-types'
 import type { PrReviewTarget, PullRequest } from './providers'
 import type { BrowserRecordingRef, BrowserSnapshotRef } from './browser-types'
 import type { DeviceRunProfile } from './device-types'
-import type { Attribution, User } from './user'
+import type { Attribution, ForwardedMessage, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
@@ -69,10 +69,13 @@ export interface HostCapabilities {
   sessionListSettledAfter?: boolean
   stopSessionTurn?: boolean
   gitBranchPage?: boolean
+  gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
   sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
+  pastedSecretFiles?: boolean
+  vaultSecretFiles?: boolean
   assetUrls?: boolean
   githubMediaUrls?: boolean
   skillsInstall?: boolean
@@ -90,6 +93,7 @@ export interface HostCapabilities {
   browser?: boolean
   browserRecording?: boolean
   attachStreamUpload?: boolean
+  directFileUploadBytes?: number
   atlassianProvider?: boolean
   hostUpdates?: boolean
   modelProfiles?: boolean
@@ -256,11 +260,12 @@ export interface HostReadiness {
     solusScopes?: string[]
     ghCli: boolean
     ghAuthenticated: boolean
+    ghLogins: string[]
   }
   ssh: {
     publicKeys: string[]
   }
-  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean; loginEndsAt?: number }>
+  agents: Record<SetupAgent, { installed: boolean; signedIn: boolean }>
   installGit: PackageInstallCommand | null
   installGh: PackageInstallCommand | null
 }
@@ -357,6 +362,7 @@ export interface ModelConfig {
 }
 
 export interface HeadlessSessionRequest {
+  forwarded?: ForwardedMessage
   sessionId?: string
   permissionMode?: PermissionMode
   prompt: string
@@ -382,6 +388,7 @@ export interface HeadlessExchange {
 }
 
 export interface HeadlessPromptRequest {
+  forwarded?: ForwardedMessage
   sessionId: string
   prompt: string
   delivery: PromptDelivery | 'auto'
@@ -406,9 +413,14 @@ export type SessionStarter =
   | { kind: 'person'; personKey: string; fork?: SessionForkPoint }
   | { kind: 'automation'; automationId: string; runId: string }
   | { kind: 'webhook'; webhookId: string; deliveryId: string }
+  | { kind: 'service'; installationId: string; serviceName: string; runId: string }
   | { kind: 'session'; sessionId: string; hostLabel?: string }
 
 export type SessionStarterFromHost = Extract<SessionStarter, { kind: 'session' }> & { hostLabel: string }
+
+export type ServiceStarter = Extract<SessionStarter, { kind: 'service' }>
+
+export type SessionOrigin = SessionStarterFromHost | ServiceStarter
 
 export interface SessionForkPoint {
   sourceSessionId: string
@@ -618,6 +630,8 @@ export interface PermissionRequest {
   turnAuthor?: User
   supportsFeedback?: true
   expired?: RequestExpiry
+  /** The sub-agent that asks; its request outlives the turn that launched it. */
+  subagent?: string
 }
 
 export interface PermissionToolInput {
@@ -649,7 +663,7 @@ export interface QuestionItem {
   secretUrl?: string
   /** A `request_secret` card only: the vault item the agent expects, such as "Stripe". The card selects it if it exists. */
   secretItem?: string
-  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's (docs/plans/password-vault.md §6). */
+  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's. */
   secretVault?: true
   /** A `request_secret` card only, with `secretDelivery: 'app'`: the app and the secret it declares. */
   secretApp?: { appId: string; appName: string; secret: string }
@@ -666,8 +680,9 @@ export interface QuestionRequest {
   questions: QuestionItem[]
   agentAnswerableForm?: { requiredFields: string[] }
   responseMode?: 'message'
-  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host'
+  kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host' | 'product-feedback'
   continueHost?: import('./session-continuation').ContinueHostAsk
+  productFeedback?: import('./product-feedback').ProductFeedbackAsk
   hostLink?: AddMachineAsk
   hostProviders?: HostProvidersAsk
   cloudMachine?: CloudMachineAsk
@@ -1062,7 +1077,7 @@ export interface Message {
   questionAnswer?: QuestionAnswer
   compaction?: ContextCompaction
   relay?: import('./session-exchange').RelaySource[]
-  updateLine?: import('./session-exchange').UpdateLine
+  relayJoinsTurn?: boolean
   activity?: Activity
   questionResult?: string
   secretOutcomes?: SecretOutcomeRecord[]
@@ -1421,7 +1436,7 @@ export type AgentConversationUpdate =
   | { phase: 'answered'; sessionId: string; messageId: string; answerText: string }
   | { phase: 'questions'; sessionId: string; messageId: string; questions: QuestionRequest[] }
   | { phase: 'rate_limited'; sessionId: string; messageId: string; resetsAt?: number; limitType?: string; endedWait?: boolean }
-  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; updateLine?: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
+  | { phase: 'settled'; sessionId: string; messageId: string; status: ExchangeOutcome; replyText: string; outputs?: SessionOutput[]; issueId?: string; durationMs?: number; toolCallCount?: number; settledAt: number; endedWait?: boolean }
   | { phase: 'stopped'; sessionId: string }
 
 
@@ -1441,7 +1456,7 @@ export type NormalizedEvent =
   | { type: 'provider_startup'; startup: ProviderStartup }
   | { type: 'session_init'; sessionId: string; model: string; skills: string[]; handoffFrom?: SessionHandoffLineage; claudeAutoFallback?: { restriction: import('./claude-auto-mode').ClaudeAutoRestriction | null } }
   | { type: 'text_pending' }
-  | { type: 'text_chunk'; text: string; parentToolUseId?: string; streaming?: boolean }
+  | { type: 'text_chunk'; text: string; messageId?: string; parentToolUseId?: string; streaming?: boolean }
   | { type: 'thinking'; state: 'start' | 'update' | 'stop'; thoughtId?: string; savedThoughtId?: string; parentToolUseId?: string; text?: string; delta?: boolean }
   | { type: 'tool_call'; toolName: string; toolId: string; index: number; toolInput?: string; content?: string; parentToolUseId?: string; isSubagent?: boolean; subagentType?: string; startedAtMs?: number }
   | { type: 'tool_call_update'; toolId: string; index?: number; toolInput?: string; content?: string; parentToolUseId?: string; toolImages?: ToolResultImage[]; toolAudio?: ToolResultAudio[]; toolLeftOut?: string[]; inputPartial?: true }
@@ -1450,7 +1465,7 @@ export type NormalizedEvent =
   | { type: 'subagent_report'; toolUseId: string; text: string; isError?: boolean }
   | { type: 'subagent_running'; toolUseId: string }
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
-  | { type: 'assistant_message'; text: string; parentToolUseId?: string; isFinal?: boolean }
+  | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
@@ -1459,17 +1474,17 @@ export type NormalizedEvent =
   | { type: 'background_task_settled'; taskId: string; status: 'completed' | 'failed' | 'stopped' | 'killed'; toolUseId?: string }
   | { type: 'background_task_action'; taskId: string; needsUserAction: boolean }
   | { type: 'background_work'; running: boolean }
-  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' }
+  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' | 'structured_output' }
   | { type: 'session_dead'; exitCode: number | null; signal: string | null; stderrTail: string[] }
   | { type: 'rate_limit'; status: string; resetsAt: number | null; rateLimitType: string; isUsingOverage?: boolean; windowDurationMins?: number; info?: RateLimitInfo; deferCurrentRun?: boolean; turnAuthor?: User }
   | { type: 'usage_limits'; windows: UsageWindowUpdate[] }
   | { type: 'usage'; context?: ContextUsage; run?: UsageData; partialTurn?: PartialTurnUsage }
   | { type: 'model_rerouted'; fromModel: string; toModel: string; reason?: string }
   | { type: 'session_changed_files_updated'; paths: string[] }
-  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true }
+  | { type: 'permission_request'; questionId: string; toolName: string; toolUseId?: string; toolDescription?: string; toolInput?: PermissionToolInput; options: PermissionOption[]; startedAtMs?: number; turnAuthor?: User; supportsFeedback?: true; subagent?: string }
   | { type: 'permission_resolved'; questionId: string; decision?: PermissionDecision; expired?: RequestExpiry }
   | { type: 'question_answered'; answer: QuestionAnswer; timestamp: number }
-  | { type: 'question_request'; questionId: string; questions: QuestionItem[]; responseMode?: 'message'; kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host'; hostLink?: AddMachineAsk; hostProviders?: HostProvidersAsk; cloudMachine?: CloudMachineAsk; continueHost?: import('./session-continuation').ContinueHostAsk; turnAuthor?: User; agentAnswerableForm?: { requiredFields: string[] } }
+  | { type: 'question_request'; questionId: string; questions: QuestionItem[]; responseMode?: 'message'; kind?: 'standard' | 'mcp_form' | 'mcp_url' | 'secret' | 'host-link' | 'cloud-machine' | 'host-providers' | 'continue-host' | 'product-feedback'; hostLink?: AddMachineAsk; hostProviders?: HostProvidersAsk; cloudMachine?: CloudMachineAsk; continueHost?: import('./session-continuation').ContinueHostAsk; productFeedback?: import('./product-feedback').ProductFeedbackAsk; turnAuthor?: User; agentAnswerableForm?: { requiredFields: string[] } }
   | { type: 'context_compaction'; state: 'start' | 'stop'; trigger?: 'manual' | 'auto'; startedAtMs?: number; completedAtMs?: number; durationMs?: number; preTokens?: number; postTokens?: number; failed?: boolean }
   | { type: 'pending_input_sync'; pendingInputEvents: NormalizedEvent[] }
   | { type: 'plan'; planContent: string; planFilePath: string; questionId: string; options: PermissionOption[]; planToolUseId?: string }
@@ -1481,7 +1496,7 @@ export type NormalizedEvent =
   | { type: 'session_continuation'; continuation: import('./session-continuation').SessionContinuation | null }
   | { type: 'git_status'; cwd: string; state: GitState | null }
   | { type: 'user_message'; text: string; attachedFilePaths?: string[]; delivery?: PromptDelivery; clientPromptId?: string; imageAttachments?: Array<{ mimeType: string; dataUrl: string }>; imageAttachmentRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
-  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; author?: User; suggestedBy?: User }
+  | { type: 'prompt_queued'; text: string; queueId: string; clientPromptId?: string; enqueuedAt: number; reason?: QueuedPromptReason; releaseAt?: number; rateLimitType?: string; images?: Array<{ mimeType: string; dataUrl: string }>; imageRefs?: PromptImageRef[]; via?: PromptVia; sender?: PromptSender; author?: User; suggestedBy?: User }
   | { type: 'prompt_dequeued'; queueId: string }
   | { type: 'session_queue'; held: boolean; entries: QueuedPromptSnapshot[] }
   | { type: 'prompt_queue_updated'; queueId: string; text: string }
@@ -1521,7 +1536,7 @@ export type PromptSource = 'typed' | 'queued' | 'automation' | 'agent' | 'dispat
 
 export type PromptVia = 'automation' | 'background-command' | 'session-report' | 'question-answer' | 'pull-request-watch' | 'mcp-task' | 'resource-watch'
 
-export type PromptSender = Extract<Attribution, { kind: 'agent' | 'automation' }>
+export type PromptSender = Extract<Attribution, { kind: 'agent' | 'automation' | 'service' }>
 
 export interface PromptDispatchResult {
   disposition: 'started' | 'steered' | 'queued' | 'duplicate'
@@ -1729,6 +1744,7 @@ export interface QueuedPromptSnapshot extends QueueEntryDetails {
   images?: Array<{ mimeType: string; dataUrl: string }>
   imageRefs?: PromptImageRef[]
   author?: User
+  sender?: PromptSender
   suggestedBy?: User
 }
 
@@ -1751,6 +1767,7 @@ export interface OutboundPrompt extends Omit<QueueEntryDetails, 'attachments'> {
   sessionRefs?: SessionReference[]
   error?: string
   author?: User
+  sender?: PromptSender
   suggestedBy?: User
 }
 
@@ -1844,6 +1861,7 @@ export interface EnrichedError {
   toolCallCount: number
   sawPermissionRequest?: boolean
   permissionDenials?: Array<{ tool_name: string; tool_use_id: string }>
+  kind?: 'auth'
 }
 
 
@@ -2061,6 +2079,7 @@ export interface AgentMetadata {
     terminalResume?: boolean
     audioInput?: true | string[]
     transport?: string
+    managedPermissionModes?: PermissionMode[]
   }
 }
 
@@ -2616,6 +2635,7 @@ export interface Automation {
   lastRunStatus?: AutomationRunStatus
   lastRunQueued?: boolean
   lastRunError?: string
+  lastRunSummary?: string
   lastRunAt?: string
   role?: ResourceRole
 }

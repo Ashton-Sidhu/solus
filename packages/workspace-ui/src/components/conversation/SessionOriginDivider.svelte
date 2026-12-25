@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { Bot as BotIcon } from "@lucide/svelte";
-  import type { SessionStarterFromHost } from "@solus/contracts/types";
+  import { Blocks as BlocksIcon, Bot as BotIcon } from "@lucide/svelte";
+  import type { SessionOrigin } from "@solus/contracts/types";
   import TranscriptDivider from "./TranscriptDivider.svelte";
 
-  let { origin }: { origin: SessionStarterFromHost } = $props();
+  let { origin }: { origin: SessionOrigin } = $props();
 </script>
 
-{#snippet originGlyph()}<BotIcon size={10} />{/snippet}
+{#snippet originGlyph()}
+  {#if origin.kind === "service"}<BlocksIcon size={10} />{:else}<BotIcon size={10} />{/if}
+{/snippet}
 
-{#snippet originHost()}{origin.hostLabel}{/snippet}
+{#snippet originName()}{origin.kind === "service" ? origin.serviceName : origin.hostLabel}{/snippet}
 
-<TranscriptDivider glyph={originGlyph} title={originHost} testid="session-origin" skipMotion>
-  Started by an agent on
+<TranscriptDivider glyph={originGlyph} title={originName} titleClass={origin.kind === "service" ? "font-medium" : ""} testid="session-origin" skipMotion>
+  {origin.kind === "service" ? "Started by" : "Started by an agent on"}
 </TranscriptDivider>

@@ -228,7 +228,7 @@
     !!detail?.capabilities.labelManagement && detail.viewerPermissions.manageLabels,
   );
   const canEditPullRequest = $derived(
-    !!detail?.viewerPermissions.editPullRequest,
+    !!detail?.viewerPermissions.editPullRequest && !detail.listSummary,
   );
   const prTitle = $derived(detail?.title || pr.title || "");
   const authorName = $derived(detail?.author ?? pr.owner ?? "");
@@ -311,7 +311,8 @@
     loadError = null;
     filter = "all";
     unresolvedOnly = false;
-    detailLoading = force || !pullRequests.projects.at(serverId, projectScopeOf(feedCtx().session))?.prFor(n);
+    const held = pullRequests.projects.at(serverId, projectScopeOf(feedCtx().session))?.prFor(n);
+    detailLoading = force || !held || !!held.listSummary;
     commitsLoading = !cached.commits;
     commentsLoading = !cached.comments;
     reviewersLoading = !cached.reviewers;
@@ -788,7 +789,7 @@
             <Skeleton class="h-3 w-11/12 rounded bg-muted" />
             <Skeleton class="h-3 w-3/4 rounded bg-muted" />
           </div>
-        {:else if failedLoads.has("details") && !detail}
+        {:else if failedLoads.has("details") && (!detail || detail.listSummary)}
           <p class="mt-8 flex items-center gap-2 text-muted-foreground" role="alert">
             <span>Couldn’t load the description.</span>
             <button

@@ -6,7 +6,7 @@ import { toasts } from '../../lib/toasts'
 import { createHostFailureMessage } from '../../components/onboarding/lib/cloud-compute'
 import { serversStore } from './servers.store.svelte'
 
-export type ManagedHostAction = 'create' | 'start' | 'stop' | 'restart' | 'setup' | 'delete'
+export type ManagedHostAction = 'create' | 'start' | 'stop' | 'restart' | 'setup' | 'delete' | 'keep'
 
 export interface ManagedHostsTiming {
   listingTimeoutMs: number
@@ -128,6 +128,12 @@ export class ManagedHostsStore {
     })
   }
 
+  keep(serverId: string): Promise<boolean> {
+    return this.run(serverId, 'keep', async (source, hostId) => {
+      return (await source.keepHost(hostId)) || 'Solus Cloud did not keep the machine. Only the person who started the service or an organization admin can.'
+    })
+  }
+
   private async run(
     serverId: string,
     action: Exclude<ManagedHostAction, 'create'>,
@@ -135,7 +141,9 @@ export class ManagedHostsStore {
   ): Promise<boolean> {
     if (this.busy) return false
     const uplink = serversStore.servers.find((server) => server.id === serverId)?.uplink
-    const isTarget = action === 'delete' ? uplink?.kind === 'cloud' : uplink?.hasManagedCompute === true
+    const isTarget = action === 'delete' ? uplink?.kind === 'cloud'
+      : action === 'keep' ? uplink?.serviceMachine?.canKeep === true
+        : uplink?.hasManagedCompute === true
     const hostId = uplink && isTarget ? uplink.hostId : null
     const source = uplinkAccountSource()
     if (!hostId || !source) {

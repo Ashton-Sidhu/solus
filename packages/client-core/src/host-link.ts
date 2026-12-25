@@ -57,6 +57,7 @@ export class HostLink {
   readonly facts: HostFacts
   private earlierRecheck: ReturnType<typeof setTimeout> | null = null
   private chosenUrl: string | null = null
+  private sessionUrl: string | null = null
   private heldBack: { url: string; until: number } | null = null
   private isDestroyed = false
   private lastConnectionCheck: HostConnectionCheck | null = null
@@ -74,7 +75,13 @@ export class HostLink {
         probe: () => this.transport.probe(),
         setUnreachable: (unreachable) => this.transport.setUnreachable(unreachable),
       },
-      onSessionChange: (change) => this.facts.sessionChanged(change),
+      onSessionChange: (change) => {
+        this.facts.sessionChanged(change)
+        if (change === 'lost') return
+        const { serverUrl } = this.transport
+        if (change === 'recovered' && serverUrl !== this.sessionUrl) void this.facts.refresh('capabilities', { force: true })
+        this.sessionUrl = serverUrl
+      },
       onReadinessChange: (readiness, attempt) => {
         if (readiness === 'ready') this.lastConnectionCheck = null
         this.scheduleEarlierRecheck()

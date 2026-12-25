@@ -15,6 +15,7 @@ import { useSolusSettingsFilter } from "./settings-environment-filter";
 import { SettingsPage } from "./SettingsPages";
 import { solus } from "../../runtime";
 import { useGithubConnection } from "./connections/use-github-connection";
+import { GithubAccountsSection } from "./GithubAccountsSection";
 
 export function SourceControlSettings() {
   const menu = useSettingsEnvironmentMenu();
@@ -128,6 +129,7 @@ export function GithubSettings({
           />
         )}
       </SettingsSection>
+      <GithubAccountsSection hostId={route.params.environmentId} />
     </SettingsPage>
   );
 }

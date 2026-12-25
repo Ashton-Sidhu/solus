@@ -1,4 +1,7 @@
 import { useNavigation } from "@react-navigation/native";
+import { watchedPullRequests } from "@solus/client-core/background-work";
+import { useSessionRow } from "@solus-mobile/app/use-session-list";
+import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
@@ -7,6 +10,7 @@ import { useMemo, useState } from "react";
 import { Keyboard } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
+import { solus } from "../../runtime";
 import { useBackgroundWorkIsServers } from "../running-servers/use-background-work-is-servers";
 import type { ThreadStatusLineModel } from "./thread-context-divider";
 import { useSessionBackgroundWork } from "./ThreadBackgroundWorkSheet";
@@ -23,12 +27,14 @@ export function useBackgroundStatusLines(
   const gt = useGT();
   const navigation = useNavigation();
   const work = useSessionBackgroundWork(store);
+  const links = useSessionRow(solus.sessionList, threadKey(hostId, sessionId))?.pullRequests;
+  const watched = useMemo(() => (links ? watchedPullRequests(links) : []), [links]);
   const ordinary = useMemo(() => work?.items.filter((task) => !task.needsUserAction) ?? NO_TASKS, [work]);
   const isServers = useBackgroundWorkIsServers(hostId, sessionId, ordinary);
   const [stopping, setStopping] = useState(false);
   const canOperate = store.controller.mayDrive;
   return useMemo(() => {
-    if (work === null || !isReady) return NO_LINES;
+    if ((work === null && watched.length === 0) || !isReady) return NO_LINES;
     const stop = async () => {
       if (stopping || !canOperate) return;
       setStopping(true);
@@ -47,9 +53,9 @@ export function useBackgroundStatusLines(
       disabled: !canOperate || stopping,
       onPress: () => void stop(),
     };
-    const showOrdinary = work.title !== null && !isServers;
+    const showOrdinary = work?.title != null && !isServers;
     const lines: ThreadStatusLineModel[] = [];
-    for (const item of work.items) {
+    for (const item of work?.items ?? NO_TASKS) {
       if (!item.needsUserAction) continue;
       lines.push({
         key: `action-${item.taskId}`,
@@ -59,7 +65,7 @@ export function useBackgroundStatusLines(
         action: !showOrdinary && !lines.length ? action : undefined,
       });
     }
-    if (showOrdinary && work.title) {
+    if (showOrdinary && work?.title) {
       lines.push({
         key: "background",
         icon: work.waiting ? "person.2" : "terminal",
@@ -69,6 +75,17 @@ export function useBackgroundStatusLines(
         action,
       });
     }
+    const [first] = watched;
+    if (first) {
+      lines.push({
+        key: "watching",
+        icon: "eye",
+        label: watched.length === 1
+          ? gt("Watching pull request #{number}", { number: first.number })
+          : gt("Watching {count} pull requests", { count: watched.length }),
+        onOpen,
+      });
+    }
     return lines;
-  }, [work, ordinary, isReady, isServers, stopping, canOperate, store, hostId, sessionId, navigation, gt]);
+  }, [work, watched, ordinary, isReady, isServers, stopping, canOperate, store, hostId, sessionId, navigation, gt]);
 }

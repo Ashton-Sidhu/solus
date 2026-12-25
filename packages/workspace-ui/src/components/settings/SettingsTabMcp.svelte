@@ -1,10 +1,12 @@
 <script lang="ts">
   import McpStartupServers from "./McpStartupServers.svelte";
+  import { startupServers } from "../../contexts/mcp/startup.svelte";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { onDestroy, tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack, type Snippet } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     Check,
+    CircleAlert,
     FileSearch,
     LayoutGrid,
     LoaderCircle,
@@ -55,6 +57,8 @@
   import SettingsHostUnsupported from "./SettingsHostUnsupported.svelte";
   import McpConnectDialog from "./McpConnectDialog.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
+  import McpBulkList from "./McpBulkList.svelte";
+  import { catalogRows, installedRowsForBatch } from "./lib/mcp-bulk";
   import McpServerRow from "./McpServerRow.svelte";
   import McpFoundHostSection from "./McpFoundHostSection.svelte";
   import McpFoundDialog from "./McpFoundDialog.svelte";
@@ -85,7 +89,7 @@
   }
   let { serverId, hostLabel, searchQuery = "", scope }: Props = $props();
 
-  type McpView = "all" | "installed" | "found" | CatalogCategoryId;
+  type McpView = "all" | "installed" | "found" | "startup" | CatalogCategoryId;
 
   const catalog = new McpCatalog(
     untrack(() => serverId),
@@ -200,10 +204,11 @@
     });
   });
   $effect(() => {
-    if (mcpPageRequest.view !== "found") return;
+    const requested = mcpPageRequest.view;
+    if (!requested) return;
     untrack(() => {
       mcpPageRequest.view = null;
-      showView("found");
+      showView(requested);
     });
   });
   onDestroy(() => {
@@ -213,7 +218,7 @@
 
   function showView(next: McpView) {
     view = next;
-    if (next === "found") return;
+    if (next === "found" || next === "startup") return;
     if (next !== "installed") catalog.setCategory(next === "all" ? null : next);
   }
 
@@ -328,7 +333,7 @@
     );
     row?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (takesFocus)
-      row?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+      row?.querySelector<HTMLElement>("button[aria-expanded]")?.focus({ preventScroll: true });
   }
 
   function loadWhenNear(node: HTMLElement) {
@@ -351,12 +356,7 @@
   }
 
   function nameBaseFor(name: string, url: string): ServerNameBase {
-    return {
-      name,
-      slug:
-        allInstalled.find((each) => each.url === url)?.slug ??
-        integrationSlug(name),
-    };
+    return { name, slug: allInstalled.find((each) => each.url === url)?.slug ?? integrationSlug(name) };
   }
 
   function onSearchKeydown(event: KeyboardEvent) {
@@ -385,14 +385,8 @@
 </script>
 
 {#snippet statusLine(text: string)}
-  <p
-    role="status"
-    class="flex items-center justify-center gap-2 p-6 text-workspace-chrome text-muted-foreground"
-  >
-    <LoaderCircle
-      size={14}
-      class="animate-spin motion-reduce:animate-none"
-    />{text}
+  <p role="status" class="flex items-center justify-center gap-2 p-6 text-workspace-chrome text-muted-foreground">
+    <LoaderCircle size={14} class="animate-spin motion-reduce:animate-none" />{text}
   </p>
 {/snippet}
 
@@ -423,6 +417,10 @@
         size={16}
         class="shrink-0"
       />{/if}
+    {#if layout === "rail" && target === "startup"}<CircleAlert
+        size={16}
+        class="shrink-0"
+      />{/if}
     <span class="truncate">{label}</span>
     {#if target === "installed" && installed.length > 0}
       <span
@@ -430,6 +428,14 @@
         'rail'
           ? 'ml-auto pl-1'
           : 'opacity-60'}">{installed.length}</span
+      >
+    {/if}
+    {#if target === "startup" && startupServers.countFor(serverId) > 0}
+      <span
+        class="shrink-0 text-chrome-dense tabular-nums text-muted-foreground {layout ===
+        'rail'
+          ? 'ml-auto pl-1'
+          : 'opacity-60'}">{startupServers.countFor(serverId)}</span
       >
     {/if}
   </button>
@@ -517,11 +523,12 @@
   {/if}
 {/snippet}
 
-{#snippet catalogRow(entry: CatalogEntry)}
+{#snippet catalogRow(entry: CatalogEntry, pick: Snippet<[string]>)}
   <li
     class="flex min-w-0 items-center gap-3.5 py-3"
     data-testid="mcp-catalog-entry"
   >
+    {@render pick(entry.id)}
     <McpServerIcon name={entry.name} url={entry.url} icon={entry.icon} />
     <div class="min-w-0 flex-1 pr-6">
       <p
@@ -627,47 +634,52 @@
           >
         </div>
       {/if}
-      <ul aria-label="Installed">
-        {#each installedRows as { integration, heading } (integration.id)}
-          {#if heading}
-            <li class="pt-4 pb-1 first:pt-1">
-              <h3 class="text-chrome-dense font-medium text-muted-foreground">
-                {heading}
-              </h3>
-            </li>
-          {/if}
-          <McpServerRow
-            {serverId}
-            {hostLabel}
-            {integration}
-            isExpanded={expanded.has(integration.id)}
-            onToggle={() => toggle(integration.id)}
-            onRemoved={() => removed(integration)}
-            onConnect={() => {
-              connectRequest = {
-                name: integration.name,
-                url: integration.url,
-                integrationId: integration.id,
-              };
-            }}
-            found={mayChangeFiles ? found.forIntegration(integration.id) : null}
-            {canOpenFiles}
-            isChangingFile={!!found.changing}
-            onOpenFile={openConfigFile}
-            onFileChange={(server, place, change) =>
-              found.change(server, place, change)}
-            {scope}
-            choices={mcpPlaceChoices(
-              integration,
-              hostProjects,
-              projectsStore.projects,
-            )}
-            isReplacedHere={scope
-              ? isReplacedInScope(integration, allInstalled, scope)
-              : false}
-          />
-        {/each}
-      </ul>
+      <McpBulkList filter={catalog.query} rows={installedRowsForBatch(serverId, visibleInstalled, scope)} {hostLabel}
+        scopeName={scope?.name} label="installed" disabled={isOffline || hostState?.saving}>
+        {#snippet children(pick)}
+          <ul aria-label="Installed">
+            {#each installedRows as { integration, heading } (integration.id)}
+              {#if heading}
+                <li class="pt-4 pb-1 first:pt-1">
+                  <h3 class="text-chrome-dense font-medium text-muted-foreground">
+                    {heading}
+                  </h3>
+                </li>
+              {/if}
+              <McpServerRow {pick}
+                {serverId}
+                {hostLabel}
+                {integration}
+                isExpanded={expanded.has(integration.id)}
+                onToggle={() => toggle(integration.id)}
+                onRemoved={() => removed(integration)}
+                onConnect={() => {
+                  connectRequest = {
+                    name: integration.name,
+                    url: integration.url,
+                    integrationId: integration.id,
+                  };
+                }}
+                found={mayChangeFiles ? found.forIntegration(integration.id) : null}
+                {canOpenFiles}
+                isChangingFile={!!found.changing}
+                onOpenFile={openConfigFile}
+                onFileChange={(server, place, change) =>
+                  found.change(server, place, change)}
+                {scope}
+                choices={mcpPlaceChoices(
+                  integration,
+                  hostProjects,
+                  projectsStore.projects,
+                )}
+                isReplacedHere={scope
+                  ? isReplacedInScope(integration, allInstalled, scope)
+                  : false}
+              />
+            {/each}
+          </ul>
+        {/snippet}
+      </McpBulkList>
     {/if}
     <p class="pt-3 text-chrome-dense text-muted-foreground">
       {scope
@@ -765,23 +777,29 @@
           : "No server in the catalog is in this category yet."}
       </p>
     {:else}
-      <ul
-        class="grid grid-cols-1 gap-x-14 transition-opacity motion-reduce:transition-none @min-[56rem]/mcp:grid-cols-2 {catalog.loading &&
-        catalog.entries.length > 0
-          ? 'opacity-60'
-          : ''}"
-        aria-label="Catalog"
-        aria-busy={catalog.loading || catalog.loadingMore}
-      >
-        {#each catalog.entries as entry (entry.id)}
-          {@render catalogRow(entry)}
-        {/each}
-        {#if catalog.loading && catalog.entries.length === 0}
-          {@render placeholderRows(8)}
-        {:else if catalog.loadingMore}
-          {@render placeholderRows(4)}
-        {/if}
-      </ul>
+      <McpBulkList filter={JSON.stringify([catalog.category, catalog.query])} rows={catalogRows(catalog, installedByUrl, !!cliServer && isReady(cliServer), scope)}
+        {hostLabel} scopeName={scope?.name} label="catalog" disabled={isOffline || catalog.loading || hostState?.saving}
+        onInstalled={() => { catalog.setQuery(""); showView("installed"); }}>
+        {#snippet children(pick)}
+          <ul
+            class="grid grid-cols-1 gap-x-14 transition-opacity motion-reduce:transition-none @min-[56rem]/mcp:grid-cols-2 {catalog.loading &&
+            catalog.entries.length > 0
+              ? 'opacity-60'
+              : ''}"
+            aria-label="Catalog"
+            aria-busy={catalog.loading || catalog.loadingMore}
+          >
+            {#each catalog.entries as entry (entry.id)}
+              {@render catalogRow(entry, pick)}
+            {/each}
+            {#if catalog.loading && catalog.entries.length === 0}
+              {@render placeholderRows(8)}
+            {:else if catalog.loadingMore}
+              {@render placeholderRows(4)}
+            {/if}
+          </ul>
+        {/snippet}
+      </McpBulkList>
       {#if catalog.hasMore && !catalog.loading}
         {#key catalog.entries.length}
           <div class="flex justify-center" use:loadWhenNear>
@@ -854,6 +872,9 @@
       {@render viewButton("all", "All", "chip")}
       {@render viewButton("installed", "Installed", "chip")}
       {@render viewButton("found", "On your hosts", "chip")}
+      {#if startupServers.byHost.has(serverId) || view === "startup"}
+        {@render viewButton("startup", "Startup issues", "chip")}
+      {/if}
       {#each CATALOG_CATEGORIES as category (category.id)}
         {@render viewButton(category.id, category.label, "chip")}
       {/each}
@@ -869,6 +890,9 @@
         {@render viewButton("all", "All", "rail")}
         {@render viewButton("installed", "Installed", "rail")}
         {@render viewButton("found", "On your hosts", "rail")}
+        {#if startupServers.byHost.has(serverId) || view === "startup"}
+          {@render viewButton("startup", "Startup issues", "rail")}
+        {/if}
         <p class="mt-5 mb-1.5 px-2.5 text-chrome-dense text-muted-foreground">
           Categories
         </p>
@@ -878,7 +902,6 @@
       </nav>
 
       <div class="flex min-w-0 flex-col gap-8">
-        <McpStartupServers kind="issues" />
         {#if typedUrl}
           <SettingsSection
             {...settingsDefinitions["mcp.section-connect-by-address"]}
@@ -920,9 +943,10 @@
 
         {#if view === "all" || view === "installed"}
           {@render installedSection()}
-          <McpStartupServers kind="disabled" />
         {/if}
-        {#if view === "found"}
+        {#if view === "startup"}
+          <McpStartupServers {serverId} {hostLabel} />
+        {:else if view === "found"}
           {@render foundSection()}
         {:else if view !== "installed"}
           {@render catalogSection()}

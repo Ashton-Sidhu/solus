@@ -1,4 +1,4 @@
-; The `solus` command of the Windows desktop app (docs/plans/windows.md §13.5),
+; The `solus` command of the Windows desktop app,
 ; as VS Code ships `code`: the app carries `bin\solus.cmd`, and the installer
 ; puts that folder on the user PATH. electron-builder includes this file
 ; (package.json `build.nsis.include`); its hooks run after the files are

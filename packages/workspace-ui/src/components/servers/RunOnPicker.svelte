@@ -43,7 +43,6 @@
 
   type Props = {
     requesterId: string;
-    locked?: boolean;
     onChooseFolder?: (serverId: string) => void;
     onDismiss?: () => void;
     settingsHostIds?: readonly string[];
@@ -73,7 +72,6 @@
   let {
     run,
     requesterId,
-    locked = false,
     onRun,
     onChooseFolder,
     onDismiss,
@@ -194,8 +192,8 @@
     const handler = (event: Event) => {
       const detail = event instanceof CustomEvent ? event.detail : undefined;
       if ((detail?.paneId ?? null) !== (paneId ?? null)) return;
-      if (!run || variant === "scope" || isContinue || !showPicker || locked) return;
-      if (triggerEl && triggerEl.offsetParent === null) return;
+      if (!run || variant === "scope" || isContinue || !showPicker) return;
+      if ((anchor ?? triggerEl)?.offsetParent === null) return;
       open = !open;
     };
     window.addEventListener("solus:toggle-run-picker", handler);
@@ -207,13 +205,12 @@
   ) {
     if (variant === "scope" || variant === "project") return server?.label ?? "This host";
     if (!server || server.local) return stayLabel;
-    if ("unknown" in server && !locked)
+    if ("unknown" in server)
       return "Host removed — choose a machine";
     return server.label;
   }
 
   function chooseServer(server: ServerItem) {
-    if (locked) return;
     if (variant === "scope") { open = false; onSelectSettingsHost?.(server.id); return; }
     if (variant === "project") {
       open = false;
@@ -264,7 +261,7 @@
       return;
     }
     const path = run ? checkoutRoot(run) : null;
-    if (variant !== "scope" && !locked && currentHostId && path && path !== "~") {
+    if (variant !== "scope" && currentHostId && path && path !== "~") {
       const serverId = currentHostId;
       if (!serversStore.hasProbedIdentities(serverId)) identitiesLoadingHostId = serverId;
       void serversStore.loadProjectIdentities(serverId).finally(() => {
@@ -315,44 +312,6 @@
 {/snippet}
 
 {#if showPicker}
-  {#if locked && !isContinue}
-    <TooltipUI.Root>
-      <TooltipUI.Trigger>
-        {#snippet child({ props: tooltipProps })}
-          <span
-            {...tooltipProps}
-            aria-label={`Runs on ${selectedServer ? hostLabel(selectedServer) : "an unknown host"}`}
-            class={variant === "header"
-              ? "inline-flex min-w-0 max-w-44 items-center gap-1.5 overflow-hidden px-2 py-1 text-workspace-chrome text-(--solus-text-tertiary) pointer-coarse:max-w-32"
-              : "inline-flex size-7 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary)"}
-          >
-            {#if selectedAffinity}
-              {@const HostIcon = selectedAffinity.icon}
-              <HostIcon
-                size={14}
-                class="shrink-0 {selectedAffinity.className}"
-              />
-            {:else if selectedHostOs || selectedHostIsCloud}
-              <HostOperatingSystemIcon
-                os={selectedHostOs}
-                cloud={selectedHostIsCloud}
-                size={14}
-                class="shrink-0"
-              />
-            {:else}
-              <DesktopTowerIcon size={14} class="shrink-0 opacity-60" />
-            {/if}
-            {#if variant === "header"}
-              <span class="truncate">{hostLabel(selectedServer)}</span>
-            {/if}
-          </span>
-        {/snippet}
-      </TooltipUI.Trigger>
-      <TooltipUI.Content
-        value={`Runs on ${selectedServer ? hostLabel(selectedServer) : "an unknown host"} — the host can change when no turn runs`}
-      />
-    </TooltipUI.Root>
-  {:else}
     <DropdownMenu.Root bind:open onOpenChange={handleOpenChange}>
       <DropdownMenu.Trigger bind:ref={triggerEl}>
         {#snippet child({ props })}
@@ -534,7 +493,6 @@
         </div>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
-  {/if}
 {/if}
 
 {#if copiedFilesHome && copiedFilesRequested}

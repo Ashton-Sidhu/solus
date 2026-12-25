@@ -6,6 +6,7 @@
   import { stageDrag } from "@solus/workspace-ui/components/browser/lib/stage-drag.svelte";
   import {
     BROWSER_BLANK_URL,
+    browserInputNotice,
     browserProfilePartition,
   } from "@solus/contracts/browser-types";
   import { placeGuest } from "@solus/workspace-ui/components/browser/lib/stage-math";
@@ -71,6 +72,7 @@
       )}
       <div
         class="fixed"
+        inert={browserInputNotice(entry.page) !== null}
         class:pointer-events-auto={placement.onScreen && !stageDrag.active}
         class:pointer-events-none={!placement.onScreen || stageDrag.active}
         style:left="{placement.left}px"

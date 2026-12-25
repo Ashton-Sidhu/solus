@@ -1,7 +1,9 @@
-import { foldHistoryFindText } from "@solus/contracts/session-history";
+import { foldHistoryFindText, replyFindCount } from "@solus/contracts/session-history";
 import type { SessionSearchTarget } from "@solus/contracts/session-search";
 import type { Message } from "@solus/contracts/types";
 import { isAgentNotice } from "../../../contexts/workspace/session.utils";
+import { answeredQuestionText } from "./answered-question";
+import { answerKind } from "./turns";
 
 export interface ConversationFindMatch {
   messageId: string;
@@ -17,7 +19,12 @@ export function conversationFindTopInset(hasFloatingBreadcrumb: boolean): number
   return 8 + (hasFloatingBreadcrumb ? CONVERSATION_BREADCRUMB_OFFSET : 0);
 }
 
+export function answeredQuestionDisclosureKey(messageId: string): string {
+  return `question:${messageId}`;
+}
+
 export function isSearchableConversationMessage(message: Message): boolean {
+  if (answerKind(message) === "question") return true;
   if (isAgentNotice(message.content)) return false;
   if (message.role === "user") return true;
   if (message.role !== "assistant") return false;
@@ -35,14 +42,8 @@ export interface VisibleMatchCount {
   count: number;
 }
 
-function countOccurrences(content: string, needle: string): number {
-  let count = 0;
-  let start = content.indexOf(needle);
-  while (start !== -1) {
-    count++;
-    start = content.indexOf(needle, start + needle.length);
-  }
-  return count;
+function conversationFindText(message: Message): string {
+  return answerKind(message) === "question" ? answeredQuestionText(message) : message.content;
 }
 
 export interface MessageMatches {
@@ -55,7 +56,7 @@ export function messageMatchCount(message: Message, needle: string, visible?: Vi
   if (!needle || !isSearchableConversationMessage(message)) return 0;
   return visible?.content === message.content
     ? visible.count
-    : countOccurrences(foldConversationFindText(message.content), needle);
+    : replyFindCount(conversationFindText(message), message.replyHtmlLayout, needle);
 }
 
 export function indexOfConversationMatch(

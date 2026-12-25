@@ -1,6 +1,6 @@
 
 import type { HostOperatingSystem } from '@solus/contracts/types'
-import { isSolusApiId, type MachineKind, type ManagedHostLifecycle } from '@solus/contracts/uplink'
+import { isSolusApiId, type DirectoryHost, type MachineKind, type ManagedHostLifecycle } from '@solus/contracts/uplink'
 import { mergeRoutes, routeForUrl, routesFrom, type HostRoute } from '@solus/contracts/host-routes'
 import type { SshAddResult } from '@solus/contracts/remote-machines'
 import type { GuestCredential } from './ws-transport'
@@ -16,6 +16,7 @@ export interface KnownHostUplink {
   kind?: MachineKind
   hasManagedCompute?: boolean
   managedState?: ManagedHostLifecycle
+  serviceMachine?: NonNullable<DirectoryHost['serviceMachine']>
 }
 
 export function cloudHostSettingsUrl(uplink: KnownHostUplink | undefined): string | null {
@@ -26,6 +27,12 @@ export function cloudHostSettingsUrl(uplink: KnownHostUplink | undefined): strin
   } catch {
     return null
   }
+}
+
+export function serviceMachineDeletionText(machine: NonNullable<KnownHostUplink['serviceMachine']>): string {
+  return machine.deletesAt
+    ? `Solus deletes this machine on ${new Date(machine.deletesAt).toLocaleDateString()}. Work that is not pushed is lost.`
+    : `Solus deletes this machine when ${machine.serviceName} has not used it for some time.`
 }
 
 export function awaitsManagedCompute(uplink: KnownHostUplink | undefined): boolean {

@@ -1,0 +1,20 @@
+{
+  "name": "@solus/evals",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "orchestration": "bun --preload ../tests/preload.ts orchestration/run.ts",
+    "visual-artifacts": "bun --env-file=../.env visual-artifacts/run.ts",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@solus/contracts": "workspace:*",
+    "playwright-core": "^1.63.0",
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "bun-types": "^1.3.14",
+    "typescript": "^5.9.3"
+  }
+}

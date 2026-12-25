@@ -37,7 +37,7 @@
   }
 </script>
 
-<PanelSection title="Webhooks" {collapsed} {onToggle} {onResizePointerDown}>
+<PanelSection sectionId="webhooks" title="Webhooks" {collapsed} {onToggle} {onResizePointerDown}>
   {#each rows as row (`${row.serverId}\n${row.webhook.id}`)}
     {@const last = row.webhook.lastDelivery}
     <MenuRow

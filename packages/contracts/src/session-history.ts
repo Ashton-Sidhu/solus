@@ -37,6 +37,34 @@ export function foldHistoryFindText(text: string): string {
   return text.toLocaleLowerCase().replace(/[\u2018\u2019]/g, "'")
 }
 
+export const MAX_REPLY_VISUAL_TEXT = 65_536
+
+export function countFindOccurrences(folded: string, needle: string, limit = Infinity): number {
+  let occurrences = 0
+  for (let at = folded.indexOf(needle); at !== -1 && occurrences < limit; at = folded.indexOf(needle, at + needle.length)) occurrences++
+  return occurrences
+}
+
+export function replyFindCount(
+  content: string,
+  frames: readonly Pick<ReplyHtmlLayout, 'start' | 'end' | 'text'>[] | undefined,
+  needle: string,
+  limit = Infinity,
+): number {
+  if (!needle) return 0
+  let prose = ''
+  let cursor = 0
+  let visuals = 0
+  for (const frame of frames ?? []) {
+    if (frame.start < cursor || frame.end > content.length) continue
+    prose += content.slice(cursor, frame.start) + '\n'
+    cursor = frame.end
+    if (frame.text && foldHistoryFindText(frame.text).includes(needle)) visuals++
+  }
+  prose += content.slice(cursor)
+  return Math.min(limit, countFindOccurrences(foldHistoryFindText(prose), needle, limit) + visuals)
+}
+
 export interface SessionHistoryPageRequest {
   sessionId: string
   projectPath?: string
@@ -52,6 +80,8 @@ export interface SessionHistoryPageRequest {
   replyLayout?: boolean
   promptFiles?: boolean
   turnItems?: boolean
+  compactTurns?: boolean
+  workKeys?: string[]
 }
 
 const historyBlockHashSchema = z.string().regex(/^[a-f0-9]{64}$/)
@@ -66,6 +96,8 @@ export const sessionHistoryPageRequestBaseSchema = z.object({
   replyLayout: z.boolean().optional(),
   promptFiles: z.boolean().optional(),
   turnItems: z.boolean().optional(),
+  compactTurns: z.boolean().optional(),
+  workKeys: z.array(historyBlockHashSchema).min(1).max(128).optional(),
   throughEntryId: z.string().min(1).max(16384).optional(),
   find: historyFindRequestSchema.optional(),
   knownHistoryBlocks: z.array(historyBlockHashSchema).max(128).optional(),
@@ -112,7 +144,16 @@ export interface HistoryBlock {
   reused?: true
 }
 
+export interface DeferredWork {
+  completedAt: number
+  key: string
+  count: number
+  before?: string
+  turnLimit: number
+}
+
 export interface SessionHistoryPage {
+  workDetails?: Record<string, WireSessionLoadMessage[]>
   findHits?: HistoryFindHit[]
   findWindow?: HistoryFindWindow | null
   findAnchorId?: string
@@ -189,6 +230,12 @@ export interface ReplyHtmlLayout {
   title: string
   height: number
   heights?: Array<readonly [width: number, height: number]>
+  text?: string
+}
+
+export interface ReplyVisualLayoutRequest {
+  sessionId: string
+  reply: string
 }
 
 export type ArtifactFrameHeightReport = {
@@ -204,6 +251,7 @@ export interface ReplyImageSize {
 }
 
 export interface WireSessionLoadMessage extends Omit<SessionLoadMessage, 'toolResultIsError'> {
+  deferredWork?: DeferredWork
   attachedFilePaths?: string[]
   turnItem?: SavedMessageBody | SavedToolBody
   replyHtmlLayout?: ReplyHtmlLayout[]

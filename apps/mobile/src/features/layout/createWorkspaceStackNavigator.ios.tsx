@@ -20,19 +20,14 @@ import {
   type NativeStackNavigatorProps,
   type NativeStackTypeBag,
 } from "@react-navigation/native-stack";
-import { Fragment, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import {
-  currentWorkspaceSelections,
-  workspaceSelectionCheck,
-} from "./workspace/workspace-selection-store";
-import { workspaceTabColumns, workspaceTabPage } from "./workspace/workspace-tab-navigation";
-import { Platform, StyleSheet, View } from "react-native";
+import { Activity, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
 import { Split, Stack, type SplitHostCommands } from "react-native-screens";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { INSPECTOR_MIN_MAIN_WIDTH, nativeSidebarColumnWidth } from "../../lib/layout";
 import { scopedThreadKey } from "../../lib/scopedEntities";
-import { WorkspaceTabsProvider, useWorkspaceTabs } from "./workspace/WorkspaceTabsContext";
+import { WorkspaceTabsProvider, useWorkspaceTabControls } from "./workspace/WorkspaceTabsContext";
 import { WorkspaceNativeTabs } from "./workspace/WorkspaceNativeTabs.ios";
 import { WorkspaceTabDock } from "./workspace/WorkspaceTabDock";
 import { workspaceUsesColumns } from "./workspace/workspace-tabs-state";
@@ -116,6 +111,7 @@ function ColumnScreen(props: {
   readonly footer?: ReactNode;
 }) {
   const { descriptor } = props;
+  const tab = use(NativeWorkspaceTabActivityContext);
   const { layout } = useAdaptiveWorkspaceLayout();
   const sidebar = props.primary === true && layout.usesSplitView;
   const options = slotScreenOptions(
@@ -176,8 +172,12 @@ function ColumnScreen(props: {
               }
             >
               <NativePrimaryColumnContext value={primaryColumn}>
-                { }
-                <Fragment key={key}>{descriptor.render()}</Fragment>
+                <Activity
+                  key={key}
+                  mode={tab && !tab.active && !tab.headerOnly ? "hidden" : "visible"}
+                >
+                  {descriptor.render()}
+                </Activity>
               </NativePrimaryColumnContext>
             </ColumnContent>
             {props.footer}
@@ -253,22 +253,24 @@ function WorkspaceColumns(
     });
   }
 
-  const workspaceTabs = useWorkspaceTabs();
-  const selectedTab = workspaceTabs?.state.selectedTab;
+  const workspaceTabs = useWorkspaceTabControls();
+  const selectedTab = workspaceTabs?.selectedTab;
   const settingsOpen = workspaceTabs?.settingsOpen ?? false;
   const openNewTask = startNewTask;
   const compose = useWorkspaceCompose();
   const detailCompose = deviceType === "duo-unfolded" ? compose?.onPress : undefined;
-  const headerOnly = use(NativeWorkspaceTabActivityContext)?.headerOnly === true;
+  const tabActivity = use(NativeWorkspaceTabActivityContext);
+  const headerOnly = tabActivity?.headerOnly === true;
   const [shownPages, setShownPages] = useState({ headerOnly, keys: new Set<string>() });
   if (shownPages.headerOnly !== headerOnly)
     setShownPages({
       headerOnly,
       keys: headerOnly ? new Set() : new Set(props.detail.map((route) => route.key)),
     });
-  const inspector = use(NativeWorkspaceInspectorContext);
+  const inspector = tabActivity?.active === false ? null : use(NativeWorkspaceInspectorContext);
+  const showInspector = inspector?.visible === true;
   const hideInspector = () => {
-    if (inspector.visible) toggleAuxiliaryPane();
+    if (showInspector && (tabActivity?.isActive() ?? true)) toggleAuxiliaryPane();
   };
   const activeDetailKey = props.detail.at(-1)?.key;
   const compactColumn = activeDetailKey ? "secondary" : "primary";
@@ -361,7 +363,7 @@ function WorkspaceColumns(
       }}
       displayModeButtonVisibility="never"
       presentsWithGesture
-      showInspector={inspector.visible}
+      showInspector={showInspector}
       onInspectorHide={hideInspector}
       columnMetrics={{
         minimumPrimaryColumnWidth: layout.variant === "medium" ? primaryColumnWidth : 280,
@@ -428,10 +430,10 @@ function WorkspaceColumns(
         </Stack.Host>
       </Split.Column>
       <InspectorColumnScreens
-        content={inspector.content}
+        content={showInspector ? inspector.content : undefined}
         onClose={hideInspector}
         overlay={
-          inspector.visible ? (
+          showInspector ? (
             <GestureHandlerRootView
               style={[StyleSheet.absoluteFill, { zIndex: 100 }]}
               pointerEvents="box-none"
@@ -468,7 +470,7 @@ function WorkspaceColumns(
 function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean }) {
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
   const [primaryVisible, setPrimaryVisible] = useState(false);
   const metrics = useNativeLayoutMetrics();
   const projection = projectWorkspaceStack(props.state, (route) => {
@@ -483,10 +485,9 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
   const primaryRoute = projection.primary;
   if (!primaryRoute) return <V5StackView {...props} />;
   const primaryDescriptor = props.descriptors[primaryRoute.key]!;
-  const descriptors = props.descriptors;
   const baseRoute = { key: `${props.state.key}:workspace`, name: "Workspace" };
   const visibleRoute = projection.detail.at(-1) ?? primaryRoute;
-  const workspacePage = !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen);
+  const workspacePage = !workspaceUsesColumns(workspace.selectedTab, workspace.settingsOpen);
   const baseDescriptor: Descriptor = {
     ...primaryDescriptor,
     navigation: props.descriptors[visibleRoute.key]!.navigation,
@@ -503,32 +504,16 @@ function WorkspaceStackView(props: ViewProps & { readonly nativeColumns: boolean
         }
       >
         {(slotWorkspace, headerOnly) => {
-          const tab = slotWorkspace.settingsOpen ? "settings" : slotWorkspace.state.selectedTab;
-          const page = headerOnly
-            ? (workspaceTabPage(props.state, tab, currentWorkspaceSelections(), {
-                columns: workspaceTabColumns(Platform.OS, tab, layout.usesSplitView),
-                check: workspaceSelectionCheck,
-              }) as Route | undefined)
-            : undefined;
-          const detail = headerOnly ? (page ? [page] : []) : projection.detail;
-          const slotDescriptors =
-            page && !descriptors[page.key]
-              ? { ...descriptors, [page.key]: props.describe(page, true) }
-              : descriptors;
+          // Warm UIKit's bars without mounting a saved conversation or settings page.
+          const detail = headerOnly ? [] : projection.detail;
           return props.nativeColumns &&
-            workspaceUsesColumns(slotWorkspace.state.selectedTab, slotWorkspace.settingsOpen) ? (
-            <WorkspaceColumns
-              {...props}
-              descriptors={slotDescriptors}
-              primary={primaryRoute}
-              detail={detail}
-            />
+            workspaceUsesColumns(slotWorkspace.selectedTab, slotWorkspace.settingsOpen) ? (
+            <WorkspaceColumns {...props} primary={primaryRoute} detail={detail} />
           ) : (
             <V5CardStackView
               {...props}
               onRootVisibilityChange={setPrimaryVisible}
               onNativePopChange={setNativelyPoppingWorkspaceRoute}
-              descriptors={slotDescriptors}
               state={{
                 ...props.state,
                 routes: [primaryRoute, ...detail],

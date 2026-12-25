@@ -1,5 +1,7 @@
 <script lang="ts">
   import { startupServers } from "../../contexts/mcp/startup.svelte";
+  import { mcpPageRequest } from "../settings/lib/mcp-page-request.svelte";
+  import { settingsHost } from "../settings/lib/settings-host.svelte";
   import { localApi } from "@solus/client-core/local-api";
   import {
     Bell as BellIcon,
@@ -11,7 +13,7 @@
     LogOut as LogOutIcon,
     X as XIcon,
   } from "@lucide/svelte";
-  import { needsYouLabel } from "@solus/client-core/notifications/presentation";
+  import { notificationBadgeLabel } from "@solus/client-core/notifications/presentation";
   import {
     accountStore,
     getWorkspaceContext,
@@ -30,7 +32,7 @@
   const account = $derived(accountStore.state);
   const signedIn = $derived(account.kind === "signed-in" ? account : null);
   const settingsOpen = $derived(session.router.at("settings"));
-  const needsYouCount = $derived(needsYouLabel(notificationHubStore.count));
+  const badgeLabel = $derived(notificationBadgeLabel(notificationHubStore.count));
   const offersSignIn = $derived(
     accountStore.isAvailable && !signedIn,
   );
@@ -67,8 +69,8 @@
           <Icon size={16} />
           {#if badge}
             <span
-              class="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums"
-              data-testid="notification-needs-you-count"
+              class="pointer-events-none absolute -right-0.5 flex h-[13px] min-w-[13px] items-center justify-center rounded-full bg-(--solus-status-unread) px-0.75 text-[9px] leading-none font-semibold text-background tabular-nums ring-1 ring-sidebar {badge.length === 1 ? '-top-0.5' : '-top-1'}"
+              data-testid="notification-unread-count"
               aria-hidden="true">{badge}</span
             >
           {/if}
@@ -83,18 +85,24 @@
   startupServers.count ? `Settings, ${startupServers.count} MCP startup issues` : "Settings",
   comboHint("global.settings"),
   settingsOpen,
-  () => startupServers.count ? session.showSettings("mcp") : session.showSettings(),
+  () => {
+    const serverId = startupServers.firstHostWithIssues;
+    if (!serverId) return session.showSettings();
+    settingsHost.pick(serverId);
+    mcpPageRequest.view = "startup";
+    session.showSettings("mcp");
+  },
   GearIcon,
 )}
 {@render utilityButton(
-  needsYouCount
-    ? `Notifications, ${needsYouCount} ${needsYouCount === "1" ? "needs" : "need"} you`
+  badgeLabel
+    ? `Notifications, ${badgeLabel} unread`
     : "Notifications",
   comboHint("global.toggle-notifications"),
   session.router.at("notifications"),
   () => session.toggleNotifications(),
   BellIcon,
-  needsYouCount,
+  badgeLabel,
 )}
 
 {#if signedIn}

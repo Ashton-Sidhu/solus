@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { localApi } from "@solus/client-core/local-api";
+  import { chatPreferences } from "../../lib/chat-preferences.svelte";
   import { FILE_TREE_ICONS } from "@solus/client-core/file-icons";
   import { isAbsoluteHostPath, joinHostPath, relativeHostPath } from "@solus/contracts/host-path";
   import { onMount, tick, untrack, type Snippet } from "svelte";
@@ -38,7 +40,7 @@
   import type { FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import FileViewSelect from "./FileViewSelect.svelte";
   import type MarkdownFileSurface from "./MarkdownFileSurface.svelte";
-  import { readPositionedFile } from "./lib/reading-position";
+  import { previewFilePaths, readPositionedFile } from "./lib/reading-position";
   import { markdownFindShortcuts } from "../artifact/lib/file-find";
   import FilesPreview from "./FilesPreview.svelte";
   import {
@@ -49,19 +51,19 @@
     type MarkdownFileViewMode,
   } from "./lib/markdown-file";
   import {
-    HTML_FILE_VIEW_OPTIONS,
-    initialHtmlFileViewMode,
-    isHtmlFile,
-    persistHtmlFileViewMode,
-    type HtmlFileViewMode,
-  } from "./lib/html-file";
+    RENDERED_FILE_VIEW_OPTIONS,
+    initialRenderedFileViewMode,
+    persistRenderedFileViewMode,
+    renderedFileKind,
+    type RenderedFileViewMode,
+  } from "./lib/rendered-file";
   import type { NonTextFile } from "./lib/non-text-file";
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import CodeIntelPopover from "../code-intel/CodeIntelPopover.svelte";
   import { FileSymbols } from "./lib/file-symbols.svelte";
   import FilesTreeContextMenu from "./FilesTreeContextMenu.svelte";
   import { canSaveCheckoutFile, saveCheckoutFile } from "./lib/save-checkout-file";
-  import { fileOpenPath, fileOpenRoute, openFileAction } from "./lib/file-open-actions";
+  import { fileOpenPath, fileOpenRoute, openFileAction, showLocalFileCopy } from "./lib/file-open-actions";
   import {
     addTreePath,
     canonicalTreePath,
@@ -98,10 +100,12 @@
     isDark: boolean;
     requestedFile?: { path?: string; line?: number };
     bordered?: boolean;
+    previewActions?: Snippet<[string, number | undefined]>;
+    onOpenInNewTab?: (path: string) => void;
     onClose: () => void;
   }
 
-  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, bordered = true, onClose }: Props = $props();
+  let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, previewActions, bordered = true, onOpenInNewTab, onClose }: Props = $props();
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
@@ -179,9 +183,9 @@
   let markdownSurfaceRef: MarkdownFileSurface | null = $state(null);
   let filePreviewRef: FilePreviewStream | null = $state(null);
   let markdownViewMode = $state<MarkdownFileViewMode>("rendered");
-  let htmlContents = $state("");
-  let htmlSourceMounted = $state(false);
-  let htmlViewMode = $state<HtmlFileViewMode>("preview");
+  let renderedContents = $state("");
+  let renderedSourceMounted = $state(false);
+  let renderedViewMode = $state<RenderedFileViewMode>("preview");
   let treeHost: HTMLDivElement | undefined = $state();
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
@@ -204,28 +208,28 @@
   const isSelectedMarkdown = $derived(
     selectedPath ? isMarkdownFile(selectedPath) : false,
   );
-  const isSelectedHtml = $derived(selectedPath ? isHtmlFile(selectedPath) : false);
+  const selectedRenderedKind = $derived(selectedPath ? renderedFileKind(selectedPath) : null);
   const hasFileActions = $derived(
     (saveState === "conflict" && !!selectedPath)
       || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
       || (selectedContents !== null && !selectedTruncated && !selectedPage)
       || isSelectedMarkdown
-      || (isSelectedHtml && !selectedTruncated && !selectedPage),
+      || (!!selectedRenderedKind && !selectedTruncated && !selectedPage),
   );
-  const showsHtmlPreview = $derived(
-    isSelectedHtml && htmlViewMode === "preview" && !selectedTruncated,
+  const showsRenderedPreview = $derived(
+    !!selectedRenderedKind && renderedViewMode === "preview" && !selectedTruncated,
   );
 
-  async function selectHtmlView(mode: HtmlFileViewMode) {
+  async function selectRenderedView(mode: RenderedFileViewMode) {
     if (mode === "preview") {
       const editor = filePreviewRef;
       await editor?.flushSave();
       if (editor !== filePreviewRef) return;
-      htmlContents = editor?.getCurrentContents() ?? htmlContents;
+      renderedContents = editor?.getCurrentContents() ?? renderedContents;
     }
-    if (mode === "source") htmlSourceMounted = true;
-    htmlViewMode = mode;
-    persistHtmlFileViewMode(mode);
+    if (mode === "source") renderedSourceMounted = true;
+    renderedViewMode = mode;
+    persistRenderedFileViewMode(mode);
   }
 
   const readOnlyLabel = $derived(
@@ -252,6 +256,11 @@
     return null;
   });
 
+  export async function flushSave() {
+    await (markdownSurfaceRef ?? filePreviewRef)?.flushSave();
+    return saveState === "idle" || saveState === "saved";
+  }
+
   async function copyContents() {
     const contents = markdownSurfaceRef?.currentContents() ?? filePreviewRef?.getCurrentContents() ?? selectedContents;
     if (contents === null) return;
@@ -263,13 +272,15 @@
     }
   }
 
-  useScope("files-pane");
-  useKeybinding("files-pane.close", () => closePane());
-  useKeybinding("files-pane.focus-search", () => treeInstance?.openSearch());
-  useKeybinding("files-pane.next-file", () => moveSelection(1));
-  useKeybinding("files-pane.prev-file", () => moveSelection(-1));
-  useKeybinding("files-pane.toggle-tree", () => toggleTree());
-  useKeybinding("files-pane.toggle-markdown", () => toggleMarkdownView());
+  if (!previewActions) {
+    useScope("files-pane");
+    useKeybinding("files-pane.close", () => closePane());
+    useKeybinding("files-pane.focus-search", () => treeInstance?.openSearch());
+    useKeybinding("files-pane.next-file", () => moveSelection(1));
+    useKeybinding("files-pane.prev-file", () => moveSelection(-1));
+    useKeybinding("files-pane.toggle-tree", () => toggleTree());
+    useKeybinding("files-pane.toggle-markdown", () => toggleMarkdownView());
+  }
 
   function closePane() {
     onClose();
@@ -284,9 +295,12 @@
   }
 
   async function selectMarkdownView(mode: MarkdownFileViewMode) {
-    await markdownSurfaceRef?.prepareModeChange(mode);
+    const surface = markdownSurfaceRef;
+    if (mode === markdownViewMode || !(await flushSave()) || surface !== markdownSurfaceRef) return;
+    surface?.prepareModeChange(mode);
     markdownViewMode = mode;
     persistMarkdownFileViewMode(mode);
+    requestAnimationFrame(() => surface?.focus());
   }
 
   function toggleMarkdownView() {
@@ -327,7 +341,8 @@
       linkedDirectories = result.linkedDirectories ?? [];
       treePaths = [...result.files, ...(result.emptyDirectories ?? [])];
       if (!requestedFile?.path && (!selectedPath || !result.files.includes(selectedPath))) {
-        selectedPath = result.files[0] ?? null;
+        const previewPath = previewFilePaths.get(positionScope);
+        selectedPath = (previewPath && result.files.includes(previewPath) ? previewPath : result.files[0]) ?? null;
         if (selectedPath) void openFile(selectedPath);
       }
     } else {
@@ -349,10 +364,11 @@
     folderPickedLast = false;
     selectedLine = line;
     const scope = positionScope;
+    if (!requestedFile?.path) previewFilePaths.set(scope, path);
     const positionKey = JSON.stringify([scope, relativeHostPath(cwd, path) ?? path]);
     selectedPositionKey = positionKey;
     markdownViewMode = initialMarkdownFileViewMode(path, line);
-    htmlViewMode = initialHtmlFileViewMode(path);
+    renderedViewMode = initialRenderedFileViewMode(path, line);
     syncTreeSelection(path);
     selectedContents = null;
     selectedReadOnly = false;
@@ -379,15 +395,15 @@
       selectedPath = result.displayPath;
       syncTreeSelection(selectedPath);
       selectedContents = result.contents;
-      htmlContents = result.contents;
-      htmlSourceMounted = htmlViewMode === "source";
+      renderedContents = result.contents;
+      renderedSourceMounted = renderedViewMode === "source";
       selectedReadOnly = result.isReadOnly;
       selectedTruncated = result.truncated === true;
       selectedPage = result.page ?? null;
       if (selectedPage?.index) markdownViewMode = "source";
       if (selectedTruncated) {
         markdownViewMode = "source";
-        htmlViewMode = "source";
+        renderedViewMode = "source";
       }
     } else {
       fileError = result.error;
@@ -631,7 +647,7 @@
   $effect(() => {
     const targetApi = api;
     const targetCwd = cwd;
-    if (!targetApi || !targetCwd) return;
+    if (previewActions || !targetApi || !targetCwd) return;
     untrack(() => {
       closeContextMenu();
       root = "";
@@ -703,13 +719,14 @@
 {/snippet}
 
 <div
-  class={`flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) ${isUnderStrip() ? "" : "pointer-fine:[--solus-pane-chrome-inset:4.625rem]"} ${bordered ? "border-l border-(--solus-container-border)" : ""}`}
+  class={`flex h-full min-h-0 min-w-0 flex-col bg-(--solus-container-bg) ${previewActions || isUnderStrip() ? "" : "pointer-fine:[--solus-pane-chrome-inset:4.625rem]"} ${bordered ? "border-l border-(--solus-container-border)" : ""}`}
   use:markdownFindShortcuts={() => preview}
   bind:clientWidth={panelWidth}
 >
   <div
     data-file-preview-header
-    class="workspace-titlebar flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
+    class:workspace-titlebar={!previewActions}
+    class="flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
     <div class="flex min-w-0 flex-1 items-center gap-2">
       {#if selectedPath}
@@ -779,24 +796,30 @@
             onSelect={selectMarkdownView}
             ariaLabel="Markdown file view"
           />
-        {:else if isSelectedHtml && !selectedTruncated && !selectedPage}
+        {:else if selectedRenderedKind && !selectedTruncated && !selectedPage}
           <FileViewSelect
-            options={HTML_FILE_VIEW_OPTIONS}
-            value={htmlViewMode}
-            onSelect={selectHtmlView}
-            ariaLabel="HTML file view"
+            options={RENDERED_FILE_VIEW_OPTIONS}
+            value={renderedViewMode}
+            onSelect={selectRenderedView}
+            ariaLabel={selectedRenderedKind === "notebook" ? "Notebook view" : "HTML file view"}
           />
         {/if}
       </div>
     {/if}
-    <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
-      {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
-        {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
-        {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
-      {/if}
-      {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
-      {@render treeAction(treeCollapsed ? "Show file tree" : "Hide file tree", toggleTree, fileTreeIcon, treeHint, !treeCollapsed)}
-    </div>
+    {#if previewActions}
+      {@render previewActions(selectedPath ?? requestedFile?.path ?? "", selectedLine)}
+    {:else}
+      <div role="group" aria-label="File actions" class={PAGE_PILL_GROUP}>
+        {#if !treeCollapsed}
+          {#if canWriteFiles && !isLinkedPath(newEntryDirectory)}
+            {@render treeAction("New file", () => void startCreate(newEntryDirectory, "file"), newFileIcon)}
+            {@render treeAction("New folder", () => void startCreate(newEntryDirectory, "folder"), newFolderIcon)}
+          {/if}
+          {@render treeAction("Refresh files", () => void loadFiles(), refreshIcon)}
+        {/if}
+        {@render treeAction(treeCollapsed ? "Show file tree" : "Hide file tree", toggleTree, fileTreeIcon, treeHint, !treeCollapsed)}
+      </div>
+    {/if}
   </div>
 
   <Resizable.PaneGroup
@@ -812,60 +835,62 @@
         showSkeleton={(loading && treePaths.length === 0) || (fileLoading && !hasShownFile)}
         {fileLoading} {fileError}
         {selectedPath} {selectedNonText} {selectedContents} {selectedPage} {selectedPositionKey} {selectedLine} {revealEpoch}
-        {isSelectedMarkdown} {markdownViewMode} {isSelectedHtml} {htmlViewMode} {htmlSourceMounted} {showsHtmlPreview}
-        {htmlContents} isReadOnly={selectedReadOnly || !canWriteFiles} {symbols}
+        {isSelectedMarkdown} {markdownViewMode} renderedKind={selectedRenderedKind} {renderedViewMode} {renderedSourceMounted} {showsRenderedPreview}
+        {renderedContents} isReadOnly={selectedReadOnly || selectedTruncated || !canWriteFiles} {symbols}
         readPage={(path, index, revision) => api.readProjectFile(ctx, { path, cwd, textPage: { index, revision } })}
         reload={(path) => void openFile(path)}
         onSaveStateChange={(state) => { saveState = state; }}
-        onContentsChange={(contents) => { htmlContents = contents; }}
+        onContentsChange={(contents) => { renderedContents = contents; }}
         bind:markdownSurfaceRef
         bind:filePreviewRef
       />
     </Resizable.Pane>
 
-    <Resizable.Handle
-      aria-label="Resize file tree"
-      disabled={treeCollapsed || stacked}
-      class={treeCollapsed || stacked ? "hidden" : ""}
-      onDraggingChange={handleTreeDragging}
-    />
+    {#if !previewActions}
+      <Resizable.Handle
+        aria-label="Resize file tree"
+        disabled={treeCollapsed || stacked}
+        class={treeCollapsed || stacked ? "hidden" : ""}
+        onDraggingChange={handleTreeDragging}
+      />
 
-    <Resizable.Pane
-      bind:this={treePane}
-      order={2}
-      defaultSize={treePaneSize}
-      minSize={stacked ? 20 : treeBounds.min}
-      maxSize={stacked ? 55 : treeBounds.max}
-      collapsedSize={0}
-      collapsible
-      onCollapse={() => (treeCollapsed = true)}
-      onExpand={() => (treeCollapsed = false)}
-      class="tree-pane"
-    >
-      <aside
-        class="flex h-full min-h-48 w-full flex-col border-t border-(--solus-container-border) md:min-h-0 md:border-t-0 md:border-l"
-        aria-hidden={treeCollapsed}
+      <Resizable.Pane
+        bind:this={treePane}
+        order={2}
+        defaultSize={treePaneSize}
+        minSize={stacked ? 20 : treeBounds.min}
+        maxSize={stacked ? 55 : treeBounds.max}
+        collapsedSize={0}
+        collapsible
+        onCollapse={() => (treeCollapsed = true)}
+        onExpand={() => (treeCollapsed = false)}
+        class="tree-pane"
       >
-        <div class="min-h-0 flex-1 overflow-hidden">
-          {#if loading && treePaths.length === 0}
-            <FilesPaneSkeleton variant="tree" />
-          {:else if error}
-            <div class="flex gap-2 p-3 text-xs text-(--solus-status-error)">
-              <WarningCircleIcon size={14} weight="fill" class="mt-0.5 shrink-0" />
-              <span class="min-w-0">{error}</span>
-            </div>
-          {:else if treePaths.length === 0}
-            <div class="p-3 text-xs text-(--solus-text-tertiary)">No files found.</div>
-          {:else}
-            <div
-              bind:this={treeHost}
-              class="files-tree h-full min-h-0 overflow-auto"
-              style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
-            ></div>
-          {/if}
-        </div>
-      </aside>
-    </Resizable.Pane>
+        <aside
+          class="flex h-full min-h-48 w-full flex-col border-t border-(--solus-container-border) md:min-h-0 md:border-t-0 md:border-l"
+          aria-hidden={treeCollapsed}
+        >
+          <div class="min-h-0 flex-1 overflow-hidden">
+            {#if loading && treePaths.length === 0}
+              <FilesPaneSkeleton variant="tree" />
+            {:else if error}
+              <div class="flex gap-2 p-3 text-xs text-(--solus-status-error)">
+                <WarningCircleIcon size={14} weight="fill" class="mt-0.5 shrink-0" />
+                <span class="min-w-0">{error}</span>
+              </div>
+            {:else if treePaths.length === 0}
+              <div class="p-3 text-xs text-(--solus-text-tertiary)">No files found.</div>
+            {:else}
+              <div
+                bind:this={treeHost}
+                class="files-tree h-full min-h-0 overflow-auto"
+                style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
+              ></div>
+            {/if}
+          </div>
+        </aside>
+      </Resizable.Pane>
+    {/if}
   </Resizable.PaneGroup>
 </div>
 
@@ -874,7 +899,8 @@
   {@const isLinked = isLinkedPath(target.path)}
   {@const absolutePath = !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
   {@const copyPath = root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
-  {#if canWriteFiles || absolutePath || copyPath}
+  {@const openInNewTab = onOpenInNewTab && !target.isFolder ? () => onOpenInNewTab(target.path) : undefined}
+  {#if canWriteFiles || absolutePath || copyPath || openInNewTab}
     <FilesTreeContextMenu
       x={target.x}
       y={target.y}
@@ -883,12 +909,16 @@
       {absolutePath}
       {copyPath}
       isFolder={target.isFolder}
+      onCopyFile={canSaveFile && !target.isFolder && !!localApi.showLocalFileCopy && chatPreferences.copyFile.enabled
+        ? () => void showLocalFileCopy("clipboard", { serverId, api, ctx, cwd: root || cwd }, target.path)
+        : undefined}
       onSave={canSaveFile && !target.isFolder ? () => saveFile(target.path) : undefined}
       canWrite={canWriteFiles && !isLinked}
       onOpen={(action) => void openFileAction(action, {
         serverId, api, ctx, cwd: root || cwd, path: target.path, isFolder: target.isFolder,
         fallbackTerminalId: session.settings.fallbackTerminal ?? undefined,
       })}
+      onOpenInNewTab={openInNewTab}
       onCreate={(kind) => void startCreate(creationDirectoryFor(target.path, target.isFolder), kind)}
       onRename={() => treeInstance?.startRenaming(target.path)}
       onDelete={() => void deleteEntry(target.path)}

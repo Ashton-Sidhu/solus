@@ -2,12 +2,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
-import { app, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { pathToFileURL } from 'node:url'
+import { app, clipboard, ClipboardItem, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { z } from 'zod'
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
-import type { LocalFileCopyAction, LocalFileCopyResult } from '@solus/contracts/local-file-copy'
+import { MAX_CLIPBOARD_FILE_BYTES, type LocalFileCopyAction, type LocalFileCopyResult } from '@solus/contracts/local-file-copy'
 
-const copyRequest = z.tuple([z.string().min(1).max(1024), z.instanceof(ArrayBuffer), z.enum(['open', 'reveal'])])
+const copyRequest = z.tuple([z.string().min(1).max(1024), z.instanceof(ArrayBuffer), z.enum(['open', 'reveal', 'clipboard'])])
 const KEEP_MS = 10 * 60_000
 const MAX_COPIES = 32
 const OPEN_EXTENSIONS = new Set([
@@ -37,7 +38,7 @@ export async function stageAndShowLocalFileCopy(
   action: LocalFileCopyAction,
   nativeShell: Pick<typeof shell, 'openPath' | 'showItemInFolder'>,
 ): Promise<{ status: 'done'; directory: string } | { status: Exclude<LocalFileCopyResult, 'done'> }> {
-  if (data.byteLength > MAX_ATTACHMENT_UPLOAD_BYTES) return { status: 'unavailable' }
+  if (data.byteLength > (action === 'clipboard' ? MAX_CLIPBOARD_FILE_BYTES : MAX_ATTACHMENT_UPLOAD_BYTES)) return { status: 'unavailable' }
   const filename = stagedFileName(name)
   const bytes = new Uint8Array(data)
   const canOpen = OPEN_EXTENSIONS.has(extname(filename).toLowerCase()) && !hasExecutableHeader(bytes)
@@ -46,9 +47,11 @@ export async function stageAndShowLocalFileCopy(
   const directory = await mkdtemp(join(tmpdir(), 'solus-local-file-copy-'))
   let kept = false
   try {
-    const path = join(directory, canOpen ? filename : `${filename}.txt`)
+    const path = join(directory, canOpen || action === 'clipboard' ? filename : `${filename}.txt`)
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
-    if (action === 'open') {
+    if (action === 'clipboard') {
+      await clipboard.write([new ClipboardItem({ 'text/uri-list': pathToFileURL(path).href })])
+    } else if (action === 'open') {
       if (await nativeShell.openPath(path)) return { status: 'unavailable' }
     } else {
       nativeShell.showItemInFolder(path)

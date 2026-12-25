@@ -6,8 +6,7 @@
   import { setClientShellContext } from "../../contexts/app/client-shell.svelte";
   import { sessionWindowPaneId, type SessionWindow } from "../../contexts/workspace/session-windows/session-windows.svelte";
   import { workingPlace, runHost } from "../../contexts/workspace/run-location";
-  import { FILE_PREVIEW_EVENT, filePreviewMediaKind, type FilePreviewRequest } from "../../lib/filePreview";
-  import MediaFileModal from "../files/MediaFileModal.svelte";
+  import FilePreviewHost from "../files/FilePreviewHost.svelte";
   import SessionWindowPane from "./SessionWindowPane.svelte";
   import { afterPaint } from "../../lib/after-paint";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -59,14 +58,14 @@
   setClientShellContext(shell);
   const place = $derived(workingPlace(session?.run));
   const hasFolder = $derived(!!place && place.path !== "~" && place.serverId === runHost(session?.run));
-  let media = $state.raw<FilePreviewRequest | null>(null);
+  let previewHost = $state<FilePreviewHost>();
   const folderKey = $derived(JSON.stringify([place?.serverId, place?.path]));
   let lastFolder = untrack(() => folderKey);
   $effect.pre(() => {
     if (folderKey === lastFolder) return;
     lastFolder = folderKey;
     panes.reset();
-    media = null;
+    previewHost?.close();
   });
   const narrow = $derived(shell.workAreaWidth < 780);
   const soloTerminal = $derived(narrow || shell.workAreaHeight < 540);
@@ -138,23 +137,8 @@
 
   onMount(() => {
     void afterPaint().then(() => { if (!panes.focusEpoch) requestInputFocus({ tabId }); });
-    function preview(event: Event) {
-      const file: FilePreviewRequest | undefined = event instanceof CustomEvent ? event.detail : undefined;
-      if (!tabId || !file?.path) return;
-      const mediaKind = file.mediaKind ?? filePreviewMediaKind(file.path);
-      if (!mediaKind) return workspace.openFileInFiles(file, tabId, file.source?.cwd);
-      media = {
-        ...file, tabId, mediaKind,
-        source: {
-          ...file.source,
-          serverId: file.source?.serverId ?? runHost(session?.run),
-          cwd: file.source?.cwd ?? place?.path,
-          ctx: file.source?.ctx ?? workspace.ctxFor(tabId),
-        },
-      };
-    }
     function cycle(event: KeyboardEvent) {
-      if (event.key !== "F6" || event.metaKey || event.ctrlKey || event.altKey || media) return;
+      if (event.key !== "F6" || event.metaKey || event.ctrlKey || event.altKey || previewHost?.isOpen()) return;
       event.preventDefault();
       event.stopPropagation();
       const targets: (typeof panes.focus)[] = ["chat"];
@@ -162,10 +146,8 @@
       if (panes.terminalOpen) targets.push("terminal");
       panes.select(targets[(targets.indexOf(panes.focus) + (event.shiftKey ? -1 : 1) + targets.length) % targets.length]);
     }
-    ownerWindow.addEventListener(FILE_PREVIEW_EVENT, preview);
     ownerWindow.addEventListener("keydown", cycle, true);
     return () => {
-      ownerWindow.removeEventListener(FILE_PREVIEW_EVENT, preview);
       ownerWindow.removeEventListener("keydown", cycle, true);
     };
   });
@@ -245,7 +227,6 @@
                     tabId={conversationTabId}
                     forceVisible
                     surfaceVisible={sessionWindow.isVisible && showChat}
-                    {paneId}
                     viewState={conversationViewStates(workspace).forTab(conversationTabId)}
                   />
                 </div>
@@ -288,8 +269,6 @@
         {/snippet}
       </svelte:boundary>
     </main>
-    {#if media}
-      <MediaFileModal request={media} onclose={() => (media = null)} />
-    {/if}
+    <FilePreviewHost bind:this={previewHost} {tabId} />
   </Tooltip.Provider>
 </BitsConfig>

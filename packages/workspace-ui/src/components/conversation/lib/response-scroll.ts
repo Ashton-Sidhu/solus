@@ -52,7 +52,10 @@ export function newTurnMinHeight(viewHeight: number, occupiedHeight: number): st
 
 export const AT_END_PX = 60
 const READER_SCROLL_IDLE_MS = 150
-const GLIDE_MAX_MS = 600
+// A critically damped spring toward the end as it is on each frame, so content that
+// arrives during the glide bends the motion instead of leaving a gap to jump across.
+const GLIDE_STIFFNESS_PER_MS = 0.018
+const GLIDE_STALLED_MS = 250
 
 const heldScrollDeltas = new WeakMap<Element, number>()
 
@@ -63,46 +66,71 @@ export function holdScrollTop(element: HTMLElement, top: number): void {
   if (delta !== 0) heldScrollDeltas.set(element, (heldScrollDeltas.get(element) ?? 0) + delta)
 }
 
+interface Glide { frame: number; top: number; velocity: number; steppedAt: number; landing: Promise<void>; land: () => void }
+
 export type EndFollow = ReturnType<typeof createEndFollow>
 
 export function createEndFollow(element: HTMLElement, startsFollowing: boolean) {
   let isFollowing = startsFollowing
-  let isGliding = false
+  let glide: Glide | undefined
   let isGlidePending = false
   let isDestroyed = false
-  let glideTimer: ReturnType<typeof setTimeout> | undefined
   let readerIdleTimer: ReturnType<typeof setTimeout> | undefined
   let readerScrollUntil = 0
   let lastScrollTop = element.scrollTop
-  const distanceFromEnd = () => element.scrollHeight - element.scrollTop - element.clientHeight
+  const end = () => element.scrollHeight - element.clientHeight
+  const distanceFromEnd = () => end() - element.scrollTop
   const pin = () => holdScrollTop(element, element.scrollHeight)
   const endGlide = () => {
-    isGliding = false
     isGlidePending = false
-    if (glideTimer) clearTimeout(glideTimer)
-    glideTimer = undefined
+    if (!glide) return
+    cancelAnimationFrame(glide.frame)
+    const { land } = glide
+    glide = undefined
+    land()
   }
   const finishGlide = () => {
-    if (!isGliding) return
+    if (!glide) return
     endGlide()
     if (isFollowing) pin()
   }
   const release = () => {
     isFollowing = false
-    const wasGliding = isGliding
     endGlide()
-    if (wasGliding) element.scrollTo({ top: element.scrollTop, behavior: 'instant' })
   }
-  const go = (smooth: boolean) => {
-    endGlide()
-    if (!smooth || distanceFromEnd() < 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return pin()
-    isGliding = true
-    element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
-    glideTimer = setTimeout(finishGlide, GLIDE_MAX_MS)
+  const stepGlide = (now: number) => {
+    if (!glide) return
+    const elapsed = Math.max(0, now - glide.steppedAt)
+    // Frames stop while the transcript is hidden, and nobody watches a glide then.
+    if (elapsed > GLIDE_STALLED_MS || element.clientHeight === 0) return finishGlide()
+    const target = end()
+    const offset = Math.min(glide.top, target) - target
+    const pull = glide.velocity + GLIDE_STIFFNESS_PER_MS * offset
+    const decay = Math.exp(-GLIDE_STIFFNESS_PER_MS * elapsed)
+    const nextOffset = (offset + pull * elapsed) * decay
+    if (nextOffset > -0.5) return finishGlide()
+    glide.velocity = (glide.velocity - GLIDE_STIFFNESS_PER_MS * pull * elapsed) * decay
+    glide.top = target + nextOffset
+    glide.steppedAt = now
+    element.scrollTop = glide.top
+    glide.frame = requestAnimationFrame(stepGlide)
   }
-  const jump = (smooth = false) => {
+  const jump = () => {
     isFollowing = true
-    go(smooth)
+    endGlide()
+    pin()
+  }
+  const glideToEnd = (): Promise<void> => {
+    isFollowing = true
+    if (glide) return glide.landing
+    if (distanceFromEnd() < 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      jump()
+      return Promise.resolve()
+    }
+    let land = () => {}
+    const landing = new Promise<void>((resolve) => { land = resolve })
+    glide = { frame: requestAnimationFrame(stepGlide), top: element.scrollTop, velocity: 0, steppedAt: performance.now(), landing, land }
+    return landing
   }
   const readerIdled = () => {
     const remaining = readerScrollUntil - performance.now()
@@ -111,28 +139,24 @@ export function createEndFollow(element: HTMLElement, startsFollowing: boolean) 
       return
     }
     readerIdleTimer = undefined
-    if (isFollowing && !isGliding && !isGlidePending && distanceFromEnd() >= 0.5) pin()
+    if (isFollowing && !glide && !isGlidePending && distanceFromEnd() >= 0.5) pin()
   }
   const readerScrolled = () => {
     readerScrollUntil = performance.now() + READER_SCROLL_IDLE_MS
     readerIdleTimer ??= setTimeout(readerIdled, READER_SCROLL_IDLE_MS)
   }
   const readerActed = (event: Event) => {
-    if (!isGliding) return
+    if (!glide) return
     if (event instanceof WheelEvent && event.deltaY < 0) release()
     else finishGlide()
-  }
-  const glideStopped = () => {
-    if (isGliding && distanceFromEnd() < 1) finishGlide()
   }
   const inputEvents = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
   const readerEvents = ['wheel', 'touchmove'] as const
   for (const event of inputEvents) element.addEventListener(event, readerActed, { passive: true })
   for (const event of readerEvents) element.addEventListener(event, readerScrolled, { passive: true })
-  element.addEventListener('scrollend', glideStopped)
   return {
     get isFollowing() { return isFollowing },
-    get isGliding() { return isGliding || isGlidePending },
+    get isGliding() { return !!glide || isGlidePending },
     get isReaderScrolling() { return performance.now() < readerScrollUntil },
     get isAwayFromEnd() { return !isFollowing && distanceFromEnd() >= AT_END_PX },
     scrolled() {
@@ -146,8 +170,8 @@ export function createEndFollow(element: HTMLElement, startsFollowing: boolean) 
       if (performance.now() < readerScrollUntil) readerScrolled()
       const moved = top - lastScrollTop
       const distance = distanceFromEnd()
-      if (isGliding || (Math.abs(moved) < 0.5 && distance >= 1)) {
-        if (isGliding) lastScrollTop = top
+      if (glide || (Math.abs(moved) < 0.5 && distance >= 1)) {
+        if (glide) lastScrollTop = top
         return
       }
       lastScrollTop = top
@@ -155,18 +179,19 @@ export function createEndFollow(element: HTMLElement, startsFollowing: boolean) 
       else if (moved < 0) isFollowing = false
     },
     jump,
+    glideToEnd,
     release,
     followWhenNearEnd() {
       if (!isFollowing && distanceFromEnd() < AT_END_PX) jump()
     },
     glideAfterPaint() {
-      endGlide()
       isFollowing = true
+      if (glide || isGlidePending) return
       isGlidePending = true
       void afterPaint().then(() => {
         if (!isGlidePending) return
         isGlidePending = false
-        if (!isDestroyed && isFollowing) go(true)
+        if (!isDestroyed && isFollowing) void glideToEnd()
       })
     },
     destroy() {
@@ -175,7 +200,6 @@ export function createEndFollow(element: HTMLElement, startsFollowing: boolean) 
       if (readerIdleTimer) clearTimeout(readerIdleTimer)
       for (const event of inputEvents) element.removeEventListener(event, readerActed)
       for (const event of readerEvents) element.removeEventListener(event, readerScrolled)
-      element.removeEventListener('scrollend', glideStopped)
     },
   }
 }

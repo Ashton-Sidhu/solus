@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visual artifact review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground);font:14px/1.5 var(--font-sans,system-ui)}
+header,.row,.tools,footer,nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+header,footer{justify-content:space-between;gap:12px}
+h2,p{margin:0}h2{font-size:18px;letter-spacing:-.03em}p{max-width:80ch}
+button,summary,select,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer;border:1px solid var(--border);background:transparent;border-radius:7px;padding:5px 10px;min-height:34px}
+select{background:var(--background)}
+button:disabled{opacity:.35;cursor:default}
+button:hover:enabled,select:hover{background:var(--muted)}
+button[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground);border-color:transparent}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+small,summary,#position,label{font-size:13px;color:var(--muted-foreground)}
+#position{font-variant-numeric:tabular-nums;min-width:56px;text-align:center}
+summary{cursor:pointer;width:fit-content}
+#prompt{margin:10px 0 14px}
+#details{padding-top:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto}
+.tools{justify-content:space-between;padding:10px 0;border-top:1px solid var(--border)}
+#display{padding:14px 0 20px;border-block:1px solid var(--border)}
+iframe{margin:auto;display:block;border:0;width:100%;height:120px}
+#plain{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 0}
+footer{margin-top:12px}
+textarea{background:transparent;border:1px solid var(--border);border-radius:6px;padding:6px;width:100%;margin-top:10px}
+[hidden]{display:none!important}
+</style>
+<header><h2 id="title"></h2>
+<nav aria-label="Cases"><button id="previous" aria-label="Previous case">←</button>
+<span id="position" aria-live="polite"></span><button id="next" aria-label="Next case">→</button></nav></header>
+<p id="prompt"></p>
+<div class="tools">
+<div class="row" id="answers" role="group" aria-label="Answer"></div>
+<div class="row"><select id="theme" aria-label="Preview theme"><option value="auto">Current theme</option><option value="light">Light</option><option value="dark">Dark</option></select>
+<button id="phone" aria-pressed="false">390 px</button></div>
+</div>
+<div id="display"></div>
+<footer><details><summary>Review criteria</summary><div id="details"><p id="rubric"></p><pre id="expected"></pre></div></details>
+<div class="row" id="votes" role="group" aria-label="Your rating"></div></footer>
+<details id="scores"><summary id="progress"></summary><small>Copy these ratings before closing the gallery. They reset on reload.</small>
+<textarea rows="4" readonly aria-label="Review notes" id="notes"></textarea></details>
+<script>
+const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('EVAL_PAYLOAD'), c=>c.charCodeAt(0))))
+const el=id=>document.getElementById(id)
+const items=data.items, votes=new Map()
+let index=0, selected=0, phone=false, frame
+function buttons(id,labels,active,change){
+  el(id).replaceChildren(...labels.map((text,i)=>{
+    const b=document.createElement('button')
+    b.textContent=text
+    b.setAttribute('aria-pressed',String(i===active))
+    b.onclick=()=>{change(i);el(id).children[i].focus({preventScroll:true})}
+    return b
+  }))
+}
+function size(){
+  if(frame) frame.style.maxWidth=phone?'390px':'100%'
+  el('phone').setAttribute('aria-pressed',String(phone))
+}
+function render(){
+  const item=items[index], choice=item.choices[selected]
+  el('title').textContent=item.case.replaceAll('-',' ').replace(/^./,s=>s.toUpperCase())
+  el('position').textContent=(index+1)+' / '+items.length
+  el('previous').disabled=index===0
+  el('next').disabled=index===items.length-1
+  el('prompt').textContent=item.prompt
+  el('rubric').textContent=item.rubric
+  el('expected').textContent=JSON.stringify(item.expected,null,2)
+  el('answers').hidden=item.choices.length<2
+  buttons('answers',item.choices.map(c=>'Answer '+c.label),selected,i=>{selected=i;render()})
+  frame=null
+  if(choice.html){
+    frame=document.createElement('iframe')
+    frame.setAttribute('sandbox','allow-scripts')
+    frame.title='Answer '+choice.label
+    const mode=el('theme').value
+    const css=mode==='auto'?(el('solus-artifact-theme')?.textContent||data.light):data[mode]
+    frame.srcdoc=data.shell.replace('/*THEME*/',()=>css)+choice.html
+    el('display').replaceChildren(frame)
+    size()
+  }else{
+    const p=document.createElement('p')
+    p.id='plain'
+    p.textContent=choice.text
+    el('display').replaceChildren(p)
+  }
+  el('phone').disabled=el('theme').disabled=!frame
+  ratings()
+}
+function ratings(){
+  const labels=items[index].choices.length>1?['A wins','B wins','Tie','Both fail']:['Pass','Fail']
+  buttons('votes',labels,labels.indexOf(votes.get(index)),i=>{
+    if(votes.get(index)===labels[i]) votes.delete(index)
+    else votes.set(index,labels[i])
+    ratings()
+  })
+  el('progress').textContent=votes.size+' of '+items.length+' rated · View ratings'
+  el('notes').value=items.map((it,i)=>it.id+'  '+it.case+'  '+(votes.get(i)||'Unrated')).join('\n')
+}
+window.addEventListener('message',event=>{
+  if(!frame||event.source!==frame.contentWindow||event.data?.type!=='solus-artifact-height') return
+  const h=event.data.h
+  if(Number.isFinite(h)) frame.style.height=Math.max(24,Math.min(4096,Math.ceil(h)))+'px'
+})
+el('previous').onclick=()=>{index--;selected=0;render()}
+el('next').onclick=()=>{index++;selected=0;render()}
+el('phone').onclick=()=>{phone=!phone;size()}
+el('theme').onchange=render
+if(el('solus-artifact-theme')) new MutationObserver(()=>{if(el('theme').value==='auto')render()}).observe(el('solus-artifact-theme'),{childList:true,characterData:true,subtree:true})
+render()
+</script>

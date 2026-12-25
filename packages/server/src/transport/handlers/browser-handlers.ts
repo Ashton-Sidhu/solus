@@ -48,13 +48,12 @@ export function registerBrowserHandlers(
   server: SolusServer,
   deps: { events: HostEventPublisher; clients: BrowserClients; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
 ): BrowserRegistry {
-  const publisher = new BrowserPagePublisher(deps.events, deps.clients)
   const runtimeInstaller = new BrowserRuntimeInstaller()
   server.register('browserRuntimeStatus', () => runtimeInstaller.status())
   server.register('browserRuntimeInstall', async () => runtimeInstaller.install())
   const registry = initBrowserRegistry({
-    visit(page, collection) {
-      const ownerKey = recordVisit(page, collection)
+    async visit(page, collection, readFavicon) {
+      const ownerKey = await recordVisit(page, collection, readFavicon)
       if (ownerKey) deps.events.broadcast('browser.libraryChanged', { ownerKey, historyOnly: true })
     },
     libraryChanged: ownerKey => deps.events.broadcast('browser.libraryChanged', { ownerKey }),
@@ -64,6 +63,7 @@ export function registerBrowserHandlers(
     surfaceRequested: ({ browserPageId, ownerKey }, sessionId) =>
       deps.events.broadcast('browser.surfaceRequested', sessionId ? { browserPageId, ownerKey, sessionId } : { browserPageId, ownerKey }),
   }, deps.frames, deps.checkouts)
+  const publisher = new BrowserPagePublisher(deps.events, deps.clients, (pageId, clientId) => registry.controls(pageId, clientId))
   const recorder = initBrowserRecorder(registry)
   startRecordingSweep()
 
@@ -84,8 +84,9 @@ export function registerBrowserHandlers(
     return ctx.clientId
   }
 
-  function drives(browserPageId: string, ctx: HandlerCtx): Promise<void> {
-    return registry.assertDrivableBy(browserPageId, currentPersonKey(), ctx.principal)
+  async function drives(browserPageId: string, ctx: HandlerCtx): Promise<void> {
+    await registry.assertDrivableBy(browserPageId, currentPersonKey(), ctx.principal)
+    registry.assertViewerControl(browserPageId, requireClientId(ctx))
   }
 
   function profileOwner(): string {
@@ -128,7 +129,15 @@ export function registerBrowserHandlers(
     return discoverBrowserTargets()
   })
 
-  server.register('browserListPages', async (_args, ctx) => registry.listFor(ctx.principal))
+  server.register('browserListPages', async (_args, ctx) => registry.listFor(ctx.principal, ctx.clientId))
+
+  server.register('browserSetControl', async (args, ctx) => {
+    const [pageId, action, generation] = z.tuple([z.string(), z.enum(['take', 'release']), z.number().int().nonnegative()]).parse(args)
+    await registry.assertDrivableBy(pageId, currentPersonKey(), ctx.principal)
+    const clientId = requireClientId(ctx)
+    if (!deps.clients.connected(clientId)) throw new Error('Reconnect to control this page.')
+    await registry.setControl(pageId, clientId, action, generation)
+  })
 
   server.register('browserOpen', async (args) => {
     const [request] = args
@@ -150,7 +159,8 @@ export function registerBrowserHandlers(
   })
 
   server.register('browserClose', async (args, ctx) => {
-    await drives(args[0], ctx)
+    await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal)
+    if (registry.get(args[0])) registry.assertViewerControl(args[0], requireClientId(ctx), true)
     return registry.close(args[0], { force: args[1] === true })
   })
   server.register('browserNavigate', async (args, ctx) => { await drives(args[0], ctx); return registry.navigate(args[0], args[1]) })
@@ -172,12 +182,12 @@ export function registerBrowserHandlers(
     return createUploadToken(browserUploadBucket(args[0]), args[1], { keepName: true })
   })
   server.register('browserAnswerFileChooser', async (args, ctx) => { await drives(args[0], ctx); return registry.answerFileChooser(args[0], args[1]) })
-  server.register('browserSnapshot', async (args, ctx) => { await drives(args[0], ctx); return registry.snapshot(args[0], args[1]) })
+  server.register('browserSnapshot', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.snapshot(args[0], args[1]) })
   server.register('browserInteract', async (args, ctx) => { await drives(args[0], ctx); return registry.interact(args[0], args[1], ctx.clientId) })
-  server.register('browserAttachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.attachSurface(args[0], args[1]) })
-  server.register('browserDetachSurface', async (args, ctx) => { await drives(args[0], ctx); return registry.detachSurface(args[0], args[1]) })
+  server.register('browserAttachSurface', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.attachSurface(args[0], args[1]) })
+  server.register('browserDetachSurface', async (args, ctx) => { await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal); return registry.detachSurface(args[0], args[1]) })
   server.register('browserReportSurface', async (args, ctx) => {
-    await drives(args[0], ctx)
+    await registry.assertDrivableBy(args[0], currentPersonKey(), ctx.principal)
     registry.reportSurface(args[0], args[1])
   })
   server.register('browserClearProfile', async (args) => {

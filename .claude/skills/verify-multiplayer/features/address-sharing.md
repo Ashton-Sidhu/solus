@@ -1,6 +1,6 @@
 # Address sharing
 
-A personal host can give its https address to its owner's account, so the owner's signed-in clients can connect it. The host asks first, and the owner can stop it (`docs/plans/host-availability.md`, decisions 10 to 15).
+A personal host can give its https address to its owner's account, so the owner's signed-in clients can connect it. The host asks first, and the owner can stop it.
 
 ## Sub-features
 

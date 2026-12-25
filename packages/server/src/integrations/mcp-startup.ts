@@ -48,7 +48,7 @@ export class McpStartup {
 
   run(owner: string, provider: 'codex' | 'claude-code', cwd: string) {
     return {
-      disabled: () => this.list(owner).filter(({ target, status }) => status === 'disabled' && target.provider === provider && target.cwd === cwd).map(({ target }) => target.server),
+      disabled: () => this.list(owner).filter(({ target, status }) => status === 'disabled' && target.provider === provider).map(({ target }) => target.server),
       report: (server: string, status: 'ready' | 'failed' | 'needs-auth') => {
         const parsed = agentAuthMcpTargetSchema.safeParse({ kind: 'mcp', provider, cwd, server })
         if (!parsed.success || parsed.data.server !== server) return
@@ -66,7 +66,7 @@ export class McpStartup {
 }
 
 function key(owner: string, target: AgentAuthMcpTarget) {
-  return JSON.stringify([owner, target.provider, target.cwd, target.server])
+  return JSON.stringify([owner, target.provider, target.server])
 }
 
 export const mcpStartup = new McpStartup()

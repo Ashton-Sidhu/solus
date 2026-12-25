@@ -271,14 +271,16 @@
     const answers: Record<string, string> = {};
     if (isMcpRequest) answers.__action = "accept";
     for (const q of request.questions) answers[questionKey(q)] = "";
-    sendAnswers(answers);
+    sendAnswers(answers, true);
   }
 
-  function sendAnswers(answers: Record<string, string>) {
+  function sendAnswers(answers: Record<string, string>, dismissed = false) {
     if (!respond) drafts.set(request, { states, index: currentIndex });
     const result = respond
       ? respond(request.questionId, answers)
-      : session.controls.respondQuestion(tabId, request.questionId, answers);
+      : dismissed
+        ? session.controls.dismissQuestion(tabId, request.questionId, answers, request.questions.flatMap((q) => states[questionKey(q)]?.files ?? []))
+        : session.controls.respondQuestion(tabId, request.questionId, answers);
     if (result) void result.then((answered) => {
       if (answered === false) responded = false;
     }).catch(() => { responded = false; });

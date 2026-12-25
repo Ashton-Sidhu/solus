@@ -26,6 +26,45 @@ export interface GitActionManagerOptions {
 }
 
 const activeActionCwds = new Set<string>()
+const activeActions = new Map<string, AbortController>()
+
+class GitActionCancelled extends Error {
+  constructor() {
+    super('The Git action was canceled.')
+  }
+}
+
+export function cancelGitAction(actionId: string): boolean {
+  const controller = activeActions.get(actionId)
+  if (!controller) return false
+  controller.abort()
+  return true
+}
+
+function untilCancelled<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new GitActionCancelled())
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => reject(new GitActionCancelled())
+    signal.addEventListener('abort', cancel, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
+  })
+}
+
+function throwIfCancelled(signal: AbortSignal): void {
+  if (signal.aborted) throw new GitActionCancelled()
+}
+
+async function pushAfterCancel(cwd: string, branch: string): Promise<GitActionResult['push']> {
+  const head = await runAsync('git', ['rev-parse', 'HEAD'], cwd)
+  const listed = await runAsync('git', ['ls-remote', 'origin', `refs/heads/${branch}`], cwd, { timeout: 15_000 })
+    .catch(() => null)
+  if (listed === null) return { status: 'unknown', branch }
+  if (listed.split(/\s+/)[0] !== head) return { status: 'skipped' }
+  await runAsync('git', ['update-ref', `refs/remotes/origin/${branch}`, head], cwd)
+    .then(() => runAsync('git', ['branch', `--set-upstream-to=origin/${branch}`, branch], cwd))
+    .catch(() => {})
+  return { status: 'pushed', branch }
+}
 
 function wantsCommit(action: GitAction): boolean {
   return action === 'commit' || action === 'commit_push' || action === 'commit_push_pull_request'
@@ -147,6 +186,7 @@ async function runGitActionUnlocked(
   gitContext: GitCheckout,
   workingDirectory: string,
   options: GitActionManagerOptions,
+  signal: AbortSignal,
 ): Promise<GitActionResult> {
   const cwd = gitContext.worktreePath || workingDirectory
   const initialBranch = gitContext.branch
@@ -200,27 +240,39 @@ async function runGitActionUnlocked(
   options.publish({ ...baseEvent, kind: 'started', phases })
 
   let currentPhase: GitActionPhase | null = null
+  let branch = initialBranch
+  let branchStep: GitActionResult['branch'] = { status: 'skipped' }
+  let commitStep: GitActionResult['commit'] = { status: 'skipped' }
+  let pushStep: GitActionResult['push'] = { status: 'skipped' }
+  let pullRequestStep: GitActionResult['pullRequest'] = { status: 'skipped' }
+  const resultOf = (cancelled: boolean): GitActionResult => ({
+    action: request.action,
+    branch: branchStep,
+    commit: commitStep,
+    push: pushStep,
+    pullRequest: pullRequestStep,
+    cancelled,
+  })
   try {
-    let branch = initialBranch
     let generatedSubject: string | null = null
-    let branchStep: GitActionResult['branch'] = { status: 'skipped' }
     if (request.createFeatureBranch) {
+      throwIfCancelled(signal)
       currentPhase = 'branch'
       options.publish({ ...baseEvent, kind: 'phase_started', phase: currentPhase, label: 'Preparing feature branch…' })
-      generatedSubject = sanitizeCommitSubject(await options.generateCommitSubject(cwd))
+      generatedSubject = sanitizeCommitSubject(await untilCancelled(options.generateCommitSubject(cwd), signal))
       branch = await uniqueBranchName(cwd, branchSlug(generatedSubject))
       await runAsync('git', ['checkout', '-b', branch], cwd)
       branchStep = { status: 'created', name: branch }
     }
 
-    let commitStep: GitActionResult['commit'] = { status: 'skipped' }
     if (commitRequested) {
+      throwIfCancelled(signal)
       currentPhase = 'commit'
       const commitSubject = async (): Promise<string> => {
         const known = manualCommitMessage ?? generatedSubject
         if (known) return known
         options.publish({ ...baseEvent, kind: 'phase_started', phase: 'commit', label: 'Generating commit message…' })
-        return sanitizeCommitSubject(await options.generateCommitSubject(cwd))
+        return sanitizeCommitSubject(await untilCancelled(options.generateCommitSubject(cwd), signal))
       }
       if (selectedFilePaths) {
         const subject = await commitSubject()
@@ -238,16 +290,16 @@ async function runGitActionUnlocked(
       }
     }
 
-    let pushStep: GitActionResult['push'] = { status: 'skipped' }
     if (pushRequested) {
+      throwIfCancelled(signal)
       currentPhase = 'push'
       options.publish({ ...baseEvent, kind: 'phase_started', phase: currentPhase, label: 'Pushing…' })
-      await runAsync('git', ['push', '-u', 'origin', branch], cwd)
+      await runAsync('git', ['push', '-u', 'origin', branch], cwd, { signal })
       pushStep = { status: 'pushed', branch }
     }
 
-    let pullRequestStep: GitActionResult['pullRequest'] = { status: 'skipped' }
     if (pullRequestRequested) {
+      throwIfCancelled(signal)
       currentPhase = 'author_pull_request'
       options.publish({ ...baseEvent, kind: 'phase_started', phase: currentPhase, label: 'Writing pull request…' })
       const existing = await options.findPullRequest?.(branch) ?? null
@@ -263,7 +315,8 @@ async function runGitActionUnlocked(
         if (!(await branchHasPullRequestChanges(cwd, gitContext.targetBranch))) {
           throw new Error(`The ${branch} branch has no changes to open against ${gitContext.targetBranch}.`)
         }
-        const draft = await authorPullRequest(cwd, gitContext.targetBranch, branch, options.writer)
+        const draft = await untilCancelled(authorPullRequest(cwd, gitContext.targetBranch, branch, options.writer), signal)
+        throwIfCancelled(signal)
         currentPhase = 'create_pull_request'
         options.publish({ ...baseEvent, kind: 'phase_started', phase: currentPhase, label: 'Creating pull request…' })
         if (!options.createPullRequest) throw new Error('GitHub is not connected')
@@ -283,16 +336,16 @@ async function runGitActionUnlocked(
       }
     }
 
-    const result: GitActionResult = {
-      action: request.action,
-      branch: branchStep,
-      commit: commitStep,
-      push: pushStep,
-      pullRequest: pullRequestStep,
-    }
+    const result = resultOf(false)
     options.publish({ ...baseEvent, kind: 'finished', result })
     return result
   } catch (error) {
+    if (error instanceof GitActionCancelled || (currentPhase === 'push' && signal.aborted)) {
+      if (currentPhase === 'push') pushStep = await pushAfterCancel(cwd, branch).catch(() => ({ status: 'unknown', branch }))
+      const result = resultOf(true)
+      options.publish({ ...baseEvent, kind: 'finished', result })
+      return result
+    }
     const message = error instanceof Error ? error.message : String(error)
     options.publish({ ...baseEvent, kind: 'failed', phase: currentPhase, message })
     throw error
@@ -309,10 +362,16 @@ export async function runGitAction(
   if (activeActionCwds.has(cwd)) {
     throw new Error('Another Git action is already running for this working tree.')
   }
+  if (activeActions.has(request.actionId)) {
+    throw new Error('A Git action with this id is already running.')
+  }
+  const controller = new AbortController()
   activeActionCwds.add(cwd)
+  activeActions.set(request.actionId, controller)
   try {
-    return await runGitActionUnlocked(request, gitContext, workingDirectory, options)
+    return await runGitActionUnlocked(request, gitContext, workingDirectory, options, controller.signal)
   } finally {
     activeActionCwds.delete(cwd)
+    activeActions.delete(request.actionId)
   }
 }

@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useSyncExternalStore, type ReactNode } from "react";
+import { Activity, useSyncExternalStore, type ReactNode } from "react";
 import { Split, Stack } from "react-native-screens";
 
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
@@ -34,6 +34,7 @@ function PaneHeader(props: { readonly store: InspectorBarStore }) {
 
 function PaneScreenContent(props: {
   readonly pane: InspectorPane;
+  readonly active: boolean;
   readonly resetKeys: ReadonlyArray<unknown> | undefined;
   readonly onClose: () => void;
 }) {
@@ -55,7 +56,9 @@ function PaneScreenContent(props: {
     <InspectorCloseContext value={props.onClose}>
       <PaneContext value="inspector">
         <PaneHeader store={store} />
-        <NativeColumnContent>{content}</NativeColumnContent>
+        <NativeColumnContent>
+          <Activity mode={props.active ? "visible" : "hidden"}>{content}</Activity>
+        </NativeColumnContent>
       </PaneContext>
     </InspectorCloseContext>
   );
@@ -79,6 +82,7 @@ export function InspectorColumnScreens(props: {
               activityMode={active ? "attached" : "detached"}
             >
               <PaneScreenContent
+                active={active}
                 pane={pane}
                 resetKeys={props.content?.resetKeys}
                 onClose={props.onClose}
@@ -107,6 +111,7 @@ export function InspectorPanes(props: {
           activityMode={pane.key === props.content?.active ? "attached" : "detached"}
         >
           <PaneScreenContent
+            active={pane.key === props.content?.active}
             pane={pane}
             resetKeys={props.content?.resetKeys}
             onClose={props.onClose}

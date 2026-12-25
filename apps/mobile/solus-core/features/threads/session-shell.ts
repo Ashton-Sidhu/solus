@@ -69,26 +69,35 @@ export function readsSessionShell(facts: Pick<HostFacts, 'value' | 'when'>): boo
 
 const newestFirst = (a: SessionShellRow, b: SessionShellRow) => b.record.lastActivityAt - a.record.lastActivityAt
 
-function applyActivityChanges(rows: readonly SessionShellRow[], changes: readonly SessionShellChange[]): SessionShellRow[] | null {
+const positionsByRows = new WeakMap<readonly SessionShellRow[], ReadonlyMap<string, number>>()
+
+function applyActivityChanges(rows: readonly SessionShellRow[], changes: readonly SessionShellChange[], updated?: SessionShellRow[]): SessionShellRow[] | null {
+  let positions = positionsByRows.get(rows)
+  if (!positions) {
+    positions = new Map(rows.map(({ record }, index) => [record.sessionId, index]))
+    positionsByRows.set(rows, positions)
+  }
   let nextRows: SessionShellRow[] | undefined
   for (const change of changes) {
     if (change.kind !== 'row.activity') continue
     const source = nextRows ?? rows
-    const index = source.findIndex(row => row.record.sessionId === change.sessionId)
-    if (index === -1) continue
+    const index = positions.get(change.sessionId)
+    if (index === undefined) continue
     const held = source[index]!
     if (change.agentActivity === held.agentActivity) continue
     nextRows ??= rows.slice()
     nextRows[index] = { ...held, agentActivity: change.agentActivity }
+    updated?.push(nextRows[index]!)
   }
+  if (nextRows) positionsByRows.set(nextRows, positions)
   return nextRows ?? null
 }
 
-export function applySessionShellChanges(snapshot: SessionShellSnapshot, { cursor, changes }: Pick<SessionShellChanges, 'cursor' | 'changes'>): SessionShellSnapshot {
+export function applySessionShellChanges(snapshot: SessionShellSnapshot, { cursor, changes }: Pick<SessionShellChanges, 'cursor' | 'changes'>, activityRows?: SessionShellRow[]): SessionShellSnapshot {
   const sameCursor = sameShellCursor(cursor, snapshot.cursor) && cursor.sequence === snapshot.cursor.sequence
   if (!changes.length) return sameCursor ? snapshot : { ...snapshot, cursor }
   if (changes.every(change => change.kind === 'row.activity')) {
-    const nextRows = applyActivityChanges(snapshot.rows, changes)
+    const nextRows = applyActivityChanges(snapshot.rows, changes, activityRows)
     if (!nextRows) return sameCursor ? snapshot : { ...snapshot, cursor }
     return { ...snapshot, cursor: sameCursor ? snapshot.cursor : cursor, rows: nextRows }
   }
@@ -367,6 +376,7 @@ let lastGeneration = 0
 
 export interface SessionShellsDeps {
   readonly store?: SessionShellStore
+  readonly onActivity?: (hostId: string, rows: readonly SessionShellRow[]) => void
   readonly waitForWrite?: () => Promise<void> | undefined
   readonly scope: () => string
   readonly connectionFor: (hostId: string) => SessionShellConnection | null
@@ -668,21 +678,25 @@ export class SessionShells {
     }
     if (host.status !== 'live') return
     const before = host.snapshot
-    const result = this.apply(host, changes)
+    const activityRows = this.deps.onActivity && changes.changes.every(change => change.kind === 'row.activity') ? [] : undefined
+    const result = this.apply(host, changes, activityRows)
     if (result === 'gap') {
       void this.open(hostId, host)
       return
     }
     if (host.snapshot === before) return
-    this.notify(hostId)
+    if (activityRows) {
+      if (activityRows.length) this.deps.onActivity?.(hostId, activityRows)
+      this.changes.notify()
+    } else this.notify(hostId)
     this.scheduleSave(hostId, host)
   }
 
-  private apply(host: HostShell, changes: SessionShellChanges): 'applied' | 'gap' {
+  private apply(host: HostShell, changes: SessionShellChanges, activityRows?: SessionShellRow[]): 'applied' | 'gap' {
     const held = host.snapshot
     if (!held || !sameShellCursor(changes.cursor, held.cursor) || changes.fromSequence > held.cursor.sequence) return 'gap'
     if (changes.cursor.sequence <= held.cursor.sequence) return 'applied'
-    host.snapshot = applySessionShellChanges(held, changes)
+    host.snapshot = applySessionShellChanges(held, changes, activityRows)
     if (changes.changes.some(change => change.kind !== 'row.activity')) host.hasDurableChange = true
     const settledAfter = this.settledAfter()
     if (settledAfter !== null && changes.changes.some(change => change.kind === 'row.updated' && isBeforeCompletedWindow(change.row, settledAfter))) {

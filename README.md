@@ -108,7 +108,7 @@ boot. If permission is needed, it prints the command to enable lingering. On
 macOS it uses a LaunchAgent: keep the Mac logged in and awake for remote access.
 
 To set up a cloud machine for your organization, use the enrollment code from
-Organization settings. See [Cloud machines](docs/cloud-machines.md). Add
+Organization settings. See [Cloud machines](docs/user/cloud-machines.md). Add
 `$HOME/.local/bin` to your `PATH` to run `solus` after installation.
 
 | Command | Purpose |

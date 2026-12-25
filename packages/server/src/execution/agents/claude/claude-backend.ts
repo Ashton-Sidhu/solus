@@ -57,6 +57,7 @@ import type {
   PromptOptions,
 } from '@solus/contracts/types'
 import type { ClaudeRunResult } from './claude-agent'
+import { isScheduleTaskId } from './scheduled-wakes'
 import type { SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
 import {
   parseJsonlLine,
@@ -180,6 +181,8 @@ interface ClaudeRunHandle extends RunHandle {
   permissionMode: PermissionMode
   input: TurnInputChannel
   stopTask?: (taskId: string) => Promise<boolean>
+  /** Running sub-agents' names by Claude's agent id, which is their task id. */
+  subagents: Map<string, string>
 }
 
 export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements AgentBackend {
@@ -279,7 +282,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     const canUseTool = this.permissions.createCanUseTool(sessionRef, request.unattended, ceiling, sessionState?.sessionId, () => ({
       mode: handle.permissionMode,
       folders: [request.cwd, ...request.additionalDirectories ?? []].map(resolveHomePath),
-    }))
+    }), (agentId) => handle.subagents.get(agentId))
     const onElicitation = this.permissions.createOnElicitation(sessionRef, request.unattended)
 
     let _resolveRun!: () => void
@@ -303,6 +306,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         buildUserMessage(providerPrompt, request.imageAttachments),
         providerPrompt,
       ),
+      subagents: new Map(),
     }
 
     const workTree = request.cwd
@@ -375,6 +379,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         canUseTool,
         onElicitation,
         seat: claudeSeatForRun(request.seat, request.providerRuntime),
+        environment: request.environment,
+        outputSchema: request.outputSchema,
         persistSession: request.persistence === 'session',
         abortController,
         onMcpApp: request.persistence === 'session' ? claudeAppSaver(() => handle.sessionId) : undefined,
@@ -424,6 +430,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
           }
           sessionRef.current = evt.sessionId
         }
+        if (evt.type === 'background_task_started' && evt.lineageTask?.kind === 'subagent') handle.subagents.set(evt.taskId, evt.lineageTask.title)
+        else if (evt.type === 'background_task_settled') handle.subagents.delete(evt.taskId)
         applyPermissionMode(evt, ceiling, handle)
 
         this.emit('normalized', handle.agentSessionId, evt)
@@ -475,8 +483,10 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
   }
 
   async stopBackgroundTask(sessionId: string, taskId: string): Promise<boolean | 'missing'> {
-    const stopTask = this.activeRuns.get(sessionId)?.stopTask
-    return stopTask && await stopTask(taskId) ? true : 'missing'
+    const handle = this.activeRuns.get(sessionId)
+    if (!handle?.stopTask || !await handle.stopTask(taskId)) return 'missing'
+    if (isScheduleTaskId(taskId)) this.emit('normalized', handle.agentSessionId, { type: 'background_task_settled', taskId, status: 'killed' })
+    return true
   }
 
   async loadSession(sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {

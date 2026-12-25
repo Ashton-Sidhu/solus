@@ -1,5 +1,5 @@
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { ProtocolError, SdkError, SdkErrorCode, type GetPromptResult, type SdkHttpError, type ReadResourceResult, type PriorDiscovery } from '@modelcontextprotocol/client'
+import { ProtocolError, SdkError, SdkErrorCode, type GetPromptResult, type FetchLike, type SdkHttpError, type ReadResourceResult, type PriorDiscovery } from '@modelcontextprotocol/client'
 import { DEFAULT_IDLE_STOP_MINUTES, type Integration, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
@@ -91,7 +91,12 @@ export class IntegrationGateway {
   constructor(
     readonly store: Pick<IntegrationStore, 'get' | 'list'> & Partial<Pick<IntegrationStore, 'hostCredentialReferences' | 'needsCommandApproval' | 'approveCommand'>>,
     private readonly callClock: CallClock = SYSTEM_CALL_CLOCK,
-    private readonly options: { clock?: GatewayClock; savedFacts?: ServerFactsStore; icons?: Pick<IntegrationIcons, 'refresh' | 'remove'> } = {},
+    private readonly options: {
+      clock?: GatewayClock
+      savedFacts?: ServerFactsStore
+      icons?: Pick<IntegrationIcons, 'refresh' | 'remove'>
+      fetchFor?: (integration: Integration) => FetchLike | undefined
+    } = {},
   ) {}
 
   private get clock(): GatewayClock {
@@ -541,7 +546,7 @@ export class IntegrationGateway {
     const session = this.newSession(address, connected)
     const client = session.client
     const prior = this.priorFor(integrationId)
-    const transport = upstreamTransport(integration, personKey, credential, [], this.credentials, cliCalls)
+    const transport = upstreamTransport(integration, personKey, credential, [], this.credentials, cliCalls, this.options.fetchFor?.(integration))
     protectHostCredentials(transport, hostCredential?.redact)
     session.connected = client.connect(transport, prior ? { prior } : undefined)
     this.sessions.set(key, session)

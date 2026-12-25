@@ -89,7 +89,7 @@ async function stopWindowsJob(server: RunningServer, expectedIdentity: string, b
   const current = await processFacts()
   if (members.some((fact) => current.get(fact.pid)?.identity !== fact.identity)) return { status: 'refused', reason: 'identity-changed' }
   beforeStop(server, members, current)
-  await runAsync('taskkill.exe', ['/PID', String(target.pid), '/T'], process.cwd(), { timeout: 3000 }).catch(() => '')
+  await runAsync('taskkill.exe', members.flatMap((fact) => ['/PID', String(fact.pid)]), process.cwd(), { timeout: 3000 }).catch(() => '')
   for (const force of [false, true]) {
     const remaining = await processFacts()
     const live = members.filter((fact) => remaining.get(fact.pid)?.identity === fact.identity)

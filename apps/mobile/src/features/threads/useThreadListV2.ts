@@ -29,6 +29,7 @@ function folderKeyOf(hostId: string, folderPath: string): string {
 }
 
 export interface SessionListItemsInput {
+  readonly visible: boolean;
   readonly hostId: string | null;
   readonly folders: readonly SessionFolderRef[] | null;
   readonly pendingTasks: readonly PendingDraftTask[];
@@ -40,12 +41,12 @@ export interface SessionListItemsInput {
   readonly isSnoozedShelfExpanded: boolean;
   readonly isSettledShelfExpanded: boolean;
   readonly selectedKey: string | null;
-  readonly selectedChildKey: string | null;
   readonly selectedPendingKey: string | null;
 }
 
 export interface SessionListItems {
   readonly answer: SessionListLayoutAnswer;
+  readonly readAnswer: () => SessionListLayoutAnswer;
   readonly pendingTasks: ReadonlyMap<string, PendingDraftTask>;
 }
 
@@ -80,7 +81,7 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     [input.searchMatches],
   );
   const linkedKeys = useMemo(() => new Set([...input.searchMatches.values()].filter((match) => match.messageId === null).map((match) => match.key)), [input.searchMatches]);
-  const answer = useSessionListLayout(layout, {
+  const options = {
     hostId,
     folders,
     searchQuery: searchQuery.trim(),
@@ -93,10 +94,12 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     isSnoozedShelfExpanded: input.isSnoozedShelfExpanded,
     isSettledShelfExpanded: input.isSettledShelfExpanded,
     selectedKey: input.selectedKey,
-    selectedChildKey: input.selectedChildKey,
     selectedPendingKey: input.selectedPendingKey,
     queuedKeys,
     pendingKeys,
-  });
-  return { answer, pendingTasks };
+  };
+  const answer = useSessionListLayout(layout, options, input.visible);
+  // Shortcuts and reply navigation still need fresh order while the list is covered.
+  const readAnswer = () => layout.answer(options);
+  return { answer, readAnswer, pendingTasks };
 }

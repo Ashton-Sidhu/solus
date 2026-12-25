@@ -38,6 +38,7 @@
   import { notificationAlertHost } from "@solus/workspace-ui/components/notifications/lib/notification-alert-host";
   import { systemAlertTargetSchema, type SystemAlertTarget } from "@solus/contracts/notifications";
   import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
+  import { openSystemAlert } from "@solus/workspace-ui/contexts/notifications/open-system-alert";
   import { openProjectStore } from "@solus/workspace-ui/components/servers/open-project.store.svelte";
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { cloudOnboardingStore } from "@solus/workspace-ui/components/onboarding/cloud-onboarding.store.svelte";
@@ -254,11 +255,11 @@
   onMount(() => notificationHubStore.start(notificationAlertHost(session, settings)));
 
   onMount(() => {
-    if (openedAlert) notificationHubStore.openAlert(openedAlert);
+    if (openedAlert) openSystemAlert(openedAlert);
     const handler = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const alert = systemAlertTargetSchema.safeParse(event.detail);
-      if (alert.success) notificationHubStore.openAlert(alert.data);
+      if (alert.success) openSystemAlert(alert.data);
     };
     window.addEventListener("solus:open-alert", handler);
     return () => window.removeEventListener("solus:open-alert", handler);

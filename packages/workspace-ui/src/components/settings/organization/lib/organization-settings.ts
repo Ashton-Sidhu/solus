@@ -31,7 +31,7 @@ export function organizationSettingsMessage(result: PolicyApiResult<unknown>): s
   }
 }
 
-export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'leave' | 'delete'
+export type OrganizationConsolePage = 'members' | 'invite' | 'audit' | 'services' | 'leave' | 'delete'
 
 export function organizationConsoleUrl(consoleUrl: string, organizationId: string, page: OrganizationConsolePage): string {
   return new URL(`/organizations/${encodeURIComponent(organizationId)}/${page}`, consoleUrl).toString()

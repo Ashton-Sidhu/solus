@@ -4,6 +4,8 @@
   import ActivityRow from './ActivityRow.svelte';
   import { optionLabelParts } from './lib/interrupt';
   import { answeredQuestions } from './lib/answered-question';
+  import { answeredQuestionDisclosureKey } from './lib/find';
+  import { getTranscriptDisclosure } from './lib/transcript-disclosure.svelte';
 
   let { message }: { message: Message } = $props();
   const { questions, hasAnswers, summary } = $derived(answeredQuestions(message.questionAnswer, message.toolInput));
@@ -11,7 +13,8 @@
     message.questionResult ?? (message.toolStatus === 'error' ? 'did not complete' : 'no answer recorded'),
   );
 
-  let expanded = $state(false);
+  const disclosure = getTranscriptDisclosure();
+  const view = $derived(disclosure.forKey(answeredQuestionDisclosureKey(message.id)));
 </script>
 
 {#snippet optionRow(option: QuestionOption, chosen: boolean)}
@@ -27,7 +30,7 @@
       <span class="mt-[0.1875rem] inline-flex size-[0.9375rem] shrink-0 rounded-full border border-border" aria-hidden="true"></span>
     {/if}
     <span class="flex min-w-0 flex-1 flex-col gap-px">
-      <span class="break-words {chosen ? 'font-medium' : 'text-(--muted-foreground)'}">{label.text}{#if label.note}<span class="ml-1 text-transcript-meta font-normal text-(--muted-foreground)">· {label.note}</span>{/if}</span>
+      <span class="break-words {chosen ? 'font-medium' : 'text-(--muted-foreground)'}">{label.text}{#if label.note}<span data-solus-ui class="ml-1 text-transcript-meta font-normal text-(--muted-foreground)">· {label.note}</span>{/if}</span>
       {#if option.description}
         <span class="text-transcript-meta leading-[1.5] text-pretty text-(--muted-foreground) {chosen ? '' : 'opacity-80'}">{option.description}</span>
       {/if}
@@ -49,20 +52,20 @@
 {/snippet}
 
 {#snippet detail()}
-  <div class="flex flex-col gap-3.5 py-1 text-transcript-card">
+  <div class="flex flex-col gap-3.5 py-1 text-transcript-card" data-conversation-message-content data-conversation-message-id={message.id}>
     {#each questions as { key, question, resolved, others }, i (key)}
       <div class="flex min-w-0 flex-col gap-1.5">
         <p class="m-0 leading-relaxed text-pretty break-words whitespace-pre-wrap text-foreground">
-          {#if questions.length > 1}<span class="mr-1.5 text-transcript-meta text-(--muted-foreground) opacity-70">{i + 1}.</span>{/if}{question.question}
+          {#if questions.length > 1}<span data-solus-ui class="mr-1.5 text-transcript-meta text-(--muted-foreground) opacity-70">{i + 1}.</span>{/if}{question.question}
         </p>
 
         {#if resolved}
           {#if resolved.deferred}
-            <p class="m-0 text-transcript-meta text-(--muted-foreground)">
+            <p data-solus-ui class="m-0 text-transcript-meta text-(--muted-foreground)">
               <span class="sr-only">Answered: </span>Left to the agent
             </p>
           {:else}
-            <span class="sr-only">Answered:</span>
+            <span data-solus-ui class="sr-only">Answered:</span>
             <div class="flex min-w-0 flex-col gap-1">
               {#each resolved.chosen as option (option.label)}
                 {@render optionRow(option, true)}
@@ -77,7 +80,7 @@
           {/if}
 
           {#if others.length}
-            <details class="group">
+            <details data-solus-ui class="group">
               <summary class="-ml-1 flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1 text-transcript-meta text-(--muted-foreground) outline-none transition-colors select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                 <ChevronRight size="1em" class="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
                 <span class="group-open:hidden">Show {others.length} other {others.length === 1 ? 'option' : 'options'}</span>
@@ -93,17 +96,17 @@
         {/if}
       </div>
     {:else}
-      <p class="m-0 text-(--muted-foreground)">Agent question</p>
+      <p data-solus-ui class="m-0 text-(--muted-foreground)">Agent question</p>
     {/each}
 
     {#if !hasAnswers}
       {#if message.questionResult}
         <div class="flex min-w-0 flex-col gap-1">
-          <span class="text-transcript-meta text-(--muted-foreground)">Answer, from the transcript</span>
+          <span data-solus-ui class="text-transcript-meta text-(--muted-foreground)">Answer, from the transcript</span>
           <p class="m-0 rounded-lg border border-border/50 bg-card px-[0.6875rem] py-[0.5rem] leading-relaxed break-words whitespace-pre-wrap">{message.questionResult}</p>
         </div>
       {:else}
-        <p class="m-0 text-transcript-meta text-(--muted-foreground)">
+        <p data-solus-ui class="m-0 text-transcript-meta text-(--muted-foreground)">
           {message.toolStatus === 'error' ? 'The question did not complete.' : 'The answer is not in this transcript.'}
         </p>
       {/if}
@@ -123,7 +126,7 @@
     {target}
     {detail}
     proseTarget
-    {expanded}
-    onToggle={() => (expanded = !expanded)}
+    expanded={view.expanded}
+    onToggle={() => (view.expanded = !view.expanded)}
   />
 </section>

@@ -22,7 +22,7 @@ export function resolveThreadQueueRowControls(input: {
   readonly canPromoteToSteer: boolean;
   readonly editBlocked?: boolean;
   readonly isEditing?: boolean;
-  readonly isGuestMessage?: boolean;
+  readonly isOwnMessage?: boolean;
   readonly text: string;
 }): ThreadQueueRowControls {
   const mutationEnabled = !input.busy;
@@ -31,7 +31,7 @@ export function resolveThreadQueueRowControls(input: {
   return {
     canDismiss: !input.busy,
     canEdit:
-      mutationEnabled && !isEditing && input.isGuestMessage !== true && input.editBlocked !== true,
+      mutationEnabled && !isEditing && input.isOwnMessage !== false && input.editBlocked !== true,
     canSend: mutationEnabled && input.canPromoteToSteer && !isEditing,
     dismissAccessibilityLabel: REMOVE_QUEUED_MESSAGE_ACCESSIBILITY_LABEL,
     displayText: isAttachmentOnlyBootstrapPrompt(input.text)

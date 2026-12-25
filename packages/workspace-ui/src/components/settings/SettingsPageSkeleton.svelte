@@ -15,7 +15,7 @@
   aria-label="Loading settings"
 >
   <div
-    class="relative flex w-60 shrink-0 flex-col border-r border-r-sidebar-border bg-[color-mix(in_oklch,var(--card)_99%,var(--foreground))] @max-[48rem]/pane:hidden"
+    class="relative flex w-60 shrink-0 flex-col border-r border-r-sidebar-border bg-(--solus-sidebar-bg-left) @max-[48rem]/pane:hidden"
   >
     <div class="px-4 pt-5 pb-3">
       <Skeleton class="h-8 w-full rounded opacity-70" />

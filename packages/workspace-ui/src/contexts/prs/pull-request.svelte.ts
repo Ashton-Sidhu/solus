@@ -7,6 +7,7 @@
 
 
 
+import { requestPrListStat } from '@solus/client-core/pr-list-stats'
 import { changeBreakdown, type ChangeBreakdownPart } from '@solus/client-core/change-breakdown'
 import type { HostApi } from '@solus/client-core/host-api'
 import { combinedChecksState, type PrChecksState, type PrChecksSummary } from '@solus/contracts/checks-types'
@@ -101,6 +102,8 @@ export class PullRequest implements Contracts.PullRequest {
   createdAt = $state('')
   updatedAt = $state('')
   labels = $state<Contracts.PullRequest['labels']>([])
+  listSummary = $state(false)
+  listStat = $state.raw<Contracts.PrListStat>()
   additions = $state(0)
   deletions = $state(0)
   changedFiles = $state<number | null>(null)
@@ -172,6 +175,18 @@ export class PullRequest implements Contracts.PullRequest {
     if (source.mergeQueue !== undefined || !sameHead || this.baseRef !== source.baseRef) this.mergeQueue = source.mergeQueue
   }
 
+  private applyListFields(source: Contracts.PullRequest, sameHead: boolean): void {
+    const sameDiff = sameHead && this.baseSha === source.baseSha
+    if (!source.listSummary) this.body = source.body
+    if (!source.listSummary || !sameDiff) {
+      this.listStat = undefined
+      this.additions = source.additions
+      this.deletions = source.deletions
+      this.changedFiles = source.changedFiles
+    }
+    this.listSummary = !!source.listSummary && (this.listSummary || !sameDiff || source.updatedAt !== this.updatedAt)
+  }
+
   apply(source: Contracts.PullRequest): void {
     const sameHead = this.headSha === source.headSha
     const mergeable = source.mergeable ?? (sameHead ? this.mergeable : null)
@@ -186,7 +201,7 @@ export class PullRequest implements Contracts.PullRequest {
     this.applyReviewActions(source, sameHead)
     this.url = source.url
     this.title = source.title
-    this.body = source.body
+    this.applyListFields(source, sameHead)
     this.state = source.state
     this.draft = source.draft
     this.headSha = source.headSha
@@ -201,9 +216,6 @@ export class PullRequest implements Contracts.PullRequest {
     this.createdAt = source.createdAt
     this.updatedAt = source.updatedAt
     this.labels = source.labels
-    this.additions = source.additions
-    this.deletions = source.deletions
-    this.changedFiles = source.changedFiles
     this.mergeable = mergeable
     this.mergeStateStatus = mergeStateStatus
     this.requiredApprovingReviewCount = requiredApprovingReviewCount
@@ -231,6 +243,15 @@ export class PullRequest implements Contracts.PullRequest {
     this.checks = summary
     this.checksLoadFailed = false
     if (this.hasCurrentChecks) this.checksState = combinedChecksState(summary)
+  }
+
+  async loadListStat(): Promise<void> {
+    if (!this.listSummary || this.listStat || this.changedFiles !== null) return
+    const api = this.api
+    const row = await requestPrListStat(api, this.baseRepo, this)
+    if (row && this.api === api && this.listSummary && row.headSha === this.headSha && row.baseSha === this.baseSha) {
+      this.listStat = row
+    }
   }
 
   async loadChecks(): Promise<void> {

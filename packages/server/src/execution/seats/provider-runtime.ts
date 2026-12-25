@@ -4,14 +4,19 @@ import { resolveProjectRoot } from '../../project-config/project-config'
 import { instanceModelCatalog } from '@solus/contracts/provider-instance-models'
 import type { ModelProfile } from '@solus/contracts/types'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, symlinkSync, lstatSync, readlinkSync, chownSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { existsSync, mkdirSync, symlinkSync, lstatSync, chownSync } from 'node:fs'
+import { dirname, isAbsolute, join } from 'node:path'
 import { DEFAULT_INSTANCE_BINARIES, isInstanceProvider, type ProviderInstance } from '@solus/contracts/provider-instances'
 import type { AgentRunRequest, AgentRunSessionState } from '../agents/agent-runner'
 import { configuredAntigravityPath, getCliPath, type LaunchOptions } from '../../cli-env'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { resolveHomePath } from '../../platform/paths'
+import { isInsideRoot } from '../../paths'
+import { createLogger } from '../../logger'
+import { linkDirectory, linksTo } from './home-links'
 import { privateProviderInstances } from './provider-instances'
+
+const log = createLogger('main', 'provider-runtime')
 
 export interface ProviderRuntime {
   key: string
@@ -31,12 +36,7 @@ export interface ProviderRuntime {
 function privatePath(value: string, home: string, owner: boolean, seatHome?: string): string {
   const expanded = value === '~' ? home : value.startsWith('~/') ? join(home, value.slice(2)) : resolveHomePath(value)
   if (!isAbsolute(expanded)) throw new Error('Provider home paths must be absolute or start with ~/.')
-  if (!owner) {
-    const pathFromHome = relative(home, expanded)
-    const pathFromSeat = seatHome ? relative(seatHome, expanded) : '..'
-    const insideSeat = pathFromSeat !== '..' && !pathFromSeat.startsWith('../') && !isAbsolute(pathFromSeat)
-    if (!insideSeat && (pathFromHome === '..' || pathFromHome.startsWith('../') || isAbsolute(pathFromHome))) throw new Error('A provider home must be inside your own home on this host.')
-  }
+  if (!owner && !isInsideRoot(home, expanded) && !(seatHome && isInsideRoot(seatHome, expanded))) throw new Error('A provider home must be inside your own home on this host.')
   return expanded
 }
 
@@ -145,14 +145,26 @@ export function prepareProviderHome(runtime: ProviderRuntime): void {
     const target = join(runtime.sharedHomePath, name)
     const link = join(runtime.homePath, name)
     if (!existsSync(target)) continue
+    const existing = lstatOrNull(link)
+    if (existing) {
+      if (existing.isSymbolicLink() && !linksTo(link, target)) throw new Error('This shadow home uses another CODEX_HOME. Choose a different shadow home path.')
+      continue
+    }
+    if (name !== 'config.toml') {
+      linkDirectory(target, link)
+      continue
+    }
     try {
-      const existing = lstatSync(link)
-      if (existing.isSymbolicLink() && readlinkSync(link) !== target) throw new Error('This shadow home uses another CODEX_HOME. Choose a different shadow home path.')
+      symlinkSync(target, link, 'file')
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-      symlinkSync(target, link, name === 'config.toml' ? 'file' : 'dir')
+      if (process.platform !== 'win32') throw error
+      log.info('codex_shadow_config_not_shared', { code: error instanceof Error && 'code' in error ? String(error.code) : null })
     }
   }
+}
+
+function lstatOrNull(path: string): ReturnType<typeof lstatSync> | null {
+  try { return lstatSync(path) } catch { return null }
 }
 
 interface InstancePaths { binaryPath: string; homePath?: string; sharedHomePath?: string }

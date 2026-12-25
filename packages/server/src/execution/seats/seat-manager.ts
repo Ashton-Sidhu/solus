@@ -1,11 +1,12 @@
 import { privateProviderInstances } from './provider-instances'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
+import { organizationCredentialVariables } from '@solus/contracts/policy'
 import type { AgentId } from '@solus/contracts/types'
-import { HOST_LOGIN_SEAT, SEAT_PROVIDERS, SEAT_REQUIRED_CODE, seatLoginEndsSoon, seatProviderSchema, type Seat, type SeatChangedEvent, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
+import { googleApiKeySchema, type AntigravityCredential, HOST_LOGIN_SEAT, SEAT_PROVIDERS, SEAT_REQUIRED_CODE, seatLoginEndsSoon, seatProviderSchema, type Seat, type SeatChangedEvent, type SeatProvider, type SeatStatus } from '@solus/contracts/seats'
 import { parseUserKey, userKey, type UserId } from '@solus/contracts/user'
 import { createLogger } from '../../logger'
 import { solusDir } from '../../platform/paths'
@@ -17,8 +18,8 @@ import { AGENT_LABELS } from '@solus/contracts/types'
 import { ANTIGRAVITY_ADC_FILE, ANTIGRAVITY_APP_DATA_DIR, ANTIGRAVITY_OAUTH_TOKEN_FILE, ANTIGRAVITY_SIGN_IN_FILE, ANTIGRAVITY_TOKEN_FILE, antigravitySignedIn, antigravitySignInRecord, hostAntigravityProfile, type AntigravityAuth } from '../agents/acp/antigravity-auth'
 import { managedPath } from '../agents/acp/antigravity-turn-outcome'
 import { ANTIGRAVITY_BROWSER_MARKER } from './antigravity-enterprise-sign-in'
-import type { AntigravityCredential } from '@solus/contracts/seats'
 import { identityFor } from './acting-identity'
+import { linkDirectory, linksTo } from './home-links'
 import { applyMemberFiles, type MemberFileChange } from './member-files'
 import { memberUsers } from '../../host/member-users'
 import type { LaunchOptions, ProcessUser } from '../../cli-env'
@@ -67,7 +68,6 @@ const seatUserIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
 
 export const SEAT_IDLE_REMOVAL_MS = 30 * 24 * 60 * 60 * 1000
 
-const API_KEY_RE = /^[A-Za-z0-9_.-]{10,512}$/
 const adcSchema = z.looseObject({ type: z.enum(['authorized_user', 'service_account', 'external_account', 'impersonated_service_account']) })
 
 interface AntigravityCredentialFiles {
@@ -78,7 +78,7 @@ interface AntigravityCredentialFiles {
 function antigravityCredentialFiles(home: string, token: string, credential: AntigravityCredential): AntigravityCredentialFiles {
   const text = token.trim()
   if (credential.method === 'gemini-api-key') {
-    if (!API_KEY_RE.test(text)) throw new Error('Paste a Gemini API key.')
+    if (!googleApiKeySchema.safeParse(text).success) throw new Error('Paste a Gemini API key.')
     return { files: [], auth: { method: 'gemini-api-key', apiKey: text } }
   }
   const { gcpProject, gcpLocation } = credential
@@ -90,7 +90,7 @@ function antigravityCredentialFiles(home: string, token: string, credential: Ant
       auth: { method: 'agent-platform', gcpProject, gcpLocation },
     }
   }
-  if (!API_KEY_RE.test(text)) throw new Error('Paste a Google Cloud API key, or the contents of your application_default_credentials.json file.')
+  if (!googleApiKeySchema.safeParse(text).success) throw new Error('Paste a Google Cloud API key, or the contents of your application_default_credentials.json file.')
   return { files: [{ kind: 'remove', path: join(home, ANTIGRAVITY_ADC_FILE) }], auth: { method: 'agent-platform', apiKey: text, gcpProject, gcpLocation } }
 }
 
@@ -143,6 +143,7 @@ export interface TurnSeat {
   provider: SeatProvider
   home: string
   envToken?: string
+  geminiApiKey?: string
   launch?: LaunchOptions
 }
 
@@ -153,7 +154,7 @@ export interface SeatStore {
   list(seat: Seat): Promise<SeatStatus[]>
   status(seat: Seat, provider: SeatProvider): Promise<SeatStatus>
   claudeLogin(seat: Seat): Promise<ClaudeLoginFacts | null>
-  resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null>
+  resolveForTurn(seat: Seat, provider: AgentId, geminiApiKey?: string): Promise<TurnSeat | null>
   needsConnection(seat: Seat, provider: AgentId): Promise<boolean>
   connectedSeat(seat: Seat, provider: SeatProvider): TurnSeat | null
   homeFor(seat: Seat, provider: SeatProvider): string
@@ -191,11 +192,9 @@ export interface SeatManagerDeps {
   memberLoginConnected?: (provider: SeatProvider, home: string) => Promise<boolean>
   readClaudeLogin?: ReadClaudeLogin
   refusesClaudeToken?: () => boolean
-  organizationLaunchEnvironment?: (provider: SeatProvider) => readonly string[]
+  organizationCredentialVariables?: (provider: SeatProvider) => readonly string[]
   now?: () => number
 }
-
-const ORGANIZATION_CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY']
 
 const CLAUDE_LOGIN_READ_TTL_MS = 5 * 60_000
 
@@ -313,8 +312,7 @@ export class SeatManager implements SeatStore {
 
   private organizationProvidesCredential(provider: SeatProvider): boolean {
     if (provider !== 'claude-code') return false
-    const names = this.deps.organizationLaunchEnvironment?.(provider) ?? organizationLaunchEnvironment(provider)
-    const credentials = names.filter((name) => ORGANIZATION_CLAUDE_CREDENTIALS.includes(name))
+    const credentials = this.deps.organizationCredentialVariables?.(provider) ?? credentialVariablesHere(provider)
     const note = credentials.join(',')
     if (note !== this.organizationCredentialNote) {
       this.organizationCredentialNote = note
@@ -331,11 +329,14 @@ export class SeatManager implements SeatStore {
     if (provider === 'claude-code') this.claudeLogins.delete(seat.kind === 'host-login' ? '' : this.homeFor(seat, provider))
   }
 
-  async resolveForTurn(seat: Seat, provider: AgentId): Promise<TurnSeat | null> {
+  async resolveForTurn(seat: Seat, provider: AgentId, geminiApiKey?: string): Promise<TurnSeat | null> {
     if (!isSeatProvider(provider)) return null
     if (seat.kind === 'host-login') return this.connectedSeat(seat, provider)
-    if (hasPrivateRuntime(provider) || this.organizationProvidesCredential(provider)) {
-      return { seat, provider, home: this.homeFor(seat, provider), launch: await identityFor(seat).launchOptions() }
+    const runKey = provider === 'antigravity' && hasManagedCompute() ? geminiApiKey : undefined
+    if (runKey || hasPrivateRuntime(provider) || this.organizationProvidesCredential(provider)) {
+      const turnSeat: TurnSeat = { seat, provider, home: this.homeFor(seat, provider), launch: await identityFor(seat).launchOptions() }
+      if (runKey) turnSeat.geminiApiKey = runKey
+      return turnSeat
     }
     this.forgetLostSignIn(seat, provider)
     await this.adoptPresentLogin(seat, provider)
@@ -475,7 +476,10 @@ export class SeatManager implements SeatStore {
       const hadRow = !!this.row(seat, each)
       if (!isolated) {
         const home = join(this.seatsRoot, SEAT_FOLDERS[each], this.folderOf(seat))
-        if (existsSync(home)) rmSync(home, { recursive: true, force: true })
+        if (existsSync(home)) {
+          unlinkHomeLinks(home)
+          rmSync(home, { recursive: true, force: true })
+        }
       } else if (user) {
         const home = join(this.seatsRoot, SEAT_FOLDERS[each], user.username)
         applyMemberFiles({ uid: user.uid }, credentialFiles(each).map((file) => ({ kind: 'remove', path: join(home, file) })))
@@ -691,10 +695,10 @@ export function ensureSeatShims(seatsRoot: string): string {
 
 export const ANTIGRAVITY_BROWSER_HELPER = 'solus-agy-browser'
 
-function organizationLaunchEnvironment(provider: SeatProvider): readonly string[] {
+function credentialVariablesHere(provider: SeatProvider): readonly string[] {
   const organizationId = cloudOrganizationId()
   if (!organizationId) return []
-  return hostPolicies().forWork(organizationId).launch(provider).pin?.environment?.map((variable) => variable.name) ?? []
+  return organizationCredentialVariables(provider, hostPolicies().forWork(organizationId).launch(provider).pin)
 }
 
 export const BROWSER_LINK_FILE_VARIABLE = 'SOLUS_BROWSER_LINK_FILE'
@@ -712,10 +716,17 @@ function ensureLink(linkPath: string, target: string): void {
   try { current = lstatSync(linkPath) } catch { current = null }
   if (current) {
     if (!current.isSymbolicLink()) return
-    if (readlinkSync(linkPath) === target) return
+    if (linksTo(linkPath, target)) return
     unlinkSync(linkPath)
   }
-  symlinkSync(target, linkPath, 'dir')
+  linkDirectory(target, linkPath)
+}
+
+function unlinkHomeLinks(home: string): void {
+  for (const name of readdirSync(home)) {
+    const path = join(home, name)
+    if (lstatSync(path).isSymbolicLink()) unlinkSync(path)
+  }
 }
 
 function readFileOrNull(path: string): string | null {

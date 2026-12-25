@@ -1,4 +1,3 @@
-import { localApi } from '@solus/client-core/local-api'
 import { VIDEO_FRAME_SECONDS, clampVideoTime } from './video-player'
 
 
@@ -28,17 +27,4 @@ export function canUsePictureInPicture(video: HTMLVideoElement): boolean {
 export async function toggleVideoPictureInPicture(video: HTMLVideoElement): Promise<void> {
   if (video.ownerDocument.pictureInPictureElement === video) await video.ownerDocument.exitPictureInPicture()
   else await video.requestPictureInPicture()
-}
-
-export async function downloadVideo(src: string, name = ''): Promise<void> {
-  if (localApi.downloadHostAsset && (await localApi.downloadHostAsset(src).catch(() => false))) return
-  const link = document.createElement('a')
-  link.href = src
-  link.download = name
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  link.referrerPolicy = 'no-referrer'
-  document.body.append(link)
-  link.click()
-  link.remove()
 }

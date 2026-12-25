@@ -368,7 +368,7 @@ export class LabIssuer {
     if (!parsed.success) return sendProblem(response, 400, 'invalid_request')
     const { publicJwk } = parsed.data
     const ticket = this.bootTickets.get(parsed.data.ticket)
-    if (!ticket) return sendProblem(response, 401, 'invalid_ticket')
+    if (!ticket || parsed.data.hostId !== ticket.hostId) return sendProblem(response, 401, 'invalid_ticket')
     if (ticket.enrolled) {
       const isSameKey = ticket.enrolled.publicJwk.x === publicJwk.x && ticket.enrolled.publicJwk.y === publicJwk.y
       return isSameKey ? sendJson(response, 200, ticket.enrolled.answer) : sendProblem(response, 401, 'invalid_ticket')

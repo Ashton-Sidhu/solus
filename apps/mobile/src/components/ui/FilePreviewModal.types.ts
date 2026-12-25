@@ -10,6 +10,7 @@ interface FilePreviewMetadata {
   readonly sourceIdentifier?: string;
   readonly srcFragment?: string;
   readonly actionsSource?: MediaActionsSource;
+  readonly onAnnotate?: (() => void) | undefined;
 }
 
 export type FilePreviewItem = FilePreviewMetadata &
@@ -41,7 +42,7 @@ export type AttachPreviewImage = (environmentId: string | undefined, load: (sign
   readonly uri: string;
   readonly name: string;
   readonly dispose: () => void;
-} | null>) => Promise<void>;
+} | { readonly name: string; readonly pngBase64: string } | null>) => Promise<boolean>;
 
 export interface FilePreviewImages {
   readonly kind: "image";

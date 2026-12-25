@@ -98,7 +98,8 @@ export function matchedSessions(
     let listing = byKey.get(key) ?? found.get(key)
     if (!listing) {
       listing = foundListing(result, owner, search, now)
-      found.set(key, listing)
+      if (listing.relevance.tier === 'name') byKey.set(key, listing)
+      else found.set(key, listing)
     }
     mergeSessionPassages(listing, result, owner?.session.serverId ?? '')
     if (isSessionLinkReason(result.reason)) {

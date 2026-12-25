@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { Check as DoneIcon, Circle as UnreadIcon, CircleCheck as ReadIcon, Inbox as InboxIcon } from "@lucide/svelte";
+  import { ArrowUpRight, Check as DoneIcon, ChevronDown, Inbox as InboxIcon, Mail, MailOpen } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
-  import { fly } from "svelte/transition";
+  import { SvelteMap } from "svelte/reactivity";
+  import { Button } from "../ui/button";
+  import * as DropdownMenu from "../ui/dropdown-menu";
   import type { NotificationGroup } from "@solus/contracts/notifications";
-  import type { HubPlace } from "@solus/client-core/notifications/hub-client";
   import { hubRowKey, type HubRow } from "@solus/client-core/notifications/merge";
   import { kindsForGroups, matchesNotificationQuery, NOTIFICATION_GROUP_COPY, shownEvent } from "@solus/client-core/notifications/presentation";
   import { notificationActions, notificationTarget } from "@solus/client-core/notifications/subjects/index";
@@ -15,23 +16,16 @@
   import { useKeybinding, useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { toasts } from "../../lib/toasts";
   import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
+  import { isStackedPane } from "../../lib/pane-width";
   import ActionConfirm from "../ui/ActionConfirm.svelte";
   import { ListBulkAction, ListBulkBar, ListEmpty, ListFilterBar, ListFilterGroup, ListPage, ListSelection, ListSkeleton } from "../ui/list-page";
-  import DetailPanelResizeHandle from "../ui/list-page/DetailPanelResizeHandle.svelte";
-  import {
-    canSplitDetailPanel,
-    clampDetailPanelWidth,
-    detailPanelWidth,
-    readSavedDetailPanelWidth,
-    saveDetailPanelWidth,
-  } from "../ui/list-page/detail-panel-width";
   import type { PaneSurfaceProps } from "../ui/lib/pane-surface";
   import NotificationDetail from "./NotificationDetail.svelte";
   import NotificationList from "./NotificationList.svelte";
   import { NotificationActionRuns } from "./lib/notification-action-runs.svelte";
   import { NotificationLiveState } from "./lib/notification-live";
   import { notificationAppTile } from "./lib/notification-app-tile";
-  import { filledGroups, keyBeside, rowKeysInOrder } from "./lib/notification-list";
+  import { inboxPeriods, inboxTimeline, notificationContext, type NotificationGroupSpec, type InboxView, keyBeside, rowKeysInOrder } from "./lib/notification-list";
   import { notificationRoute } from "./lib/notification-route";
   import { sourceNotices } from "./lib/source-notices";
 
@@ -42,7 +36,6 @@
   const settings = getSettingsContext();
   const live = new NotificationLiveState(session, getPullRequestsContext());
   const runs = new NotificationActionRuns();
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const open = $derived(session.router.at("notifications"));
   const hasFocus = $derived(open && surfaceVisible && (paneId === undefined || session.router.focusedPaneId === paneId));
 
@@ -56,57 +49,110 @@
   });
 
   let query = $state("");
+  const inputQuery = $derived(query.trim().slice(0, 500));
+  let typing = $state(false);
   let searchEl = $state<HTMLInputElement | null>(null);
   let kindGroups = $state<NotificationGroup[]>([]);
-  let panelEl = $state<HTMLElement | null>(null);
   let openKey = $state<string | null>(null);
   let markedKey = $state<string | null>(null);
   let composing = $state<{ rowKey: string; actionId: string } | null>(null);
   let confirming = $state.raw<{ row: HubRow; action: NotificationAction; confirmation: ActionConfirmation } | null>(null);
   let confirmOpen = $state(false);
+  const disclosure = new SvelteMap<string, boolean>();
+  const limits = new SvelteMap<string, number>();
+  const offsets = new Map<InboxView, number>();
+  let loadingMore = $state(false);
   let pageWidth = $state(0);
-  let contentHeight = $state(0);
-  let savedPanelWidth = $state(readSavedDetailPanelWidth("notifications"));
-
-  const PLACE_OPTIONS: { value: HubPlace; label: string }[] = [
+  let viewMenuOpen = $state(false);
+  let view = $state<InboxView>("inbox");
+  let search = $state("");
+  const listKey = $derived(JSON.stringify([view, search, store.sourceIds, kindGroups]));
+  const PLACE_OPTIONS: { value: InboxView; label: string }[] = [
     { value: "inbox", label: "Inbox" },
+    { value: "unread", label: "Unread" },
+    { value: "needs_you", label: "Needs you" },
     { value: "done", label: "Done" },
   ];
+  const viewLabel = $derived(PLACE_OPTIONS.find(option => option.value === view)?.label);
   const KIND_OPTIONS = INBOX_NOTIFICATION_GROUPS.map((value) => ({ value, label: NOTIFICATION_GROUP_COPY[value].label }));
   const sourceStates = $derived([...store.sources.values()]);
   const sourceOptions = $derived(sourceStates.map((state) => ({ value: state.source.sourceId, label: state.source.label })));
-  const isFiltered = $derived(query.trim() !== "" || kindGroups.length > 0 || store.sourceIds.length > 0);
-  const matching = (rows: HubRow[]) => rows.filter((row) => matchesNotificationQuery(row.notification, query));
-  const groups = $derived(filledGroups(store.place === "done"
-    ? [{ key: "done", label: "Done", rows: matching(store.entries("done")) }]
-    : [
-        { key: "needs_you", label: "Needs you", rows: matching(store.entries("needs_you")) },
-        { key: "updates", label: "Updates", rows: matching(store.entries("updates")) },
-      ]));
+  const activeSources = $derived(sourceStates.filter(state => !store.sourceIds.length || store.sourceIds.includes(state.source.sourceId)));
+  const searching = $derived(inputQuery !== search || activeSources.some(state => state.searching));
+  const isFiltered = $derived(view === "unread" || view === "needs_you" || search !== "" || kindGroups.length > 0 || store.sourceIds.length > 0);
+  let now = $state(Date.now());
+  $effect(() => {
+    if (!surfaceVisible) return;
+    const timer = setInterval(() => (now = Date.now()), 60_000);
+    return () => clearInterval(timer);
+  });
+
+  const day = $derived(new Date(now).setHours(0, 0, 0, 0));
+  const periods = $derived(inboxPeriods(day));
+  $effect(() => {
+    const value = inputQuery;
+    if (value === untrack(() => search)) {
+      typing = false;
+      return;
+    }
+    typing = true;
+    const timer = setTimeout(() => {
+      resetList();
+      search = value;
+    }, value ? 180 : 0);
+    // Give results a head start so pauses between keystrokes don't flash the empty state.
+    const idle = setTimeout(() => typing = false, 450);
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(idle);
+    };
+  });
+  $effect.pre(() => {
+    if (!surfaceVisible) return;
+    const place = view === "done" ? "done" : "inbox";
+    const unreadOnly = view === "unread";
+    const starts = periods.map(period => period.start);
+    const kinds = kindsForGroups(kindGroups);
+    const term = search;
+    untrack(() => store.setTimeline({ place, unreadOnly, kinds, query: term, periods: starts }));
+  });
+  const matching = $derived((view === "done" ? store.entries("done")
+    : view === "needs_you" ? store.entries("needs_you") : [...store.entries("needs_you"), ...store.entries("updates")])
+    .filter(row => (view !== "unread" || row.notification.readAt === null || hubRowKey(row) === openKey)
+      && matchesNotificationQuery(row.notification, search)));
+  const timeline = $derived(inboxTimeline(matching, activeSources, view, periods, !!search, disclosure, limits));
+  const groups = $derived(timeline.groups);
   const rowKeys = $derived(rowKeysInOrder(groups));
-  const now = $derived.by(() => {
-    void groups;
-    return Date.now();
+  const hasMore = $derived(activeSources.some(state => Object.values(state.pages).some(page => page.hasMore)));
+  const viewCounts = $derived(view !== "done" && !searching && !store.isLoading && activeSources.every(state => state.pages.updates?.periods)
+    ? timeline.totals : null);
+  $effect(() => {
+    const key = openKey;
+    untrack(() => store.keepOpen(key));
+    return () => store.keepOpen(null);
   });
   const notices = $derived(sourceNotices(sourceStates, store.conflicts));
 
   const openRow = $derived(openKey === null ? undefined : store.rows.get(openKey));
+  const openPr = $derived.by(() => {
+    if (!openRow) return null;
+    const { subject } = shownEvent(openRow.notification);
+    const serverId = serverIdOf(openRow);
+    return subject.kind === "pull-request" && serverId ? live.livePr(subject.pr, serverId) : null;
+  });
   const isDetailOpen = $derived(openRow !== undefined);
-  const splitList = $derived(isDetailOpen && canSplitDetailPanel(pageWidth));
-  const panelWidth = $derived(detailPanelWidth("notifications", savedPanelWidth, pageWidth));
-  const maxPanelWidth = $derived(clampDetailPanelWidth(Number.POSITIVE_INFINITY, pageWidth));
   const currentRow = $derived(openRow ?? (markedKey === null ? undefined : store.rows.get(markedKey)));
 
   $effect(() => {
-    if (openKey !== null && !openRow && surfaceVisible && !store.isLoading) openKey = null;
-  });
-  $effect(() => {
-    if (openRow && openKey !== null) untrack(() => void store.loadEvents(hubRowKey(openRow)));
+    if (!surfaceVisible || store.isLoading) return;
+    if (openKey !== null && !rowKeys.includes(openKey)) openKey = null;
+    if (markedKey !== null && !rowKeys.includes(markedKey)) markedKey = null;
   });
   $effect(() => {
     if (searchEl) untrack(() => { if (hasFocus && !isDetailOpen) searchEl?.focus(); });
   });
 
+  const canReview = $derived(currentRow !== undefined && shownEvent(currentRow.notification).subject.kind === "pull-request");
   const currentPrimary = $derived(currentRow ? primaryActionOf(currentRow) : null);
   $effect(() => {
     const key = openKey;
@@ -127,13 +173,18 @@
     if (!open) selection.clear();
   });
 
+  useScope("list-filters", { exclusive: true, active: () => viewMenuOpen });
   useScope("notifications", { active: () => hasFocus });
   useKeybinding("notifications.clear-selection", () => selection.clear(), { enabled: () => hasFocus && selection.active });
   useKeybinding("notifications.open", () => { if (currentRow) openTarget(currentRow); }, { enabled: () => hasFocus && currentRow !== undefined });
   useKeybinding(
     "notifications.primary-action",
-    () => { if (currentRow && currentPrimary) startAction(currentRow, currentPrimary); },
-    { enabled: () => hasFocus && currentRow !== undefined && currentPrimary !== null && canRun(currentRow) },
+    () => {
+      if (!currentRow) return;
+      if (canReview) openTarget(currentRow, "diff");
+      else if (currentPrimary) startAction(currentRow, currentPrimary);
+    },
+    { enabled: () => hasFocus && currentRow !== undefined && (canReview || (currentPrimary !== null && canRun(currentRow))) },
   );
   useKeybinding("notifications.done", () => { if (currentRow) void setDone(currentRow, currentRow.notification.doneAt === null); }, { enabled: () => hasFocus && currentRow !== undefined });
   useKeybinding("notifications.unread", () => { if (currentRow) void setRead(currentRow, currentRow.notification.readAt === null); }, { enabled: () => hasFocus && currentRow !== undefined });
@@ -196,6 +247,9 @@
   function select(key: string): void {
     markedKey = key;
     if (openKey === key) return;
+    const row = store.rows.get(key);
+    composing = row && shownEvent(row.notification).facts.kind === "mention" && actionsOf(row).some(action => action.id === "reply")
+      ? { rowKey: key, actionId: "reply" } : null;
     openKey = key;
     runs.forgetFailure(key);
     markRead(key);
@@ -230,8 +284,7 @@
 
   async function restoreFocus(): Promise<void> {
     await tick();
-    if (isDetailOpen && !splitList) panelEl?.focus();
-    else searchEl?.focus();
+    searchEl?.focus({ preventScroll: true });
   }
 
   function closeDetail(): void {
@@ -245,7 +298,7 @@
     requestInputFocus();
   }
 
-  function openTarget(row: HubRow): void {
+  function openTarget(row: HubRow, tab?: "diff"): void {
     const { title } = row.notification;
     const key = hubRowKey(row);
     const target = notificationTarget(shownEvent(row.notification));
@@ -257,7 +310,7 @@
     }
     markedKey = key;
     openKey = null;
-    shell.openResource(route);
+    shell.openResource(tab && route.kind === "pull-request" ? { ...route, tab } : route);
     markRead(key);
   }
 
@@ -278,11 +331,15 @@
     const nextKey = keyBeside(rowKeys, key, 1) ?? keyBeside(rowKeys, key, -1);
     const wasOpen = openKey === key;
     if (markedKey === key) markedKey = nextKey;
-    if (wasOpen && nextKey !== null) select(nextKey);
-    else if (wasOpen) openKey = null;
-    void restoreFocus();
-    if (await confirmed(row, store.setDone(key, done))) return;
-    if (wasOpen && openKey === nextKey) select(key);
+    if (wasOpen) closeDetail();
+    if (await confirmed(row, store.setDone(key, done))) {
+      if (done) toasts.undo("Notification marked done", () => { void confirmed(row, store.restore(row)); });
+    } else if (wasOpen && !openKey) select(key);
+  }
+
+  async function markShownRead(unreadKeys: string[]) {
+    const refused = await store.setReadMany(unreadKeys, true);
+    if (refused) toasts.error("Could not mark every notification as read.");
   }
 
   async function applyToSelection(change: (rowKeys: string[]) => Promise<number>): Promise<void> {
@@ -300,11 +357,8 @@
     else select(key);
   }
 
-  function stepperFor(offset: 1 | -1): (() => void) | null {
-    return keyBeside(rowKeys, openKey, offset) === null ? null : () => step(offset);
-  }
-
   function onListKeydown(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.target instanceof HTMLTextAreaElement) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       step(event.key === "ArrowDown" ? 1 : -1);
@@ -325,21 +379,51 @@
     closeDetail();
   }
 
-  function setPlace(place: HubPlace): void {
+  function resetList() {
+    offsets.clear();
+    disclosure.clear();
+    limits.clear();
     openKey = null;
     markedKey = null;
-    store.setPlace(place);
+    selection.clear();
+  }
+
+  function setPlace(place: InboxView): void {
+    if (view === place) return;
+    openKey = null;
+    markedKey = null;
+    composing = null;
+    selection.clear();
+    view = place;
+  }
+
+  async function showMore(group: NotificationGroupSpec) {
+    if (loadingMore) return;
+    const key = listKey;
+    const limit = Math.min(group.total, group.limit + 25);
+    loadingMore = true;
+    try {
+      await store.loadPeriod(group.start, limit);
+      if (key === listKey) limits.set(group.key, limit);
+    } finally {
+      loadingMore = false;
+    }
   }
 
   function setKindGroups(next: NotificationGroup[]): void {
+    resetList();
     kindGroups = next;
-    store.setKinds(kindsForGroups(next));
+  }
+
+  function clearMenuFilters(): void {
+    store.sourceIds = [];
+    setKindGroups([]);
   }
 
   function clearFilters(): void {
     query = "";
-    store.sourceIds = [];
-    setKindGroups([]);
+    clearMenuFilters();
+    setPlace("inbox");
   }
 </script>
 
@@ -348,15 +432,40 @@
     bind:query
     bind:searchEl
     compactText
-    placeholder="Search loaded notifications…"
+    placeholder={isStackedPane(pageWidth) ? "Search…" : "Search notifications…"}
     activeCount={kindGroups.length + store.sourceIds.length}
-    onClearFilters={clearFilters}
+    onClearFilters={clearMenuFilters}
   >
+    {#snippet trailing()}
+      <DropdownMenu.Root bind:open={viewMenuOpen}>
+        <DropdownMenu.Trigger>
+          {#snippet child({ props })}
+            <Button {...props} variant="ghost" class="bg-card px-2 font-normal shadow-[shadow:var(--elev-ring)] @max-[30rem]/pane:h-10"
+              aria-label={`Notification view: ${viewLabel}`}>
+              {viewLabel}<ChevronDown class="text-muted-foreground" />
+            </Button>
+          {/snippet}
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Content align="end" sideOffset={6} class="w-48">
+          <DropdownMenu.RadioGroup value={view} onValueChange={(value) => {
+            const option = PLACE_OPTIONS.find(option => option.value === value);
+            if (option) setPlace(option.value);
+          }}>
+            {#each PLACE_OPTIONS as option (option.value)}
+              {@const count = option.value !== "done" ? viewCounts?.[option.value] : null}
+              <DropdownMenu.RadioItem value={option.value}>
+                <span class="flex-1">{option.label}</span>
+                {#if count != null}<span class="mr-1 text-muted-foreground tabular-nums">{count}</span>{/if}
+              </DropdownMenu.RadioItem>
+            {/each}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Root>
+    {/snippet}
     {#snippet filterContent()}
-      <ListFilterGroup label="Show" options={PLACE_OPTIONS} selected={[store.place]} onChange={(next) => setPlace(next[0] ?? "inbox")} />
       <ListFilterGroup label="Kind" options={KIND_OPTIONS} selected={kindGroups} onChange={setKindGroups} multiple emptyLabel="All kinds" />
       {#if sourceOptions.length > 1}
-        <ListFilterGroup label="Source" options={sourceOptions} selected={store.sourceIds} onChange={(next) => (store.sourceIds = next)} multiple emptyLabel="All sources" />
+        <ListFilterGroup label="Source" options={sourceOptions} selected={store.sourceIds} onChange={(next) => { resetList(); store.sourceIds = next; }} multiple emptyLabel="All sources" />
       {/if}
     {/snippet}
   </ListFilterBar>
@@ -371,9 +480,7 @@
   >
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="relative flex min-h-0 min-w-0 shrink-0 {splitList ? '' : 'w-full'}"
-      style={splitList ? `width: ${pageWidth - panelWidth}px` : undefined}
-      inert={isDetailOpen && !splitList}
+      class="relative flex min-h-0 min-w-0 w-full"
       onkeydown={onListKeydown}
     >
       <ListPage
@@ -381,12 +488,15 @@
         onRefresh={() => void store.refresh()}
         refreshing={store.isLoading}
         onClose={close}
-        toolbarFilters
         filters={filterBar}
+        toolbarFilters
         contentOwnsScroll
-        bind:contentHeight
       >
-        {#if store.isLoading && groups.length === 0}
+        {#if groups.length === 0 && (searching || typing)}
+          {#if !typing}
+            <div role="status" class="pt-20 text-center text-muted-foreground">Searching notifications…</div>
+          {/if}
+        {:else if store.isLoading && groups.length === 0}
           <ListSkeleton plan={[[60, 40, 52, 34]]} identWidth={120} />
         {:else if groups.length === 0}
           <ListEmpty title={isFiltered ? "No notifications match." : store.place === "done" ? "Nothing is done." : "No notifications yet."}>
@@ -401,33 +511,80 @@
               {#if isFiltered}
                 <button type="button" class={PAGE_SECONDARY_BTN} onclick={clearFilters}>Clear filters</button>
               {/if}
-              {#if store.hasMore}
+              {#if hasMore}
                 <button type="button" class={PAGE_SECONDARY_BTN} onclick={() => void store.loadMore()}>Load more</button>
               {/if}
             {/snippet}
           </ListEmpty>
         {:else}
+          {#key listKey}
+          {@const currentView = view}
           <NotificationList
+            initialOffset={offsets.get(view) ?? 0}
+            onScroll={(value) => offsets.set(currentView, value)}
+            {now}
+            onToggle={(group) => disclosure.set(group.key, !group.expanded)}
+            onMore={showMore}
+            {loadingMore}
             {groups}
-            height={contentHeight}
+            {openKey}
             selectedKey={openKey ?? markedKey}
             {selection}
-            {now}
-            {sourceLabel}
-            appTile={(row) => notificationAppTile(row.notification.head.subject, store.sources.get(row.sourceId)?.source.serverId)}
+            expandedPreview={openRow ? notificationContext(openRow, sourceLabel(openRow), isMuted(openRow), openPr) : ""}
+            appTile={(row) => notificationAppTile(row.notification.head.subject, serverIdOf(row))}
             {isMuted}
-            canChange={(key) => store.canChange(key)}
-            {disabledReason}
-            primaryAction={primaryActionOf}
-            runningId={(key) => runs.runningOn(key)}
-            {canRun}
-            onSelect={select}
-            onOpen={openTarget}
-            onStartAction={startAction}
-            onSetRead={(row, read) => void setRead(row, read)}
-            onSetDone={(row, done) => void setDone(row, done)}
-            onLoadMore={store.hasMore ? () => void store.loadMore() : null}
-          />
+            onSelect={(key) => openKey === key ? closeDetail() : select(key)}
+            onMarkRead={view !== "done" ? markShownRead : null}
+            {hasMore}
+            onLoadMore={() => void store.loadMore()}
+          >
+            {#snippet quickActions(row, key)}
+              {@const unread = row.notification.readAt === null}
+              {@const done = row.notification.doneAt !== null}
+              {@const canChange = store.canChange(key)}
+              {@const title = row.notification.title}
+              {@const readLabel = unread ? "Mark as read" : "Mark as unread"}
+              {@const doneLabel = done ? "Return to Inbox" : "Done"}
+              <div class="pointer-events-none flex items-center gap-0.5 text-muted-foreground opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+                {#if shownEvent(row.notification).subject.kind === "pull-request"}
+                  <Button variant="outline" size="xs" class="mr-1 @max-[36rem]/entry:hidden" aria-label={`Review: ${title}`} onclick={() => openTarget(row, "diff")}>Review</Button>
+                {/if}
+                <Button variant="ghost" size="icon-sm" class="@max-[36rem]/entry:hidden" title="Open" aria-label={`Open: ${title}`} onclick={() => openTarget(row)}><ArrowUpRight /></Button>
+                <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-9" title={canChange ? readLabel : disabledReason(row)} aria-label={`${readLabel}: ${title}`} disabled={!canChange} onclick={() => void setRead(row, unread)}>
+                  {#if unread}<MailOpen />{:else}<Mail />{/if}
+                </Button>
+                <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-9" title={canChange ? doneLabel : disabledReason(row)} aria-label={`${doneLabel}: ${title}`} disabled={!canChange} onclick={() => void setDone(row, !done)}>
+                  {#if done}<InboxIcon />{:else}<DoneIcon />{/if}
+                </Button>
+              </div>
+            {/snippet}
+            {#snippet children(openRow, key)}
+              <NotificationDetail
+                row={openRow}
+                pr={openPr}
+                source={store.sources.get(openRow.sourceId)}
+                history={store.events.get(key)}
+                {now}
+                canChange={store.canChange(key)}
+                disabledReason={disabledReason(openRow)}
+                actions={actionsOf(openRow)}
+                runningId={runs.runningOn(key)}
+                composingId={composing?.rowKey === key ? composing.actionId : null}
+                failure={runs.failureOn(key)}
+                canRun={canRun(openRow)}
+                onOpen={(tab) => openTarget(openRow, tab)}
+                onStartAction={(action) => startAction(openRow, action)}
+                onSendAction={(action, text) => void runAction(openRow, action, text)}
+                onCancelAction={cancelAction}
+                onSetRead={(read) => void setRead(openRow, read)}
+                onSetDone={(done) => void setDone(openRow, done)}
+                isMuted={isMuted(openRow)}
+                onToggleMute={() => toggleMute(openRow)}
+                onRetryEvents={() => void store.loadEvents(key)}
+              />
+            {/snippet}
+          </NotificationList>
+          {/key}
         {/if}
       </ListPage>
       {#if selection.active}
@@ -436,10 +593,10 @@
             <ListBulkAction onclick={() => selection.selectAllVisible()}>Select all</ListBulkAction>
           {/if}
           <ListBulkAction onclick={() => void applyToSelection((keys) => store.setReadMany(keys, true))}>
-            <ReadIcon size={14} class="shrink-0" />Read
+            <MailOpen size={14} class="shrink-0" />Read
           </ListBulkAction>
           <ListBulkAction onclick={() => void applyToSelection((keys) => store.setReadMany(keys, false))}>
-            <UnreadIcon size={14} class="shrink-0" />Unread
+            <Mail size={14} class="shrink-0" />Unread
           </ListBulkAction>
           {#if store.place === "done"}
             <ListBulkAction onclick={() => void applyToSelection((keys) => store.setDoneMany(keys, false))}>
@@ -454,58 +611,6 @@
       {/if}
     </div>
 
-    {#if openRow}
-      {@const key = hubRowKey(openRow)}
-      <div
-        bind:this={panelEl}
-        {@attach (page) => untrack(() => { if (!splitList && !page.contains(page.ownerDocument.activeElement)) page.focus(); })}
-        tabindex="-1"
-        role="presentation"
-        class="absolute flex flex-col bg-background outline-none {splitList
-          ? 'inset-y-0 right-0 z-10 min-w-0 shadow-[-1px_0_0_var(--hairline-strong)]'
-          : 'inset-0 z-50'}"
-        style={splitList ? `width: ${panelWidth}px` : undefined}
-        onkeydown={closeOnEscape}
-        transition:fly={{ x: 14, duration: reduceMotion ? 0 : 200 }}
-      >
-        {#if splitList}
-          <DetailPanelResizeHandle
-            width={panelWidth}
-            maxWidth={maxPanelWidth}
-            label="Resize notification panel"
-            onResize={(width) => (savedPanelWidth = clampDetailPanelWidth(width, pageWidth))}
-            onCommit={(width) => saveDetailPanelWidth("notifications", clampDetailPanelWidth(width, pageWidth))}
-          />
-        {/if}
-        {#key key}
-          <NotificationDetail
-            row={openRow}
-            source={store.sources.get(openRow.sourceId)}
-            history={store.events.get(key)}
-            {now}
-            canChange={store.canChange(key)}
-            disabledReason={disabledReason(openRow)}
-            onPrevious={stepperFor(-1)}
-            onNext={stepperFor(1)}
-            onClose={closeDetail}
-            actions={actionsOf(openRow)}
-            runningId={runs.runningOn(key)}
-            composingId={composing?.rowKey === key ? composing.actionId : null}
-            failure={runs.failureOn(key)}
-            canRun={canRun(openRow)}
-            onOpen={() => openTarget(openRow)}
-            onStartAction={(action) => startAction(openRow, action)}
-            onSendAction={(action, text) => void runAction(openRow, action, text)}
-            onCancelAction={cancelAction}
-            onSetRead={(read) => void setRead(openRow, read)}
-            onSetDone={(done) => void setDone(openRow, done)}
-            isMuted={isMuted(openRow)}
-            onToggleMute={() => toggleMute(openRow)}
-            onRetryEvents={() => void store.loadEvents(key)}
-          />
-        {/key}
-      </div>
-    {/if}
     {#if confirming}
       {@const { row, action, confirmation } = confirming}
       <ActionConfirm

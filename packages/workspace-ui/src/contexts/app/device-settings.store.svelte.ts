@@ -1,4 +1,5 @@
 
+import type { PanelSectionId } from '@solus/client-core/project-panel'
 import { z } from 'zod'
 import {
   DEFAULT_DEVICE_SETTINGS,
@@ -13,10 +14,12 @@ import { SKY_SCENE_CHOICES, type SkySceneChoice } from '../../lib/sky-scene'
 const DEVICE_SETTINGS_KEY = 'solus.device-settings.v1'
 export const DEVICE_LAYOUT_KEY = 'solus.device-layout.v1'
 
-export type ProjectPanelSectionId = 'goal' | 'environment' | 'git' | 'agents' | 'webhooks' | 'servers'
+export type ProjectPanelSectionId = PanelSectionId
 const DEFAULT_PROJECT_PANEL_COLLAPSED = {
   goal: false,
   environment: false,
+  resources: false,
+  bookmarks: false,
   servers: false,
   git: false,
   agents: false,
@@ -43,6 +46,8 @@ const keybindingsSchema = z.record(z.string(), keyComboSchema.nullable()).transf
 const projectPanelCollapsedSchema = z.object({
   goal: z.boolean().optional(),
   environment: z.boolean().optional(),
+  resources: z.boolean().optional(),
+  bookmarks: z.boolean().optional(),
   servers: z.boolean().optional(),
   git: z.boolean().optional(),
   agents: z.boolean().optional(),
@@ -85,6 +90,10 @@ const DEVICE_LAYOUT_FIELDS = {
     DEFAULT_PROJECT_PANEL_COLLAPSED,
   ),
   sidebarProjectFilter: layoutField<string | null>(z.string().nullable().catch(null), null),
+  sidebarHiddenHosts: layoutField<string[]>(
+    z.array(z.string()).transform((ids) => [...new Set(ids.filter((id) => id.trim()))]).catch([]),
+    [],
+  ),
   sidebarPlacesHiddenOnDevice: layoutField<string[]>(z.array(z.string()).catch([]), []),
   lastProject: layoutField<ProjectLocation | null>(projectLocationSchema.nullable().catch(null), null),
   skySceneChoice: layoutField<SkySceneChoice>(z.enum(SKY_SCENE_CHOICES).catch('auto'), 'auto'),

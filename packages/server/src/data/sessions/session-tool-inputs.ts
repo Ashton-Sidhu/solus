@@ -34,7 +34,7 @@ function summarizeToolInput(toolInput: string): string | null | undefined {
 
 export function deferSessionToolInputs(messages: WireSessionLoadMessage[]): WireSessionLoadMessage[] {
   return messages.map((message) => {
-    if (message.role !== 'tool' || !message.toolInput || message.isSubagent || message.parentToolUseId
+    if (message.role !== 'tool' || message.toolInputKey || !message.toolInput || message.isSubagent || message.parentToolUseId
       || message.toolStatus === 'running' || message.toolStatus === 'error' || message.status === 'error'
       || message.toolName === 'ImageGeneration'
       || message.toolName === 'Task' || message.toolName === 'Agent'

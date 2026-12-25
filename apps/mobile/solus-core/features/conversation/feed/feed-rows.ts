@@ -83,6 +83,7 @@ export interface TurnFoldRow {
   readonly kind: 'turn-fold'
   readonly key: string
   readonly turnKey: string
+  readonly deferredIds: readonly string[]
   readonly isLive: boolean
   readonly isExpanded: boolean
   readonly hasRunningWork: boolean
@@ -198,7 +199,7 @@ function fieldsOf(row: FeedRow): readonly RowField[] {
     case 'gallery':
     case 'agent-group': return [row.itemIds]
     case 'end': return [row.label, row.detail, row.failed, row.retryPromptId]
-    case 'turn-fold': return [row.turnKey, row.isLive, row.isExpanded, row.hasRunningWork, row.startedAt, row.durationMs]
+    case 'turn-fold': return [row.turnKey, row.deferredIds, row.isLive, row.isExpanded, row.hasRunningWork, row.startedAt, row.durationMs]
     case 'thinking': return [row.promptId, row.isSending, row.continuesWorkLog]
     case 'queued-prompt': return [row.source, row.isGroupedWithPrevious, row.isGroupedWithNext]
     case 'sending-fold': return [row.promptId]

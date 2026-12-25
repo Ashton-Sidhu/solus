@@ -34,28 +34,30 @@
 <Button
   variant={updatesStore.isReady && !updateCount ? "default" : "ghost"}
   size="sm"
-  class="h-6.5 rounded-full px-2.5 text-workspace-chrome font-normal {updatesStore.isReady
+  class="h-6.5 max-w-full rounded-full pointer-coarse:tap-area px-2.5 text-workspace-chrome font-normal {updatesStore.isReady
     ? ''
     : 'bg-background text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] dark:hover:bg-[var(--wash-1)]'}"
   disabled={pending || hostUpdater.isRunning || (!updateCount && (managedMessage !== null || (updatesStore.isAvailable && !command)))}
   title={managedMessage ?? (updatesStore.isAvailable ? appStatus : "Check connected hosts for updates")}
   onclick={runCommand}
 >
-  {#if hostUpdater.isRunning}
-    Updating…
-  {:else if updateCount}
-    {updateCount === 1 ? "Install 1 update" : `Install ${updateCount} updates`}
-  {:else if updatesStore.isAvailable && updateState.kind === "downloading"}
-    Downloading Solus… {Math.round(updateState.percent)}%
-  {:else if pending || (updatesStore.isAvailable && updateState.kind === "checking")}
-    Checking…
-  {:else if managedMessage}
-    Updates managed
-  {:else if updatesStore.isReady}
-    Restart to update
-  {:else if updatesStore.isAvailable && command?.command === "download"}
-    {command.label}
-  {:else}
-    Check for updates
-  {/if}
+  <span class="truncate">
+    {#if hostUpdater.isRunning}
+      Updating…
+    {:else if updateCount}
+      {updateCount === 1 ? "Install 1 update" : `Install ${updateCount} updates`}
+    {:else if updatesStore.isAvailable && updateState.kind === "downloading"}
+      Downloading Solus… {Math.round(updateState.percent)}%
+    {:else if pending || (updatesStore.isAvailable && updateState.kind === "checking")}
+      Checking…
+    {:else if managedMessage}
+      Updates managed
+    {:else if updatesStore.isReady}
+      Restart to update
+    {:else if updatesStore.isAvailable && command?.command === "download"}
+      {command.label}
+    {:else}
+      Check for updates
+    {/if}
+  </span>
 </Button>

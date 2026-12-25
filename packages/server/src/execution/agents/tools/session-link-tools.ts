@@ -24,6 +24,9 @@ import type { WorkspaceLinkTarget, WorkspaceSessionLink } from '@solus/contracts
 import { linkIdOf } from '@solus/contracts/solus-api/records'
 import { toolAgentAttribution } from './agent-attribution'
 import { APP_NEEDS_SESSION_ID, findSession } from './session-tools'
+import { serviceRunRepositoryProblem } from '../../service-runs/service-run-tools'
+import { isServiceTurnNow } from '../../service-runs/service-turns'
+import { loadTask } from '../../../data/tasks/task-store'
 
 type ToolHome = Awaited<ReturnType<typeof workspaceToolContext>>
 
@@ -118,6 +121,8 @@ export async function linkCallerPullRequest(
   const named = input.target_id?.trim() ?? ''
   const identity = await namedPullRequest(projectKey, named)
   if (!identity) return { ok: false, text: `link could not find pull request "${named}". Pass its number or URL as target_id.` }
+  const problem = serviceRunRepositoryProblem(callerSessionId, identity.repository)
+  if (problem) return { ok: false, text: problem }
   await putSessionPullRequest(await toolContext(), callerSessionId, identity.url, input.title, ctx, source)
   return { ok: true, text: `Linked pull request #${identity.number} (${identity.repository}) to this session.` }
 }
@@ -130,14 +135,20 @@ export async function linkCallerPullRequests(
 ): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: 'link with kind=pr needs a calling session, and this session has no id yet.' }
-  const home = await toolContext()
-  const shown = new Set((await home.operations.getSession(home.context, sessionId)).pullRequests.map(link => pullRequestKey(link)))
-  const linked: PullRequestIdentity[] = []
-  const alreadyLinked: PullRequestIdentity[] = []
+  const found: PullRequestIdentity[] = []
   const invalid: string[] = []
   for (const name of named) {
     const identity = await namedPullRequest(projectKey, name)
     if (!identity) { invalid.push(name.trim()); continue }
+    const problem = serviceRunRepositoryProblem(sessionId, identity.repository)
+    if (problem) return { ok: false, text: problem }
+    found.push(identity)
+  }
+  const home = await toolContext()
+  const shown = new Set((await home.operations.getSession(home.context, sessionId)).pullRequests.map(link => pullRequestKey(link)))
+  const linked: PullRequestIdentity[] = []
+  const alreadyLinked: PullRequestIdentity[] = []
+  for (const identity of found) {
     const key = pullRequestKey(identity)
     if (shown.has(key)) { alreadyLinked.push(identity); continue }
     shown.add(key)
@@ -223,16 +234,22 @@ function byRepository(identities: readonly PullRequestIdentity[]): string {
 async function changeCallerIssueLinks(ctx: SessionLinkCtx, verb: 'link' | 'unlink', named: readonly string[]): Promise<AgentToolResult> {
   const sessionId = ctx.sessionId
   if (!sessionId) return { ok: false, text: `${verb} needs a calling session id.` }
+  const issueIds: string[] = []
+  const invalid: string[] = []
+  for (const name of named) {
+    const issueId = await taskKeyNamed(name)
+    if (!issueId) { invalid.push(name.trim()); continue }
+    const problem = verb === 'link' ? serviceRunRepositoryProblem(sessionId, await issueRepositoryOf(issueId)) : null
+    if (problem) return { ok: false, text: problem }
+    issueIds.push(issueId)
+  }
   const home = await workspaceToolContext(sessionId)
   const shown = new Set((await sessionLinks(home, sessionId))
     .flatMap(({ from }) => from.kind === 'issue' ? [from.id] : []))
   const to = { kind: 'session' as const, id: sessionId }
   const changed: string[] = []
   const unchanged: string[] = []
-  const invalid: string[] = []
-  for (const name of named) {
-    const issueId = await taskKeyNamed(name)
-    if (!issueId) { invalid.push(name.trim()); continue }
+  for (const issueId of issueIds) {
     const from = { kind: 'issue' as const, id: issueId }
     if (verb === 'link') {
       if (shown.has(issueId)) { unchanged.push(issueId); continue }
@@ -252,6 +269,13 @@ async function changeCallerIssueLinks(ctx: SessionLinkCtx, verb: 'link' | 'unlin
   if (unchanged.length) lines.push(`${verb === 'link' ? 'already linked' : 'not linked'}: ${unchanged.join(', ')}`)
   if (invalid.length) lines.push(`invalid (not an issue key, URL, or reference this host knows): ${invalid.map((name) => JSON.stringify(name)).join(', ')}`)
   return { ok: invalid.length < named.length, text: lines.join('\n') }
+}
+
+async function issueRepositoryOf(issueId: string): Promise<string | null> {
+  const issue = await loadTask(issueId)
+  const url = issue?.providerId === 'github' && issue.url ? URL.parse(issue.url) : null
+  const [owner, repo, kind] = url?.pathname.split('/').filter(Boolean) ?? []
+  return url && owner && repo && kind === 'issues' ? `${url.host}/${owner}/${repo}` : null
 }
 
 const ISSUE_CATEGORIES = ['open', 'active', 'done'] as const
@@ -374,6 +398,9 @@ export const linkAgentTool = sessionLinkTool('link', LINK_DESC, {
     return linkCallerPullRequests(ctx, () => workspaceToolContext(ctx.sessionId), await resolveRepoRoot(ctx.cwd) ?? ctx.cwd, input.target_ids)
   }
   if (input.kind !== 'file' && !input.target_id?.trim()) return { ok: false, text: `link requires target_id for kind=${input.kind}.` }
+  if ((input.kind === 'app' || input.kind === 'automation') && ctx.sessionId && isServiceTurnNow(ctx.sessionId)) {
+    return { ok: false, text: `A service run cannot link an ${input.kind}.` }
+  }
   if (input.kind === 'pr') {
     return linkCallerPullRequest(ctx, () => workspaceToolContext(ctx.sessionId), await resolveRepoRoot(ctx.cwd) ?? ctx.cwd, input)
   }

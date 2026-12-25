@@ -1,6 +1,6 @@
 # Cloud vault: signed in means the account
 
-A signed-in person's credentials (GitHub, Google, Atlassian, MCP servers) live in their Solus Cloud account vault, and every host of theirs reads them there (`docs/plans/cloud-vault.md` §2.5). The owner of a host that is not linked keeps them on that machine. When they sign in on that host, it uploads what it can (MCP) with the account's copy winning, and keeps no copy of any login. When the host stops being linked to them, it keeps nothing of theirs. A token that is not the person's delegated token reads no provider or MCP ref. The vault keeps no agent login: Claude Code, Codex, and Antigravity sign in on each machine (`docs/plans/provider-terms-compliance.md` §3.5).
+A signed-in person's credentials (GitHub, Google, Atlassian, MCP servers) live in their Solus Cloud account vault, and every host of theirs reads them there. The owner of a host that is not linked keeps them on that machine. When they sign in on that host, it uploads what it can (MCP) with the account's copy winning, and keeps no copy of any login. When the host stops being linked to them, it keeps nothing of theirs. A token that is not the person's delegated token reads no provider or MCP ref. The vault keeps no agent login: Claude Code, Codex, and Antigravity sign in on each machine.
 
 ## Sub-features
 

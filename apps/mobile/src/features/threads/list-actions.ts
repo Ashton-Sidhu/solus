@@ -144,8 +144,8 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
 }
 
 export const listActions = {
-  acknowledgeSelection(row: RowRef, kind: "select" | "expand" = "select") {
-    void solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind }).catch(() =>
+  acknowledgeSelection(row: RowRef) {
+    void solus.threadList.reportReadAction(row.hostId, row.sessionId, { kind: "select" }).catch(() =>
       Alert.alert("Could not update read status"));
   },
   async toggleRead(row: SessionRow) {

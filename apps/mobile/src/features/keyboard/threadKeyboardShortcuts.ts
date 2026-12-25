@@ -21,12 +21,12 @@ export function threadJumpTarget(items: readonly SessionListItem[], command: Har
 }
 
 export function useThreadJumpShortcuts(
-  items: readonly SessionListItem[],
+  readItems: () => readonly SessionListItem[],
   onSelectSession: (key: string) => void,
   onSelectPendingTask: (pendingKey: string) => void,
 ) {
   const jumpToThread = (command: HardwareKeyboardCommand) => {
-    const target = threadJumpTarget(items, command);
+    const target = threadJumpTarget(readItems(), command);
     if (target?.kind === "session") onSelectSession(target.key);
     if (target?.kind === "pending") onSelectPendingTask(target.pendingKey);
     return true;

@@ -162,18 +162,34 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
 
 @layer components {
   html:has(.homepage) {
-    background-color: #fdf7f2;
+    --color-bg: #e8efea;
+    --color-line-strong: #8fa89b;
+    --color-brand: #1e4d45;
+    --color-ink: #0b1f1c;
+    --color-ink-2: color-mix(in srgb, var(--color-ink) 70%, var(--color-line-strong));
+    --color-line: color-mix(in srgb, var(--color-ink) 15%, transparent);
+    --color-surface: color-mix(in srgb, var(--color-line-strong) 32%, var(--color-bg));
+    --color-brand-light: color-mix(in srgb, var(--color-bg) 60%, white);
+  }
+
+  .homepage ::selection {
+    background: var(--color-surface);
+  }
+
+  .homepage .btn-dark {
+    background: var(--color-brand);
+  }
+  .homepage .btn-dark:hover {
+    background: var(--color-ink);
+  }
+  .homepage .btn-secondary:hover {
+    background: color-mix(in srgb, var(--color-line-strong) 52%, var(--color-bg));
   }
 
   .homepage {
     position: relative;
     isolation: isolate;
-    --color-bg: #f7f7f3;
-    --color-ink: #22221f;
-    --color-ink-2: #605e58;
-    --color-line: #25242122;
-    --color-surface: #e8e8e1;
-    background: var(--color-bg);
+    background: var(--color-brand-light);
     color: var(--color-ink);
     font-optical-sizing: auto;
     font-feature-settings: normal;
@@ -185,20 +201,27 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
     inset: 0 0 auto;
     z-index: -1;
     height: clamp(600px, 47.4vw, 780px);
-    background: linear-gradient(transparent 72%, var(--color-bg)), #fdf7f2 url('/home/glass.webp') center bottom / 100% 106% no-repeat;
+    --glass-height: 106%;
+    background:
+      radial-gradient(ellipse 66% 96% at 46% 14%, white, var(--color-bg) 52%, var(--color-line-strong) 90%, var(--color-brand)),
+      var(--color-brand) url('/home/glass.webp') center bottom / 100% var(--glass-height) no-repeat;
+    background-blend-mode: multiply, luminosity;
+    mask-image: linear-gradient(transparent, black 38%, black 72%, transparent);
     pointer-events: none;
   }
 
   @media (640px <= width < 1024px) {
     .homepage::before {
-      background-size: 100% 100%, 100% 87%;
+      --glass-height: 87%;
+      mask-image: linear-gradient(transparent 14%, black 42%, black 72%, transparent);
     }
   }
 
   @media (width < 640px) {
     .homepage::before {
       height: 620px;
-      background: linear-gradient(#fdf7f2 28%, transparent 55%, transparent 76%, var(--color-bg)), url('/home/glass.webp') center bottom / 100% 74% no-repeat;
+      --glass-height: 74%;
+      mask-image: linear-gradient(transparent 27%, black 56%, black 76%, transparent);
     }
   }
 
@@ -244,6 +267,7 @@ html.js .reveal.visible { opacity: 1; transform: translateY(0); }
   }
 
   .home-link {
+    color: var(--color-brand);
     display: inline-flex;
     align-items: center;
     gap: 8px;

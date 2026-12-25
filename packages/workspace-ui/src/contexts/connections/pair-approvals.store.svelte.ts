@@ -1,9 +1,10 @@
-import type { PairApprovalDecision, PairApprovalRequest } from '@solus/contracts/add-machine'
+import { pairApprovalAlertTarget, type PairApprovalDecision, type PairApprovalRequest } from '@solus/contracts/add-machine'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { toasts } from '../../lib/toasts'
 import { hosts } from '../hosts/hosts.svelte'
+import { claimAlert, isSolusInFront, playAlertSound, showSystemAlert } from '../notifications/device-alerts'
 import { serversStore } from './servers.store.svelte'
 
 
@@ -23,10 +24,26 @@ export interface PairApprovalsSource {
   hostLabel: (serverId: string) => string
 }
 
+export interface PairApprovalAlertChannels {
+  sound: boolean
+  system: boolean
+}
+
 export interface PairApprovalNotices {
-  show: (serverId: string, approval: PairApprovalRequest, hostLabel: string) => void
+  show: (serverId: string, approval: PairApprovalRequest, hostLabel: string, channels: PairApprovalAlertChannels) => void
   dismiss: (serverId: string, requestId: string) => void
   failed: (message: string) => void
+  gone: () => void
+}
+
+export interface PairApprovalReviewHost {
+  openReview: (serverId: string) => void
+  alertChannels: () => PairApprovalAlertChannels
+}
+
+export interface ReviewedApproval {
+  serverId: string
+  requestId: string
 }
 
 export interface ApprovalNoticeText {
@@ -44,7 +61,9 @@ export function approvalNoticeText(approval: PairApprovalRequest, hostLabel: str
 export class PairApprovalsStore {
   readonly byHost = new SvelteMap<string, HostApprovals>()
   readonly deciding = new SvelteSet<string>()
+  reviewing = $state.raw<ReviewedApproval | null>(null)
   readonly #announced = new Set<string>()
+  #host: PairApprovalReviewHost | null = null
 
   constructor(
     private readonly source: PairApprovalsSource,
@@ -55,13 +74,28 @@ export class PairApprovalsStore {
     return this.byHost.get(serverId)
   }
 
-  start(): () => void {
+  start(host: PairApprovalReviewHost): () => void {
+    this.#host = host
+    if (this.reviewing) host.openReview(this.reviewing.serverId)
     const stops = [
       this.source.follow((serverId, approvals) => this.#apply(serverId, approvals)),
       this.source.onHostReady((serverId) => void this.load(serverId)),
     ]
     for (const serverId of this.source.hostIds()) void this.load(serverId)
-    return () => stops.forEach((stop) => stop())
+    return () => {
+      stops.forEach((stop) => stop())
+      if (this.#host === host) this.#host = null
+    }
+  }
+
+  async review(serverId: string, requestId: string): Promise<void> {
+    this.reviewing = { serverId, requestId }
+    this.#host?.openReview(serverId)
+    if (this.byHost.get(serverId)?.state !== 'ready') await this.load(serverId)
+    if (this.reviewing?.serverId !== serverId || this.reviewing.requestId !== requestId) return
+    if (this.#isOpen(serverId, requestId)) return
+    this.reviewing = null
+    this.notices.gone()
   }
 
   async load(serverId: string): Promise<void> {
@@ -96,15 +130,21 @@ export class PairApprovalsStore {
       if (!open.has(held.requestId)) this.notices.dismiss(serverId, held.requestId)
     }
     this.byHost.set(serverId, { state: 'ready', approvals, error: '' })
+    if (this.reviewing?.serverId === serverId && !open.has(this.reviewing.requestId)) this.reviewing = null
     for (const approval of approvals) {
       const key = `${serverId}:${approval.requestId}`
       if (this.#announced.has(key)) continue
       this.#announced.add(key)
-      this.notices.show(serverId, approval, this.source.hostLabel(serverId))
+      this.notices.show(serverId, approval, this.source.hostLabel(serverId), this.#host?.alertChannels() ?? { sound: false, system: false })
     }
   }
 
+  #isOpen(serverId: string, requestId: string): boolean {
+    return this.byHost.get(serverId)?.approvals.some((approval) => approval.requestId === requestId) ?? false
+  }
+
   #drop(serverId: string, requestId: string): void {
+    if (this.reviewing?.serverId === serverId && this.reviewing.requestId === requestId) this.reviewing = null
     const held = this.byHost.get(serverId)
     if (!held) return
     const index = held.approvals.findIndex((approval) => approval.requestId === requestId)
@@ -132,8 +172,9 @@ export const pairApprovalsStore: PairApprovalsStore = new PairApprovalsStore(
     hostLabel: (serverId) => serversStore.hostFor(serverId)?.label || 'this host',
   },
   {
-    show: (serverId, approval, hostLabel) => {
+    show: (serverId, approval, hostLabel, channels) => {
       const text = approvalNoticeText(approval, hostLabel)
+      if (!isSolusInFront()) void alertOutsideSolus(serverId, approval, text, channels)
       toasts.show({
         id: toastId(serverId, approval.requestId),
         ...text,
@@ -147,5 +188,16 @@ export const pairApprovalsStore: PairApprovalsStore = new PairApprovalsStore(
     },
     dismiss: (serverId, requestId) => { toasts.dismiss(toastId(serverId, requestId)) },
     failed: (message) => { toasts.error('Could not answer the approval request', { description: message }) },
+    gone: () => { toasts.info('This request is no longer open', { description: 'It expired, someone answered it, or the machine asked again.' }) },
   },
 )
+
+async function alertOutsideSolus(serverId: string, approval: PairApprovalRequest, text: ApprovalNoticeText, channels: PairApprovalAlertChannels): Promise<void> {
+  if (!channels.sound && !channels.system) return
+  const target = pairApprovalAlertTarget(serverId, approval.requestId)
+  if (!(await claimAlert(`${target.sourceId}:${target.eventId}`))) return
+  if (channels.sound) playAlertSound()
+  if (!channels.system) return
+  const alert = { ...target, title: 'A machine asks to pair', body: `${text.message} ${text.description}` }
+  await showSystemAlert(alert, () => void pairApprovalsStore.review(serverId, approval.requestId)).catch(() => {})
+}

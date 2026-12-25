@@ -44,11 +44,11 @@
     artifact: "text-[color-mix(in_oklch,var(--chart-5)_66%,var(--foreground))]",
   };
   const PR_ICON_COLOR = {
-    open: "text-emerald-600 dark:text-emerald-300/90",
-    draft: "text-zinc-500 dark:text-zinc-400/80",
-    merged: "text-violet-600 dark:text-violet-300/90",
-    closed: "text-red-600 dark:text-red-300/90",
-    missing: "text-amber-600 dark:text-amber-400/90",
+    open: "text-(--solus-success)",
+    draft: "text-muted-foreground",
+    merged: "text-(--review)",
+    closed: "text-(--solus-danger)",
+    missing: "text-(--solus-warning)",
     unknown: "text-muted-foreground",
   };
 </script>

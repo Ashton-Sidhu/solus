@@ -244,6 +244,8 @@ class AttachmentUploads {
       this.settle(attachmentId, { status: 'landed', attachment: upload.attachment })
     } catch (error) {
       if (this.uploads.get(attachmentId) !== upload || abort.signal.aborted) return
+      const state = this.states.get(attachmentId)
+      if (state?.status === 'uploading' && state.loadedBytes < totalBytes) upload.token = null
       const message = error instanceof Error ? error.message : 'The upload failed.'
       this.states.set(attachmentId, { status: 'failed', message })
       this.settle(attachmentId, { status: 'failed', message })
@@ -259,12 +261,17 @@ export async function uploadFileObjects(
   serverId: string,
   files: File[],
 ): Promise<Attachment[]> {
-  const capabilities = await serverConnections.capabilitiesFor(serverId)
+  const capabilities = await uploadCapabilitiesFor(serverId)
   const attachments: Attachment[] = []
   for (const file of files) {
     attachments.push(await uploadBlob(api, ctx, serverId, capabilities, file, file.name))
   }
   return attachments
+}
+
+async function uploadCapabilitiesFor(serverId: string): Promise<HostCapabilities> {
+  const capabilities = await serverConnections.capabilitiesFor(serverId)
+  return serverConnections.hasForwardedConnection(serverId) ? { ...capabilities, directFileUploadBytes: undefined } : capabilities
 }
 
 async function uploadBlob(
@@ -304,55 +311,8 @@ async function uploadBlob(
   return attachment
 }
 
-export async function uploadLocalAttachments(
-  api: HostApi,
-  ctx: IpcContext,
-  serverId: string,
-  attachments: Attachment[],
-  readBytes: (path: string, mime: string) => Promise<{ dataUrl: string; size: number }>,
-  readBlob: (path: string) => Promise<Blob>,
-): Promise<Attachment[]> {
-  const capabilities = await serverConnections.capabilitiesFor(serverId)
-  const uploaded: Attachment[] = []
-  for (const attachment of attachments) {
-    const kind = attachmentKind({ name: attachment.name, mimeType: attachment.mimeType })
-    if (kind.type === 'image' && (kind.mimeType === 'image/png' || kind.mimeType === 'image/jpeg')) {
-      const dataUrl = attachment.dataUrl ?? (await readBytes(attachment.path, kind.mimeType)).dataUrl
-      if (!/^data:image\/(png|jpeg);base64,/i.test(dataUrl)) throw new Error('The image is invalid.')
-      const blob = await (await fetch(dataUrl)).blob()
-      uploaded.push(await uploadBlob(api, ctx, serverId, capabilities, blob, attachment.name))
-      continue
-    }
-    const route = attachmentUploadRoute(
-      { name: attachment.name, mimeType: kind.mimeType, size: attachment.size ?? 0 },
-      capabilities,
-    )
-    if (route === 'stream') {
-      if (!kind.isVideo) throw new Error('Attachments can be up to 10 MB each.')
-      const blob = await readBlob(attachment.path)
-      uploaded.push(await uploadBlob(api, ctx, serverId, capabilities, blob, attachment.name))
-      continue
-    }
-    const bytes = attachment.dataUrl
-      ? { dataUrl: attachment.dataUrl, size: attachment.size ?? 0 }
-      : await readBytes(attachment.path, kind.mimeType)
-    const hostPath = await api.attachUpload(ctx, {
-      name: attachment.name,
-      mime: kind.mimeType,
-      dataUrl: bytes.dataUrl,
-    })
-    const landed = landedAttachmentKind(kind, attachment.name, hostPath)
-    const uploadedAttachment: Attachment = {
-      ...attachment,
-      type: landed === kind ? attachment.type : landed.type,
-      name: landed === kind ? attachment.name : heicJpegName(attachment.name),
-      mimeType: landed.mimeType,
-      hostPath,
-      hostServerId: serverId,
-      size: bytes.size,
-    }
-    if (landed === kind && attachment.type === 'image') uploadedAttachment.dataUrl = bytes.dataUrl
-    uploaded.push(uploadedAttachment)
-  }
-  return uploaded
+export async function uploadScreenshot(api: HostApi, ctx: IpcContext, serverId: string, screenshot: Attachment): Promise<Attachment> {
+  if (!screenshot.dataUrl) throw new Error('The screenshot has no image data.')
+  const blob = await (await fetch(screenshot.dataUrl)).blob()
+  return uploadBlob(api, ctx, serverId, await uploadCapabilitiesFor(serverId), blob, screenshot.name)
 }

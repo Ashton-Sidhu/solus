@@ -1,6 +1,6 @@
 import type { PromptOptions, QueuedPromptReason, SessionRunInput } from '@solus/contracts/types'
 import type { User } from '@solus/contracts/user'
-import type { QueuedModelSelection, SessionQueueMutation } from '@solus/contracts/session-queue'
+import { type QueuedModelSelection, type SessionQueueMutation } from '@solus/contracts/session-queue'
 import type { RunLedger, SavedQueueEntry } from '../../data/sessions/run-ledger'
 import type { SessionRunRequest } from '../session-runtime'
 import { instructionsFor } from '../agents/run-input'
@@ -31,6 +31,15 @@ export interface QueuedRequest {
   hasEditedModel?: boolean
 }
 
+function assertEditable(options: PromptOptions, edit: Extract<SessionQueueMutation, { kind: 'edit' }>): void {
+  if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+  if (options.sender?.kind === 'service') throw new Error('The prompt of a service cannot be edited in the queue. Remove it instead.')
+  if (options.sender?.kind !== 'agent' || !options.sender.forwarded) return
+  if (edit.text !== options.displayPrompt || edit.attachmentContext !== undefined || edit.attachments || edit.images || edit.imageRefs) {
+    throw new Error('A forwarded message cannot be rewritten. Remove it and send a new message instead.')
+  }
+}
+
 function editedPromptOptions(
   previous: PromptOptions,
   edit: Extract<SessionQueueMutation, { kind: 'edit' }>,
@@ -57,6 +66,7 @@ export class SessionRequestQueue {
 
   constructor(private readonly ledger?: RunLedger) {
     for (const entry of ledger?.loadQueue() ?? []) {
+      if (entry.options.sender?.kind === 'service') continue
       const queue = this.queues.get(entry.sessionId) ?? []
       queue.push({
         ...entry, held: true,
@@ -101,7 +111,7 @@ export class SessionRequestQueue {
 
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
-    if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
+    assertEditable(options, mutation)
     const text = turnTextOf(options)
     const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
     if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')
@@ -189,7 +199,8 @@ export class SessionRequestQueue {
     return entry
   }
 
-  settle(entry: QueuedRequest, error?: string): void {
+  settle(entry: QueuedRequest, failure?: string): void {
+    const error = entry.run.options.sender?.kind === 'service' ? undefined : failure
     const claimed = this.claimed.get(entry.sessionId)
     const index = claimed?.indexOf(entry) ?? -1
     const previous = { error: entry.error, held: entry.held, revision: entry.revision }

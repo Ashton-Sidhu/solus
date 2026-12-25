@@ -44,7 +44,7 @@ export function registerProjectFolderHandlers(server: SolusServer, keptFolders: 
   server.register('projectPublishFolder', async ([path, request], ctx): Promise<ProjectRepository> => {
     const folder = hostPath('projectPublishFolder', path, ctx.principal)
     const { owner, name, private: isPrivate } = projectPublishFolderRequestSchema.parse(request)
-    const [credential] = await githubCredentials().chain('github.com', folder)
+    const [credential] = await githubCredentials().chain('github.com', folder, `${owner}/${name}`)
     if (!credential) throw new Error('Connect GitHub on this host before you publish.')
     await prepareFolderForPublish(folder)
     const wasKept = await keptFolderAddressAt(folder) !== null

@@ -26,12 +26,15 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { clearComposerDraft, getComposerDraftSnapshot, useComposerDraftsMatching } from "./composer-drafts";
+import * as Dialog from "../../components/ui/Dialog";
+import { returnUnsentAnswer } from "./question-dismissal";
 import { questionAttachmentPreparations } from "./question-attachments";
 import { useIsHostOnline } from "./PendingApprovalCard";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 import {
   isQuestionAnswerReady,
   questionAnswers,
+  questionDraft,
   questionItemId,
   type QuestionAttachmentState,
   type QuestionDraft,
@@ -40,6 +43,7 @@ import {
 export interface PendingUserInputCardProps {
   readonly store: ConversationStore;
   readonly question: PendingQuestion;
+  readonly composerKey: string;
   readonly workspaceRoot: string | null;
   readonly maxHeight: DerivedValue<number>;
   readonly collapsed: boolean;
@@ -118,6 +122,7 @@ function useQuestionAttachments(store: ConversationStore, question: PendingQuest
       }
       return paths;
     },
+    draftKeys: () => (takesAttachments ? itemIds.map(keyOf) : []),
     clear: () => {
       if (!takesAttachments) return;
       for (const itemId of itemIds) clearComposerDraft(keyOf(itemId));
@@ -147,12 +152,22 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
     if (responseDisabled || (dismiss ? !isDismissible : !isReady)) return;
     if (!dismiss && attachments.isPreparing()) return;
     submittedDrafts.set(question, drafts);
+    const composerKey = props.composerKey;
     void controller
       .respondToQuestion(question.questionId, async () =>
         dismiss ? {} : questionAnswers(question, drafts, await attachments.upload()),
       )
       .then((sent) => {
-        if (sent) attachments.clear();
+        if (!sent) return;
+        const rejected = dismiss
+          ? returnUnsentAnswer(
+              composerKey,
+              question.questions.map((item) => questionDraft(drafts, questionItemId(item)).remark),
+              attachments.draftKeys(),
+            )
+          : 0;
+        attachments.clear();
+        if (rejected > 0) Dialog.alert(gt("Could not attach file"), gt("Too many attachments."));
       });
   };
   const { cardCoverage, cardProgress, maxHeight } = props;

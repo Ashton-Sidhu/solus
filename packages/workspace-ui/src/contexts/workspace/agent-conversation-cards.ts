@@ -1,6 +1,6 @@
 import type { AgentConversationRef, AgentConversationUpdate, AgentExchange, AgentExchangeStatus, AgentId, ExchangeProgress, Message, Session } from '@solus/contracts/types'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourceOfUpdate, relaySourcesOf, tidyUpdateLine, updateLineOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourceOfUpdate, relaySourcesOf, type ExchangeOutcome, type OrchestrationItem, type RelaySource, type SessionOutput, type SessionReport } from '@solus/contracts/session-exchange'
 import { z } from 'zod'
 import { isAgentNotice, nextMsgId } from './session.utils'
 import { agentIdSchema } from '@solus/contracts/types'
@@ -42,13 +42,10 @@ class CardIndex {
   private currentBySession = new Map<string, Message>()
   private cardByExchange = new Map<string, Message>()
   private countBySession = new Map<string, number>()
-  private updateLineIds = new Set<string>()
-  private waitingLines: Message[] = []
 
   constructor(private readonly messages: Message[]) {
     for (const message of messages) {
       if (message.role === 'user' && !isAgentNotice(message.content)) this.currentBySession.clear()
-      if (message.updateLine) this.updateLineIds.add(message.id)
       const ref = message.agentConversationRef
       if (!ref) continue
       this.currentBySession.set(ref.sessionId, message)
@@ -136,25 +133,6 @@ class CardIndex {
     return undefined
   }
 
-  showUpdateLine(sessionId: string, messageId: string | undefined, text: string | null, timestamp: number, atEnd = false): void {
-    const id = `update-line:${messageId ?? sessionId}`
-    const ref = ((messageId && this.card(messageId)) || this.latestCard(sessionId))?.agentConversationRef
-    if (!text || !ref || this.updateLineIds.has(id)) return
-    this.updateLineIds.add(id)
-    const title = this.startedCard(sessionId)?.agentConversationRef?.title ?? ref.title
-    const row: Message = {
-      id, role: 'system', content: '', timestamp,
-      updateLine: { sessionId, provider: ref.provider, title, text: tidyUpdateLine(text, title), ...(ref.serverId && { serverId: ref.serverId }) },
-    }
-    if (atEnd) this.waitingLines.push(row)
-    else this.messages.push(row)
-  }
-
-  showWaitingLines(): void {
-    this.messages.push(...this.waitingLines)
-    this.waitingLines = []
-  }
-
   named(source: RelaySource): RelaySource {
     const card = (source.messageId && this.card(source.messageId)) || this.latestCard(source.sessionId)
     const ref = card?.agentConversationRef
@@ -164,7 +142,10 @@ class CardIndex {
   }
 
   relayRow(sources: readonly RelaySource[], id: string, timestamp: number): Message | null {
-    return sources.length ? { id, role: 'system', content: '', relay: sources.map((source) => this.named(source)), timestamp } : null
+    if (!sources.length) return null
+    const relay = sources.map((source) => this.named(source))
+    const joinsTurn = relay.every((source) => source.cardId !== undefined && this.currentBySession.get(source.sessionId)?.id === source.cardId)
+    return { id, role: 'system', content: '', relay, ...(joinsTurn && { relayJoinsTurn: true }), timestamp }
   }
 }
 
@@ -202,6 +183,7 @@ function applyProgress(exchange: AgentExchange, progress: ExchangeProgress | und
   if (progress.state === 'awaiting_input') exchange.request = progress.request
   exchange.questions = progress.questions
   if (progress.state === 'rate_limited') exchange.rateLimitedUntil = progress.resetsAt
+  if (progress.updateLine) exchange.reply ??= progress.updateLine
 }
 
 export class AgentConversationCards {
@@ -306,7 +288,6 @@ export class AgentConversationCards {
     if (ref) ref.starting = undefined
     exchange.toolCallCount = update.toolCallCount
     exchange.settledAt = update.settledAt
-    index.showUpdateLine(update.sessionId, update.messageId, update.updateLine ?? null, update.settledAt)
   }
 
   private attached(index: CardIndex, update: Extract<AgentConversationUpdate, { phase: 'attached' }>): void {
@@ -342,7 +323,9 @@ const startedSessionInputSchema = z.object({
   agent_provider: agentIdSchema.optional().catch(undefined),
 })
 
-const sessionToolInputSchema = z.object({
+const sessionToolInputSchema = startedSessionInputSchema.extend({
+  task: z.string().optional(),
+  task_id: z.string().optional(),
   session_id: z.string().optional(),
   message: z.string().optional(),
   sessions: z.array(startedSessionInputSchema).optional().catch(undefined),
@@ -383,12 +366,13 @@ export class TranscriptAgentConversations {
     const input = parseSessionToolInput(toolInput)
 
     if (orchestrationToolOf(toolName) === 'stop_session') {
-      const ref = input.session_id ? this.index.latestCard(input.session_id)?.agentConversationRef : undefined
-      if (ref) ref.closedByAgent = true
+      const card = input.task_id ? this.index.card(input.task_id) : input.session_id ? this.index.latestCard(input.session_id) : undefined
+      const ref = card?.agentConversationRef
+      if (ref && (!input.task_id || ref.exchanges.at(-1)?.messageId === input.task_id)) ref.closedByAgent = true
       return
     }
     if (isSessionStartTool(toolName)) {
-      this.openStarted(input.sessions ?? [], results, timestamp)
+      this.openStarted(input.sessions ?? [{ ...input, prompt: input.task }], results, timestamp)
       return
     }
     const result = results[0]
@@ -405,16 +389,7 @@ export class TranscriptAgentConversations {
       })
       applyProgress(exchange, result?.progress)
       this.settleWaited(exchange, result, timestamp)
-      this.showWaitingLine(input.session_id, result, timestamp)
     }
-  }
-
-  private showWaitingLine(sessionId: string, result: AgentConversationResultProjection | undefined, timestamp: number): void {
-    this.index.showUpdateLine(sessionId, result?.messageId, result?.progress?.updateLine ?? null, timestamp, true)
-  }
-
-  finish(): void {
-    this.index.showWaitingLines()
   }
 
   private openStarted(sessions: readonly z.infer<typeof startedSessionInputSchema>[], results: readonly AgentConversationResultProjection[], timestamp: number): void {
@@ -435,7 +410,6 @@ export class TranscriptAgentConversations {
       })
       applyProgress(exchange, result.progress)
       this.settleWaited(exchange, result, timestamp)
-      this.showWaitingLine(result.sessionId, result, timestamp)
     }
   }
 
@@ -461,7 +435,6 @@ export class TranscriptAgentConversations {
     if (ref && report.provider) ref.provider = report.provider
     settle(exchange, report)
     exchange.settledAt = timestamp
-    this.index.showUpdateLine(report.sessionId, report.messageId, report.updateShown ? updateLineOf(report.reply) : null, timestamp)
     for (const messageId of report.alsoMessageIds ?? []) {
       const answered = this.index.exchange(messageId, report.sessionId)
       if (!answered) continue

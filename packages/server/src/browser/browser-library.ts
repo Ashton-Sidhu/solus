@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { browserLibrarySchema, browserWebUrl, pageBookmark, type Bookmark, type LibraryCollection, type LibraryRequest, type LibraryResult, type LibraryScope } from '@solus/contracts/browser-library'
 import { BROWSER_DEFAULT_PROFILE_ID, type BrowserPage } from '@solus/contracts/browser-types'
@@ -11,6 +12,7 @@ const row = z.object({
   favorite: z.number(), visits: z.number(), updated_at: z.number(),
 })
 const size = 40
+const faviconRow = z.object({ favicon: z.string() }).nullish()
 
 function scopeOf(collection: LibraryCollection, scope: LibraryScope): string {
   if (collection === 'project') {
@@ -26,7 +28,7 @@ const write = `INSERT INTO browser_library
   (created_by, collection, scope, url, title, folder, description, favorite, visits, updated_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
 
-export function recordVisit(page: BrowserPage, collection: 'history' | 'closed') {
+export async function recordVisit(page: BrowserPage, collection: 'history' | 'closed', readFavicon?: () => Promise<string | undefined>) {
   if (page.temporaryId || !page.ownerKey || page.openerPageId || page.target.kind !== 'url' || page.loadState !== 'ready') return
   const address = browserWebUrl(page.url)
   if (!address) return
@@ -38,10 +40,19 @@ export function recordVisit(page: BrowserPage, collection: 'history' | 'closed')
   const key = [page.ownerKey, collection, scope]
   try {
     const db = getDb()
+    const now = Date.now()
     db.prepare(write + ` ON CONFLICT DO UPDATE SET title=excluded.title, visits=visits+1, updated_at=excluded.updated_at`)
-      .run(...key, url.href, pageBookmark(url.href, page.title).title, '', '', 0, Date.now())
+      .run(...key, url.href, pageBookmark(url.href, page.title).title, '', '', 0, now)
     db.prepare(`DELETE FROM browser_library WHERE rowid IN (SELECT rowid FROM browser_library WHERE ${identity} ORDER BY updated_at DESC LIMIT -1 OFFSET ?)`)
       .run(...key, collection === 'closed' ? 25 : 5000)
+    const favicon = readFavicon && await Promise.race([
+      readFavicon().catch(() => undefined),
+      delay(1500, undefined, { ref: false }),
+    ])
+    if (favicon) {
+      db.prepare(`UPDATE browser_library SET favicon = ? WHERE ${identity} AND url = ? AND updated_at = ?`)
+        .run(favicon, ...key, url.href, now)
+    }
     return page.ownerKey
   } catch {
     log.warn('browser_visit_unavailable')
@@ -75,17 +86,34 @@ export function browserLibrary(owner: string, input: LibraryRequest): LibraryRes
   if (!collection && request.projectId) groups.push('project')
   const clauses = groups.map(() => '(collection = ? AND scope = ?)').join(' OR ')
   const term = (request.query ?? '').trim().toLowerCase()
+  const start = action.kind === 'list' && action.startPage
+  // Each earlier section can hide six duplicate URLs from this section.
+  const limit = start ? 18 : size
   const rows = db.prepare(`SELECT collection, url, title, folder, description, favorite, visits, updated_at FROM browser_library
     WHERE created_by = ? AND (${clauses}) AND (? = '' OR instr(lower(title || ' ' || url || ' ' || folder || ' ' || description), ?) > 0)
     ORDER BY favorite DESC, collection='project' DESC, collection='history' ASC,
       instr(lower(title), ?) = 1 DESC, updated_at DESC, url LIMIT ? OFFSET ?`)
-    .all(owner, ...groups.flatMap(group => [group, scopeOf(group, request)]), term, term, term, size + 1, request.offset ?? 0)
-  return {
-    more: rows.length > size,
-    items: row.array().parse(rows.slice(0, size)).map(({ updated_at, favorite, ...item }) => ({
-      ...item, favorite: !!favorite, updatedAt: updated_at,
-    })),
+    .all(owner, ...groups.flatMap(group => [group, scopeOf(group, request)]), term, term, term, limit + 1, request.offset ?? 0)
+  const items = row.array().parse(rows.slice(0, limit)).map(({ updated_at, favorite, ...item }) => ({
+    ...item, favorite: !!favorite, updatedAt: updated_at,
+  }))
+  const result: LibraryResult = { more: rows.length > limit, items }
+  if (start) result.favicons = startFavicons(owner, request, items)
+  return result
+}
+
+function startFavicons(owner: string, request: LibraryRequest, items: LibraryResult['items']) {
+  const icons: Record<string, string> = {}
+  const scope = scopeOf('history', request)
+  const origins = new Set(items.filter(item => request.collection || item.favorite).map(item => new URL(item.url).origin))
+  const lookup = getDb().prepare(`SELECT favicon FROM browser_library WHERE ${identity}
+    AND url >= ? AND url < ? AND favicon IS NOT NULL ORDER BY updated_at DESC LIMIT 1`)
+  for (const origin of origins) {
+    // Match the exact origin including port using the library's URL index.
+    const icon = faviconRow.parse(lookup.get(owner, 'history', scope, origin + '/', origin + '/\uffff'))
+    if (icon) icons[origin] = icon.favicon
   }
+  return icons
 }
 
 export function importBookmarks(owner: string, bookmarks: readonly Bookmark[], mirror: boolean) {

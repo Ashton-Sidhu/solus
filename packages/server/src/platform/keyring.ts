@@ -3,8 +3,8 @@ import { createHash } from 'crypto'
 import { existsSync } from 'fs'
 
 /**
- * The key store of the operating system, for a host that is not the desktop app
- * (docs/plans/password-vault.md §4.2). It keeps one text per account, under a
+ * The key store of the operating system, for a host that is not the desktop app.
+ * It keeps one text per account, under a
  * service that names this host's data folder, so two servers of one OS user keep
  * apart.
  *

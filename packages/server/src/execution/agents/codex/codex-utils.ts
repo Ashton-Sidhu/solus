@@ -1,3 +1,4 @@
+import { codexSoundOutput, isCodexSound } from './codex-sound'
 import { cutText, cutTextEnd } from '@solus/contracts/text-cut'
 import { createReadStream, existsSync, writeFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
@@ -576,6 +577,19 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
       toolName,
       toolId: item.id,
       toolInput: JSON.stringify({ path: codexImageArtifactPath(item) ?? undefined }),
+      timestamp,
+    }
+  }
+
+  if (isCodexSound(item)) {
+    const media = codexSoundOutput(item)
+    return {
+      role: 'tool',
+      content: '',
+      toolName,
+      toolId: item.id,
+      toolStatus: media.toolLeftOut ? 'error' : 'completed',
+      ...media,
       timestamp,
     }
   }

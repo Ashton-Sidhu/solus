@@ -4,7 +4,7 @@ import { resolveSnoozePresets, type SnoozePreset } from "@solus-mobile/lib/clien
 import { minuteTick } from "@solus-mobile/lib/clock";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useGT, useMessages } from "gt-react-native";
-import { createContext, use, useMemo, type ComponentProps } from "react";
+import { createContext, createElement, use, useMemo, type ComponentProps, type PropsWithChildren } from "react";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { minuteTickToEpochMs } from "../../lib/clock";
@@ -60,7 +60,13 @@ export interface SessionListRowScope {
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
 }
 
-export const SessionListRowScopeContext = createContext<SessionListRowScope | null>(null);
+const SessionListRowScopeContext = createContext<SessionListRowScope | null>(null);
+export const SessionListVisibleContext = createContext(true);
+
+export function SessionListRowProvider({ visible, scope, children }: PropsWithChildren<{ visible: boolean; scope: SessionListRowScope }>) {
+  return createElement(SessionListVisibleContext, { value: visible },
+    createElement(SessionListRowScopeContext, { value: scope }, children));
+}
 
 export function useSessionListRowScope(): SessionListRowScope {
   const scope = use(SessionListRowScopeContext);

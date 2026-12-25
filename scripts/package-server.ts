@@ -225,7 +225,7 @@ async function installServerDependencies(target: Target, staging: string, workDi
   const installDir = join(workDir, 'server-dependencies')
   mkdirSync(installDir, { recursive: true })
   writeFileSync(join(installDir, 'package.json'), '{ "private": true }\n')
-  const packages = ['@ff-labs/fff-node', 'ffi-rs', 'libheif-js', 'jpeg-js', 'pngjs', '@1password/sdk'].map((name) =>
+  const packages = ['@ff-labs/fff-node', 'ffi-rs', 'libheif-js', 'jpeg-js', 'pngjs', '@1password/sdk', 'ajv', 'ajv-formats'].map((name) =>
     `${name}@${JSON.parse(readFileSync(join(repoRoot, 'node_modules', name, 'package.json'), 'utf8')).version}`)
   const npm = target.platform === 'win32'
     ? { command: join(staging, 'bin', 'node.exe'), args: [join(workDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')] }

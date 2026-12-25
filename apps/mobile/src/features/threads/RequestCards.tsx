@@ -22,6 +22,7 @@ import type {
 } from "@solus-mobile/features/conversation/conversation-store";
 import type { PendingQuestion } from "@solus-mobile/features/conversation/lib/pending-requests";
 import { PlanCard } from "./PlanCard";
+import { AgentAuthCard } from "./AgentAuthCard";
 
 function McpPipDock({ store }: { store: ConversationStore }) {
   const keyboardVisible = useKeyboardState((state) => state.height > 0);
@@ -44,6 +45,7 @@ export function RequestCards({ store, draft }: { store: ConversationStore; draft
   return (
     <>
       <McpPipDock store={store} />
+      <AgentAuthCard store={store} />
       {fileChips.length || pendingFileCount ? (
         <View className="flex-row flex-wrap gap-2 px-4">
           {fileChips.map((a) => (

@@ -303,14 +303,14 @@ export const updateConfigAgentTool: AgentTool = {
 export const readThemeAgentTool: AgentTool = {
   name: 'solus_theme_read',
   description:
-    "Read how to restyle Solus itself: its color tokens, its stable CSS selectors, and the person's current `themeMode` and `themeCss`. Call it before you change the theme CSS with solus_theme_update, and only when the person asks to change how Solus looks.",
+    "Read how to restyle Solus itself: its color tokens, its stable CSS selectors, and the person's current `themeMode`, `colorTheme`, and `themeCss`. Call it before you change the theme CSS with solus_theme_update, and only when the person asks to change how Solus looks.",
   inputFields: {} as const,
   requiresApproval: false,
   execute: async (_input, context) => {
     if (!toolHost) return { ok: true, text: JSON.stringify({ current: { unavailable: NO_PERSON }, guide: THEME_GUIDE }) }
     const { reply } = await toolHost.personal(context.sessionId(), {})
     const current = reply.ok
-      ? { themeMode: reply.settings.themeMode ?? DEFAULT_PERSONAL_SETTINGS.themeMode, themeCss: reply.settings.themeCss ?? '' }
+      ? { themeMode: reply.settings.themeMode ?? DEFAULT_PERSONAL_SETTINGS.themeMode, colorTheme: reply.settings.colorTheme ?? DEFAULT_PERSONAL_SETTINGS.colorTheme, themeCss: reply.settings.themeCss ?? '' }
       : { unavailable: reply.error }
     return { ok: true, text: JSON.stringify({ current, guide: THEME_GUIDE }) }
   },
@@ -319,20 +319,22 @@ export const readThemeAgentTool: AgentTool = {
 export const updateThemeAgentTool: AgentTool = {
   name: 'solus_theme_update',
   description:
-    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `css` replaces their custom theme CSS (solus_theme_read first; empty removes it). It syncs to all their clients.",
+    "Change how Solus looks, only when the person asks. `appearance`: light, dark, or system. `colorTheme`: the light and dark theme IDs from solus_theme_read. `css` replaces their custom theme CSS (solus_theme_read first; empty removes it). It syncs to all their clients.",
   inputFields: {
     appearance: PERSONAL_SETTING_SCHEMAS.themeMode.optional(),
+    colorTheme: PERSONAL_SETTING_SCHEMAS.colorTheme.optional(),
     css: PERSONAL_SETTING_SCHEMAS.themeCss.optional(),
   },
   requiresApproval: false,
-  execute: async ({ appearance, css }, context) => {
-    if (appearance === undefined && css === undefined) return { ok: false, text: 'Name appearance, css, or both.' }
+  execute: async ({ appearance, colorTheme, css }, context) => {
+    if (appearance === undefined && colorTheme === undefined && css === undefined) return { ok: false, text: 'Name appearance, colorTheme, css, or more than one.' }
     if (!toolHost) return { ok: false, text: NO_PERSON }
     const settings: PersonalSettingsDocument = {}
     if (appearance !== undefined) settings.themeMode = appearance
+    if (colorTheme !== undefined) settings.colorTheme = colorTheme
     if (css !== undefined) settings.themeCss = css
     const { reply } = await toolHost.personal(context.sessionId(), { settings })
     if (!reply.ok) return { ok: false, text: reply.error }
-    return { ok: true, text: JSON.stringify({ themeMode: reply.settings.themeMode ?? DEFAULT_PERSONAL_SETTINGS.themeMode, themeCssCharacters: (reply.settings.themeCss ?? '').length }) }
+    return { ok: true, text: JSON.stringify({ themeMode: reply.settings.themeMode ?? DEFAULT_PERSONAL_SETTINGS.themeMode, colorTheme: reply.settings.colorTheme ?? DEFAULT_PERSONAL_SETTINGS.colorTheme, themeCssCharacters: (reply.settings.themeCss ?? '').length }) }
   },
 }

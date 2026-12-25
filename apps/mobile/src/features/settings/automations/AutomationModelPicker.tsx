@@ -1,4 +1,5 @@
 import { automationAgents } from "@solus/client-core/model-picker-agents";
+import { managedModeDenial } from "@solus/contracts/managed-permission-modes";
 import { agentProjectInstance } from "@solus/contracts/provider-instance-models";
 import {
   useNavigation,
@@ -99,7 +100,7 @@ function Picker({
           mode,
           disabledReason: agent?.capabilities?.permissions === false
             ? "This provider controls its own permissions."
-            : policy.modeDenial(mode)?.message,
+            : policy.modeDenial(mode)?.message ?? managedModeDenial(agentId, agent?.capabilities, mode) ?? undefined,
         }));
       }}
       onUpdatePermissionMode={(mode) => {

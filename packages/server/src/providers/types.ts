@@ -12,6 +12,8 @@ import type {
   PrFilterChoice,
   PrLabel,
   PrListPage,
+  PrListRevision,
+  PrListStat,
   PrReviewer,
   PrPendingWorkflowRun,
   PrReviewerCandidate,
@@ -193,6 +195,11 @@ export interface ReviewProvider {
   agentMergePullRequest?(repo: RepoRef, pullRequest: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']>
   agentLinkedPullRequests?(repo: RepoRef, numbers: number[]): Promise<Map<number, AgentLinkedPullRequest | null>>
   forCheckout?(cwd: string): ReviewProvider
+  preparePullRequestList(
+    requests: PrPageRequest[],
+    filter: PrFilter | undefined,
+  ): Promise<{ viewer: string; pages?: Array<PrListPage | null> }>
+  listPullRequestStats(repo: RepoRef, revisions: PrListRevision[]): Promise<PrListStat[]>
   listPullRequestPages(
     requests: PrPageRequest[],
     filter: PrFilter | undefined,
@@ -267,6 +274,7 @@ export interface ReviewProvider {
   setFilesViewed(repo: RepoRef, number: number, changes: PrViewedFileChange[]): Promise<void>
   listPullRequestFileStats(repo: RepoRef, number: number): Promise<ChangedFileStat[]>
   getViewer(repo?: RepoRef): Promise<string>
+  accountKey(repo: RepoRef): string
   getViewerProfile(): Promise<ProviderViewer>
   listRepositories(): Promise<ProviderRepository[]>
 }

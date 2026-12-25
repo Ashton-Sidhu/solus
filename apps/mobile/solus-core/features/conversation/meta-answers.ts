@@ -22,8 +22,6 @@ export const selectProjectRoot = (meta: ConversationMeta) => meta.run.projectRoo
 export const selectAgents = (meta: ConversationMeta) => meta.runOptions.agents
 export const selectHistory = (meta: ConversationMeta) => meta.history
 export const selectHistoryGapOrdinal = (meta: ConversationMeta) => meta.historyGapOrdinal
-export const selectHasOpeningPage = (meta: ConversationMeta) => meta.hasOpeningPage
-export const selectCanFillOpeningHistory = (meta: ConversationMeta) => meta.canFillOpeningHistory
 export const selectSessionFolders = (meta: ConversationMeta) => meta.sessionFolders
 export const selectHasPendingText = (meta: ConversationMeta) => meta.pendingText !== null
 export const selectAttachments = (meta: ConversationMeta) => meta.attachments

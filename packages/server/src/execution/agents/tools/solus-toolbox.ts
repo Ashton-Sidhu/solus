@@ -3,11 +3,12 @@ import { createHostAgentTool, deleteHostAgentTool, restartHostAgentTool, startHo
 import { checkHostAgentTool, listHostsAgentTool, updateHostAgentTool } from './host-tools'
 import { createShareLinkAgentTool, readSharingAgentTool, removeShareLinkAgentTool, shareAgentTool } from './sharing-tools'
 import { listOrganizationMembersAgentTool, readOrganizationPolicyAgentTool, updateOrganizationPolicyAgentTool } from './organization-tools'
-import { startSessionsAgentTool } from './start-sessions-tool'
+import { delegateTaskAgentTool, startSessionsAgentTool } from './start-sessions-tool'
 import { queueSessionAgentTool } from './session-queue-tool'
 import { listSessionsAgentTool } from './session-list-tool'
 import { forkSessionAgentTool } from './session-fork-tool'
 import { continueOnHostAgentTool } from './continue-on-host-tool'
+import { productFeedbackAgentTool } from './product-feedback-tool'
 import { linkAgentTool, listLinksAgentTool, unlinkAgentTool } from './session-link-tools'
 import { deviceCloseAgentTool, deviceInstallAgentTool, deviceListAgentTool, deviceOpenAgentTool, deviceScreenshotAgentTool } from '../../../devices/device-tools'
 import {
@@ -30,6 +31,8 @@ import {
   searchSessionsAgentTool,
   sendSessionAgentTool,
   stopSessionAgentTool,
+  taskStatusAgentTool,
+  taskCancelAgentTool,
 } from './session-tools'
 import {
   commentDocumentAgentTool,
@@ -50,34 +53,13 @@ import { connectIntegrationAgentTool } from '../../../integrations/connect-integ
 import { readMcpServersAgentTool, updateMcpServerAgentTool } from '../../../integrations/mcp-server-tools'
 import { queryInsightsAgentTool } from './insights-tools'
 import {
-  browserAppearanceAgentTool,
-  browserClickAgentTool,
-  browserDialogAgentTool,
-  browserDragAgentTool,
-  browserCloseAgentTool,
-  browserEvaluateAgentTool,
-  browserHoverAgentTool,
-  browserNavigateAgentTool,
-  browserOpenAgentTool,
-  browserPressAgentTool,
-  browserRecordStartAgentTool,
-  browserRecordStopAgentTool,
-  browserResizeAgentTool,
-  browserScrollAgentTool,
-  browserSelectAgentTool,
-  browserSnapshotAgentTool,
   browserStatusAgentTool,
-  browserBookmarksAgentTool,
-  browserFindAgentTool,
-  browserCapabilitiesAgentTool,
-  browserHistoryAgentTool,
-  browserTabsAgentTool,
-  browserDownloadsAgentTool,
-  browserProfilesAgentTool,
-  browserPermissionsAgentTool,
-  browserTypeAgentTool,
-  browserUploadAgentTool,
-  browserWaitForAgentTool,
+  browserNavigateAgentTool,
+  browserSnapshotAgentTool,
+  browserActAgentTool,
+  browserManageAgentTool,
+  browserRecordAgentTool,
+  browserEvaluateAgentTool,
 } from '../../../browser/browser-tools'
 import { readConfigAgentTool, readThemeAgentTool, updateConfigAgentTool, updateThemeAgentTool } from './config-tools'
 import { attachFolderAgentTool } from './folder-tools'
@@ -86,7 +68,6 @@ import { deleteProjectAgentTool, listProjectsAgentTool, readProjectAgentTool } f
 import { checkoutStatusAgentTool, moveCheckoutAgentTool } from './worktree-tools'
 import { pullRequestTools } from './pull-request-tools'
 import { pullRequestGuideTools } from './pull-request-guide-tools'
-import { pullRequestArtifactTools } from './pull-request-artifact-tools'
 import { watchPullRequestAgentTool } from './pull-request-watch-tool'
 import { organizeSessionAgentTool } from './session-organize-tool'
 import { backgroundWaitAgentTool } from './background-wait-tool'
@@ -170,33 +151,12 @@ export const solusToolbox = {
   },
   browser: {
     status: browserStatusAgentTool,
-    bookmarks: browserBookmarksAgentTool,
-    find: browserFindAgentTool,
-    capabilities: browserCapabilitiesAgentTool,
-    history: browserHistoryAgentTool,
-    tabs: browserTabsAgentTool,
-    downloads: browserDownloadsAgentTool,
-    profiles: browserProfilesAgentTool,
-    permissions: browserPermissionsAgentTool,
-    open: browserOpenAgentTool,
-    close: browserCloseAgentTool,
     navigate: browserNavigateAgentTool,
-    resize: browserResizeAgentTool,
-    setAppearance: browserAppearanceAgentTool,
     snapshot: browserSnapshotAgentTool,
-    recordStart: browserRecordStartAgentTool,
-    recordStop: browserRecordStopAgentTool,
-    click: browserClickAgentTool,
-    hover: browserHoverAgentTool,
-    type: browserTypeAgentTool,
-    select: browserSelectAgentTool,
-    press: browserPressAgentTool,
-    scroll: browserScrollAgentTool,
-    drag: browserDragAgentTool,
-    upload: browserUploadAgentTool,
-    dialog: browserDialogAgentTool,
+    act: browserActAgentTool,
+    manage: browserManageAgentTool,
+    record: browserRecordAgentTool,
     evaluate: browserEvaluateAgentTool,
-    waitFor: browserWaitForAgentTool,
   },
   devices: {
     list: deviceListAgentTool,
@@ -213,6 +173,9 @@ export const solusToolbox = {
     search: searchSessionsAgentTool,
     read: readSessionAgentTool,
     exchange: readSessionExchangeAgentTool,
+    delegate: delegateTaskAgentTool,
+    status: taskStatusAgentTool,
+    cancel: taskCancelAgentTool,
     start: startSessionsAgentTool,
     send: sendSessionAgentTool,
     stop: stopSessionAgentTool,
@@ -221,10 +184,10 @@ export const solusToolbox = {
     list: listSessionsAgentTool,
     fork: forkSessionAgentTool,
     continueOnHost: continueOnHostAgentTool,
+    productFeedback: productFeedbackAgentTool,
     watchPullRequest: watchPullRequestAgentTool,
     ...pullRequestTools,
     ...pullRequestGuideTools,
-    ...pullRequestArtifactTools,
     unlink: unlinkAgentTool,
     listLinks: listLinksAgentTool,
     link: linkAgentTool,

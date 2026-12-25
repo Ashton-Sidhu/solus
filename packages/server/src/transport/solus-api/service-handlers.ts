@@ -123,7 +123,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
     if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
     const page = find?.page ?? await readHistoryThroughEntry(
-      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId,
+      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId, request.compactTurns,
     )
     const until = find?.until ?? cursor.at
     const [turnDiffs, activity] = await Promise.all([

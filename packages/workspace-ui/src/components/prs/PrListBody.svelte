@@ -140,6 +140,7 @@
         {/snippet}
         <PrListRow
           row={item.row}
+          {stored}
           selected={rowSelected}
           leading={canReview ? reviewCheckbox : undefined}
           stack={item.row.stack ? stackChip : undefined}

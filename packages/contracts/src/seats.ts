@@ -13,6 +13,8 @@ export type Seat =
 
 export const HOST_LOGIN_SEAT: Seat = { kind: 'host-login' }
 
+export const googleApiKeySchema = z.string().regex(/^[A-Za-z0-9_.-]{10,512}$/)
+
 export const seatProviderSchema = z.enum(['claude-code', 'codex', 'antigravity'])
 export type SeatProvider = z.infer<typeof seatProviderSchema>
 

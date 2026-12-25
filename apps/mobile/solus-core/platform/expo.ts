@@ -1,4 +1,4 @@
-import { Appearance, AppState, Platform } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import * as SecureStore from 'expo-secure-store'
 import * as WebBrowser from 'expo-web-browser'
 import * as Crypto from 'expo-crypto'
@@ -101,7 +101,6 @@ function settingsSyncEnvironment(): DocumentSyncEnvironment {
 }
 
 export const expoPlatform: PlatformAdapters = {
-  isIOS: Platform.OS === 'ios',
   preferSavedRouteOrder: Platform.OS === 'android',
   storage,
   secrets,
@@ -122,7 +121,6 @@ export const expoPlatform: PlatformAdapters = {
   },
   deviceLabel: deviceLabel(),
   uuid,
-  applyAppearance: (mode) => Appearance.setColorScheme(mode === 'system' ? 'unspecified' : mode),
   settingsSyncEnvironment: settingsSyncEnvironment(),
   appVersion: nativeApplicationVersion ?? '0.0.0',
   scanLocalNetwork,

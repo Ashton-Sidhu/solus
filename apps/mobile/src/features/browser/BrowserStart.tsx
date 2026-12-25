@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Image, Pressable, ScrollView, View } from "react-native";
 import type { Icon } from "@tabler/icons-react-native/types";
 import IconBrandAppleFilled from "@tabler/icons-react-native/IconBrandAppleFilled";
 import IconBrandGithubFilled from "@tabler/icons-react-native/IconBrandGithubFilled";
@@ -107,7 +107,9 @@ function StartLinks({ hostId, projectId, onOpen }: {
                   onPress={() => onOpen(item.url)}
                 >
                   <View className="size-9 items-center justify-center rounded-[10px] bg-subtle">
-                    {Logo ? (
+                    {item.favicon ? (
+                      <Image source={{ uri: item.favicon }} className="size-[22px]" />
+                    ) : Logo ? (
                       <Logo size={22} color={themeVariables["--color-foreground"]} />
                     ) : (
                       <AppText className="font-semibold">{card.initial}</AppText>

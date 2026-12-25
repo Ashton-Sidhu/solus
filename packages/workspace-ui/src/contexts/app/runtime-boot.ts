@@ -24,6 +24,7 @@ import { startActivityLeaseHeartbeat } from '@solus/client-core/activity-lease'
 import { startHostStallToasts } from '../connections/host-stall-toasts'
 import { startHostAvailabilityPrompts } from '../connections/host-availability-prompts'
 import { pairApprovalsStore } from '../connections/pair-approvals.store.svelte'
+import { sharingAccessRoute } from '../../components/connections/lib/sharing-access'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
 import { isSolusApiId } from '@solus/contracts/uplink'
 import { listedSessionTarget, sessionRecordTarget } from '../workspace/session-loader'
@@ -226,7 +227,10 @@ export function initializeRuntime(
     answer: (hostId, answer) => { session.settings.setPersonal('foundHostAnswers', { ...personal.values.foundHostAnswers, [hostId]: answer }) },
   })
 
-  const stopPairApprovals = pairApprovalsStore.start()
+  const stopPairApprovals = pairApprovalsStore.start({
+    openReview: (serverId) => session.router.navigate(sharingAccessRoute(serverId), { replace: false }),
+    alertChannels: () => session.settings.notifications.channels,
+  })
 
   startActivityLeaseHeartbeat()
   return () => {

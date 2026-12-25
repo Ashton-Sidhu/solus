@@ -2,8 +2,6 @@
 
 The mobile app is Solus code. It started from the T3 Code mobile app (MIT, see `LICENSE`), but it does not follow upstream. Do not keep code, types, or behavior because T3 has it.
 
-Read `docs/plans/mobile-native.md` from the repository root before you change this app. It has the target structure, the vocabulary, the store pattern, and the order of the conversion.
-
 ## Structure
 
 - `solus-core/` is the data layer: plain class stores with listeners, typed with `@solus/contracts` and `@solus/client-core`. It has no React Native screen code.
@@ -22,5 +20,6 @@ Read `docs/plans/mobile-native.md` from the repository root before you change th
 
 ## Checks
 
-- The typecheck is the gate: `pnpm run typecheck` in `apps/mobile` (the TypeScript checker of the repository root, `../../node_modules/.bin/tsc --noEmit -p tsconfig.json`; run `bun install` at the root first). The error count must not go up. The errors that remain are in the root packages `packages/{contracts,client-core,document-model}`, which this config checks with `noUncheckedIndexedAccess`.
-- The typecheck does not prove behavior. State in your report what needs a build on a device.
+- The typecheck is the gate: `npm run typecheck` in `apps/mobile` (the TypeScript checker of the repository root, `../../node_modules/.bin/tsc --noEmit -p tsconfig.json`; run `bun install` at the root first), or `bun run check apps/mobile/<paths>` from the root, which also lints. The error count must not go up. The errors that remain are in the root packages `packages/{contracts,client-core,document-model}`, which this config checks with `noUncheckedIndexedAccess`. `bun run lint:mobile` lints the whole app.
+- The typecheck does not prove behavior. Verify user-visible changes on a simulator or emulator with the [run-mobile skill](../../.claude/skills/run-mobile/SKILL.md): it opens a device in the Solus Devices pane, runs the dev client against the seeded `bun run dev:headless` backend, and pairs it. State in your report what still needs a physical device or a release build.
+- Read [Mobile development lifecycle](../../docs/internals/13_mobile-development.md) before editing a native module or `app.config.ts`.

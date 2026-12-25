@@ -8,6 +8,7 @@ import type { SettingsPageTarget } from "./components/settings-page-targets";
 const SETTINGS_SEARCH_TERMS = {
   SettingsAgentProfile: ["skills", "MCP servers", "data connectors", "Atlassian", "model instructions", "Codex tool approvals", "always allow", "revoke"],
   SettingsSolusAccount: [
+    msg("services", { $context: "settings search keyword" }),
     msg("sign in", { $context: "settings search keyword" }),
     msg("sign out", { $context: "settings search keyword" }),
     msg("login", { $context: "settings search keyword" }),

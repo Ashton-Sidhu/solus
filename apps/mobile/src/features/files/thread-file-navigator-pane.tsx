@@ -17,6 +17,7 @@ export function ThreadFileNavigatorPane(props: {
   readonly otherFolders?: string;
   readonly selectedPath: string | null;
   readonly onSelectFile: (path: string) => void;
+  readonly onOpenFileInNewScreen?: (path: string) => void;
 }) {
   const gt = useGT();
   const workspaceKey = JSON.stringify([props.environmentId, props.cwd]);
@@ -63,6 +64,7 @@ export function ThreadFileNavigatorPane(props: {
         tree?.select(path);
         props.onSelectFile(path);
       }}
+      onOpenFileInNewScreen={props.onOpenFileInNewScreen}
     />
   );
 

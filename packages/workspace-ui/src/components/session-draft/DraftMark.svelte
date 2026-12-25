@@ -95,4 +95,9 @@
     --draft-mark-near: color-mix(in oklch, #4c5bd4 50%, transparent);
     --draft-mark-far: color-mix(in oklch, #7b5ea7 50%, transparent);
   }
+
+  :global([data-gradient-theme]) .draft-mark-art[data-scene] {
+    --draft-mark-near: color-mix(in oklch, var(--solus-info) 50%, transparent);
+    --draft-mark-far: color-mix(in oklch, var(--solus-accent) 50%, transparent);
+  }
 </style>

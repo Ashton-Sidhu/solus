@@ -398,7 +398,7 @@ export interface AppSecretState {
   label: string
   description: string
   isSet: boolean
-  /** Bound to a vault item: its name and kind, never a value (docs/plans/password-vault.md §7.3). Null for a typed value or none. */
+  /** Bound to a vault item: its name and kind, never a value. Null for a typed value or none. */
   item: { id: string; name: string; kind: 'saved' | 'linked'; field: string } | null
 }
 

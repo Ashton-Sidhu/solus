@@ -85,7 +85,7 @@ async function materializeManagedPrCheckout(
 
   const cloneUrl = options.cloneUrl ?? githubCloneUrl(repo)
   const isHttps = cloneUrl.startsWith('https://')
-  const credentials = isHttps ? await githubCredentials().chain(repo.host) : []
+  const credentials = isHttps ? await githubCredentials().chain(repo.host, undefined, `${repo.owner}/${repo.repo}`) : []
   for (let attempt = 0; ; attempt++) {
     const credential = credentials[attempt]
     const { args: authArgs, env } = gitCommandAuth({ isHttps, token: credential?.token ?? null })

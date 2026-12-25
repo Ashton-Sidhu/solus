@@ -55,6 +55,7 @@ export function splitResponseText(text: string) {
 type TextChunk = Extract<NormalizedEvent, { type: 'text_chunk' }>
 interface BufferedResponse {
   text: string
+  messageId?: string
   mode: ResponseStreamingMode
   lastDeliveredAt?: number
   parentToolUseId?: string
@@ -71,8 +72,9 @@ export class ResponseTextBuffer {
     const key = event.parentToolUseId ?? ''
     let entry = entries.get(key)
     const output: NormalizedEvent[] = []
-    if (!entry) {
-      entry = { text: '', mode, split: createSplitState() }
+    if (!entry || entry.messageId !== event.messageId) {
+      if (entry) output.push(this.chunk(entry, entry.text, false))
+      entry = { text: '', messageId: event.messageId, mode, split: createSplitState() }
       if (event.parentToolUseId) entry.parentToolUseId = event.parentToolUseId
       entries.set(key, entry)
       if (!event.parentToolUseId) output.push({ type: 'text_pending' })
@@ -130,6 +132,7 @@ export class ResponseTextBuffer {
 
   private chunk(entry: BufferedResponse, text: string, streaming: boolean): TextChunk {
     const event: TextChunk = { type: 'text_chunk', text }
+    if (entry.messageId) event.messageId = entry.messageId
     if (entry.mode === 'paragraph') event.streaming = streaming
     if (entry.parentToolUseId) event.parentToolUseId = entry.parentToolUseId
     return event

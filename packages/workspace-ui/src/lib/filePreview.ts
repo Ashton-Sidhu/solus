@@ -9,6 +9,7 @@ export const FILE_PREVIEW_EVENT = "solus:preview-file";
 
 export interface FilePreviewRequest {
   path: string;
+  dialog?: boolean;
   line?: number;
   tabId?: string;
   mediaKind?: "image" | "video";
@@ -39,6 +40,7 @@ export function parseFileHref(href: string): FilePreviewRequest | null {
     return null;
   }
 
+  const lineAnchor = /#L(\d+)(?:C\d+)?(?:-L?\d+)?$/i.exec(href);
   let rawPath = href;
   if (href.startsWith("file://")) {
     try {
@@ -51,7 +53,8 @@ export function parseFileHref(href: string): FilePreviewRequest | null {
   rawPath = decodePath(rawPath.split(/[?#]/, 1)[0] ?? "");
   if (!rawPath) return null;
 
-  return splitFileLine(rawPath);
+  const target = splitFileLine(rawPath);
+  return lineAnchor ? { ...target, line: Number(lineAnchor[1]) } : target;
 }
 
 export function requestFilePreview(request: FilePreviewRequest) {
@@ -61,5 +64,5 @@ export function requestFilePreview(request: FilePreviewRequest) {
       detail: request,
     }),
   );
-  if (owner === window && !request.mediaKind && !filePreviewMediaKind(request.path)) requestInputFocus();
+  if (owner === window && !request.dialog && !request.mediaKind && !filePreviewMediaKind(request.path)) requestInputFocus();
 }
