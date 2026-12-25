@@ -94,7 +94,6 @@ export type SidebarSessionChild = {
   runStartedAt: number
   limitResetsAt?: number
   lastActivityAt: number
-  runnerOffline?: boolean
 }
 
 function placeLabel(projectKey: string, projectId: string | null | undefined): string {
@@ -662,8 +661,6 @@ export class SessionSidebarRows {
     return this.availableRows.find((task) => task.tabIds.includes(tabId)) ?? null
   }
 
-  activeRow: SidebarSession | null = $derived.by(() => this.rowForTab(this.session.activeTabId))
-
   onScreenSessionRowId: string | null = $derived.by(() => this.rowForTab(this.session.onScreenTabId)?.id ?? null)
 
   onScreenRowId: string | null = $derived(
@@ -775,11 +772,6 @@ export class SessionSidebarRows {
   }
 
   activeBranchKey: string = $derived.by(() => environmentBranchKey(
-    this.session.environment.environmentFor(this.session.activeSession?.run),
-    this.session.sessionFor(this.session.activeTabId)?.run,
-  ))
-
-  activeProjectKey: string = $derived.by(() => environmentProjectKey(
     this.session.environment.environmentFor(this.session.activeSession?.run),
     this.session.sessionFor(this.session.activeTabId)?.run,
   ))

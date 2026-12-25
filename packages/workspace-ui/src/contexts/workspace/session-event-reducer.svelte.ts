@@ -59,8 +59,8 @@ export interface SessionEventReducerDeps {
   closePlanModal(): void
   onTurnSettled(sessionId: string, cwd: string | null): void
   onGoalDefined?(sessionId: string): void
-  applyGoalUpdated?(sessionId: string, goal: ThreadGoal): boolean
-  applyGoalCleared?(sessionId: string, threadId: string): void
+  applyGoalUpdated(sessionId: string, goal: ThreadGoal): boolean
+  applyGoalCleared(sessionId: string, threadId: string): void
   onSessionInitialized?(sessionId: string): void
   onLoginRefused?(sessionId: string, session: Session): void
   handlePendingInputSync(session: Session, events: Extract<WireNormalizedEvent, { type: 'pending_input_sync' }>['pendingInputEvents']): void
@@ -647,13 +647,6 @@ export class SessionEventReducer {
             this.settleReply(sessionId, session)
           }
         }
-        if (session.status !== 'interrupted') {
-          if (event.permissionDenials && event.permissionDenials.length > 0) {
-            session.permissionDenied = { tools: event.permissionDenials }
-          } else {
-            session.permissionDenied = null
-          }
-        }
         break
 
       case 'turn_started':
@@ -964,21 +957,12 @@ export class SessionEventReducer {
         this.appendActivity(session, event.activity)
         break
 
-      case 'goal_updated': {
-        const isNewGoal = this.deps.applyGoalUpdated
-          ? this.deps.applyGoalUpdated(sessionId, event.goal)
-          : !session.goal
-        if (!this.deps.applyGoalUpdated) session.goal = event.goal
-        if (isNewGoal) this.deps.onGoalDefined?.(sessionId)
+      case 'goal_updated':
+        if (this.deps.applyGoalUpdated(sessionId, event.goal)) this.deps.onGoalDefined?.(sessionId)
         break
-      }
 
       case 'goal_cleared':
-        if (this.deps.applyGoalCleared) {
-          this.deps.applyGoalCleared(sessionId, event.threadId)
-        } else if (!session.agentSessionId || event.threadId === session.agentSessionId) {
-          session.goal = null
-        }
+        this.deps.applyGoalCleared(sessionId, event.threadId)
         break
 
       case 'plan_rejected': {
@@ -1020,7 +1004,6 @@ export class SessionEventReducer {
           session.isStreamingText = false
           session.permissionQueue = []
           dropBlockingQuestions(session)
-          session.permissionDenied = null
         }
         break
 
@@ -1408,7 +1391,6 @@ export class SessionEventReducer {
     session.isStreamingText = false
     if (session.permissionQueue.length) session.permissionQueue.splice(0, session.permissionQueue.length)
     dropBlockingQuestions(session)
-    session.permissionDenied = null
     const span = this.thinkingSpans.get(session)
     if (span) {
       span.startedAt = undefined

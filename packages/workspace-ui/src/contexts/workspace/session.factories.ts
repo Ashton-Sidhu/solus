@@ -36,7 +36,6 @@ export function makeSession(
     isStreamingText: false,
     permissionQueue: [],
     questionQueue: [],
-    permissionDenied: null,
     outboundPrompts: [],
     rateLimitInfo: null,
     lastResult: null,

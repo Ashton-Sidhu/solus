@@ -172,13 +172,6 @@ export class FoldersStore {
     return local ? { serverId: local.serverId, projectRoot: local.path } : null
   }
 
-  checkoutPathOn(serverId: string, projectKey: string): string | null {
-    const checkout = this.checkoutsOf(projectKey).find((entry) => entry.serverId === serverId)
-    if (checkout) return checkout.projectRoot
-    const local = localProjectParts(projectKey)
-    return local?.serverId === serverId ? local.path : null
-  }
-
   listen(isExecutionHost: (serverId: string) => boolean): () => void {
     const load = (serverId: string) => {
       if (!isExecutionHost(serverId)) return
@@ -267,15 +260,6 @@ export class FoldersStore {
       }
       this.setProjects(checkout.serverId, this.listedFor(checkout.serverId).filter((project) => project.path !== checkout.projectRoot))
     }))
-  }
-
-  async deleteProjectFor(
-    serverId: string,
-    api: Pick<HostApi, 'deleteProject'>,
-    path: string,
-  ): Promise<void> {
-    await api.deleteProject(path)
-    this.setProjects(serverId, this.listedFor(serverId).filter((project) => project.path !== path))
   }
 
   hostIds(): string[] {

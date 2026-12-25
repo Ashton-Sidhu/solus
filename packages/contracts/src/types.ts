@@ -915,7 +915,6 @@ export interface Session {
   isStreamingText: boolean
   permissionQueue: PermissionRequest[]
   questionQueue: QuestionRequest[]
-  permissionDenied: { tools: Array<{ toolName: string; toolUseId: string }> } | null
   outboundPrompts: OutboundPrompt[]
   rateLimitInfo: RateLimitInfo | null
   backgroundWorkRunning?: boolean

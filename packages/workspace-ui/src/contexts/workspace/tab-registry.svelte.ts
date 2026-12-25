@@ -85,15 +85,6 @@ export class TabRegistry {
     if (!this.tabOrder.includes(tabId)) this.tabOrder.push(tabId)
   }
 
-  reorderTab(tabId: string, targetTabId: string): void {
-    if (tabId === targetTabId) return
-    const from = this.tabOrder.indexOf(tabId)
-    if (from === -1 || this.tabOrder.indexOf(targetTabId) === -1) return
-    this.tabOrder.splice(from, 1)
-    const insertAt = this.tabOrder.indexOf(targetTabId)
-    this.tabOrder.splice(insertAt, 0, tabId)
-  }
-
   pruneTabOrder(): void {
     const seen = new Set<string>()
     for (let i = 0; i < this.tabOrder.length; i += 1) {

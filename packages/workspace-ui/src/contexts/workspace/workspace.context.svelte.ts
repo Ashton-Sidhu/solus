@@ -1288,7 +1288,6 @@ export class WorkspaceContext implements SurfaceContext {
     session.isStreamingText = false
     session.permissionQueue = []
     session.questionQueue = []
-    session.permissionDenied = null
     session.outboundPrompts.splice(0, session.outboundPrompts.length)
     session.status = 'idle'
     session.progress = null

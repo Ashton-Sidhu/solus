@@ -597,12 +597,6 @@ function isRouteName(value: string): value is RouteName {
   return Object.prototype.hasOwnProperty.call(ROUTES, value)
 }
 
-export const ROUTE_NAMES = Object.keys(ROUTES).filter(isRouteName)
-
-export function descriptorFor<K extends RouteName>(name: K): RouteDescriptor<K> {
-  return ROUTES[name]
-}
-
 export function sameRoute(a: RouteRef | null, b: RouteRef | null): boolean {
   if (a === b) return true
   if (!a || !b || a.name !== b.name) return false

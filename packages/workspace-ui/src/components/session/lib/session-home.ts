@@ -8,7 +8,6 @@ export interface SessionHomeHosts {
 export interface SessionHomeRow {
   sessionId?: string | null
   serverId: string | null
-  runnerOffline?: boolean
 }
 
 type HomeEntry<Row> = { sessionId: string; homes: Row[] } | { sessionId: null; row: Row }
@@ -43,15 +42,7 @@ export function mergeSessionHomes<Row extends SessionHomeRow>(rows: readonly Row
       ? hosts.newestHostOf?.(entry.sessionId, connectedRunners.map((row) => row.serverId!)) ?? null
       : null
     const connectedRunner = connectedRunners.find((row) => row.serverId === newest) ?? connectedRunners[0]
-    if (connectedRunner) {
-      merged.push(connectedRunner)
-      continue
-    }
-    if (record) {
-      merged.push({ ...record, runnerOffline: true })
-      continue
-    }
-    merged.push(runners[0]!)
+    merged.push(connectedRunner ?? record ?? runners[0]!)
   }
   return merged
 }
