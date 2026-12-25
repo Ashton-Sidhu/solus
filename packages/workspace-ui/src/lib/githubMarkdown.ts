@@ -3,7 +3,6 @@ import { videoMimeType } from "@solus/contracts/media-types";
 const GITHUB_MEDIA_HOSTS = new Set([
   "github.com",
   "githubusercontent.com",
-  "objects.githubusercontent.com",
 ]);
 
 function webUrl(href: string): URL | null {

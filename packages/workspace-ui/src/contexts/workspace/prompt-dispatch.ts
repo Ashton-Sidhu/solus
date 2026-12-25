@@ -252,7 +252,7 @@ export class PromptDispatch {
     }
     const session = this.workspace.sessionFor(tabId)
     const syncFields = session ? this.workspace.runHosts.promptFields(session) : undefined
-    const result = await this.workspace.apiFor(tabId).prompt(await this.sendContext(tabId), {
+    await this.workspace.apiFor(tabId).prompt(await this.sendContext(tabId), {
       ...syncFields,
       prompt: record.payload.prompt,
       displayPrompt: record.payload.displayPrompt || record.text,
@@ -264,7 +264,6 @@ export class PromptDispatch {
       queueAttachments: record.payload.queueAttachments,
       queueAttachmentContext: record.payload.queueAttachmentContext,
     })
-    if (result.disposition === 'duplicate') return
   }
 
   private async sendContext(tabId: string): Promise<IpcContext> {

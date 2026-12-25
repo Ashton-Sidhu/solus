@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Ban, CircleCheck, CircleDashed, RefreshCw, ShieldX, WifiOff } from "@lucide/svelte";
+  import { CircleCheck, CircleDashed, RefreshCw, ShieldX, WifiOff } from "@lucide/svelte";
   import type { RouteState } from "@solus/client-core/host-route-control";
   import * as Tooltip from "../ui/tooltip";
 
   interface Props {
-    state: RouteState;
+    state: Exclude<RouteState, "blocked">;
     label: string;
     size?: number;
   }
@@ -31,7 +31,6 @@
         {:else if state === "connecting"}<RefreshCw {size} />
         {:else if state === "refused" || state === "different-server"}<ShieldX {size} />
         {:else if state === "not-answering"}<WifiOff {size} />
-        {:else if state === "blocked"}<Ban {size} />
         {:else}<CircleDashed {size} />{/if}
       </span>
     {/snippet}

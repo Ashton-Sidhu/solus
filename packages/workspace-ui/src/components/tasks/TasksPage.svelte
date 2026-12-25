@@ -22,7 +22,6 @@
   import {
     getClientShellContext,
     getSurfaceContext,
-    getSessionSidebarStore,
     issueSourcesStore,
     runtime,
     serversStore,
@@ -87,7 +86,6 @@
   }
   const pane = paneActions(() => paneId);
   const store = session.issuesStore;
-  const sessionSidebar = workspace ? getSessionSidebarStore() : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const open = $derived(workspace?.router.at("tasks") ?? true);
@@ -836,7 +834,7 @@
         {selection}
         moveOptions={view.moveOptions}
         onComplete={() => void bulkComplete()}
-        onMarkUnread={sessionSidebar ? () => void bulkMarkUnread() : undefined}
+        onMarkUnread={workspace ? () => void bulkMarkUnread() : undefined}
         onMove={bulkMove}
         onDelete={selectedTasks.some((task) => task.canDelete) ? bulkDelete : undefined}
       />

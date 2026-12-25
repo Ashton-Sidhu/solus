@@ -221,7 +221,7 @@
                 title="Open in Diff tab"
                 onclick={() => onFileJump?.(file.path)}
               >
-                <ArrowSquareOutIcon size={14} weight="bold" />
+                <ArrowSquareOutIcon size={14} />
               </Button>
             {/if}
           {/snippet}

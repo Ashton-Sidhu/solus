@@ -8,7 +8,6 @@
   import {
     getWorkspaceContext,
     getSessionEnvironmentStore,
-    serversStore,
   } from "../../contexts";
   import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import { projectItemIdOf } from "../../contexts/projects/project-items";
@@ -46,7 +45,7 @@
     shouldResetTaskForProjectChange,
     type TaskProjectScope,
   } from "./lib/task-project-scope";
-  import { checkoutGit, checkoutPlace, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, projectIdOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, projectIdOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
   interface Props {
     active: boolean;
     sourceId?: string;
@@ -176,7 +175,6 @@
     checkoutGit(run)?.worktreePath ?? defaultGitContext?.worktreePath ?? null,
   );
   const gitStatusCwd = $derived(worktreePath ?? projectDir);
-  const git = $derived(environmentStore.statusFor(gitServerId, gitStatusCwd));
   const worktrees = $derived(
     environmentStore.refsFor(gitServerId, gitHome.projectRoot ?? env.repoRoot).worktrees,
   );

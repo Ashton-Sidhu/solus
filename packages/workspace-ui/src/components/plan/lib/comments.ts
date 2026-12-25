@@ -51,7 +51,7 @@ export function findMarkElements(
   if (!scrollContainer) return [];
   return [
     ...scrollContainer.querySelectorAll<HTMLElement>(
-      `mark[data-plan-comment="${commentId}"], [data-external-comment="${commentId}"]`,
+      `mark[data-plan-comment="${commentId}"]`,
     ),
   ];
 }

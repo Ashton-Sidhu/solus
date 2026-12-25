@@ -117,7 +117,7 @@
       aria-hidden="true"
       onclick={toggle}
     >
-      <CaretDownIcon size={14} weight="bold" />
+      <CaretDownIcon size={14} />
     </button>
   </Sidebar.GroupLabel>
   {#if !collapsed}

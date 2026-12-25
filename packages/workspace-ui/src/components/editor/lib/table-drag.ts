@@ -1,6 +1,5 @@
 
 export const DRAG_LIFT_PX = 2
-export const DRAG_LIFT_MS = 120
 export const DRAG_SPRING_MS = 180
 export const DRAG_SETTLE_MS = 160
 export const DRAG_THRESHOLD_PX = 3

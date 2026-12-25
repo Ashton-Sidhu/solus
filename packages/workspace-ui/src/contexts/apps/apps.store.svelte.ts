@@ -76,7 +76,6 @@ export type AppRunQuery = Pick<AppRunsRequest, 'state'>
 export type AppStepSourceQuery = Pick<AppStepSourceRequest, 'workflow' | 'step' | 'version'>
 
 const CALL_PAGE = 100
-const FAILED_CALL_PAGE = 5
 const GOOD_RUN_PAGE = 50
 const SCHEDULE_CALL_PAGE = 500
 
@@ -108,7 +107,6 @@ export class AppsStore {
   readonly calls = new AppResource<AppCallView[], AppCallQuery>((api, appId, query) => api.appCalls({ appId, limit: CALL_PAGE, ...query }), {})
   readonly callStats = new AppResource<AppCallStats, AppCallStatsQuery>((api, appId, query) => api.appCallStats({ appId, ...query }), {})
   readonly scheduleCalls = new AppResource<AppCallView[]>((api, appId) => api.appCalls({ appId, callerKind: 'schedule', limit: SCHEDULE_CALL_PAGE }), null)
-  readonly failedCalls = new AppResource<AppCallView[]>((api, appId) => api.appCalls({ appId, outcome: 'failed', limit: FAILED_CALL_PAGE }), null)
   readonly callDetail = new AppResource<AppCallDetail | null, string | null>(
     async (api, appId, callId) => (callId ? api.appCallRead({ appId, callId }) : null), null)
   readonly runs = new AppResource<AppRunView[], AppRunQuery>((api, appId, query) => api.appRuns({ appId, ...query }), {})
@@ -389,7 +387,6 @@ export class AppsStore {
           this.callStats.reloadIfWatched(serverId, appId)
           this.scheduleCalls.reloadIfWatched(serverId, appId)
           this.scheduleCalendar.reloadIfWatched(serverId, appId)
-          this.failedCalls.reloadIfWatched(serverId, appId)
           this.callDetail.reloadIfWatched(serverId, appId)
           this.runCalls.reloadIfWatched(serverId, appId)
           this.metrics.reloadIfWatched(serverId, appId)

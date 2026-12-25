@@ -630,7 +630,6 @@
   }
 
   onMount(() => {
-    mountTree();
     return () => {
       treeInstance?.cleanUp();
       treeInstance = null;
@@ -764,7 +763,7 @@
           </TooltipUI.Root>
         {/if}
       {:else}
-        <FolderIcon size={13} weight="duotone" class="shrink-0 text-(--solus-text-tertiary)" />
+        <FolderIcon size={13} class="shrink-0 text-(--solus-text-tertiary)" />
         <div class="min-w-0 truncate text-sm text-(--solus-text-primary)">
           Files
         </div>
@@ -874,7 +873,7 @@
               <FilesPaneSkeleton variant="tree" />
             {:else if error}
               <div class="flex gap-2 p-3 text-xs text-(--solus-status-error)">
-                <WarningCircleIcon size={14} weight="fill" class="mt-0.5 shrink-0" />
+                <WarningCircleIcon size={14} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">{error}</span>
               </div>
             {:else if treePaths.length === 0}

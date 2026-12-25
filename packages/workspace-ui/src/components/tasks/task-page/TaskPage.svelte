@@ -587,8 +587,6 @@
         {@render bottomBar()}
       </div>
     {/if}
-  {:else if !store.loaded}
-    <TaskPageSkeleton />
   {:else}
     <div class="flex flex-1 items-center justify-center text-muted-foreground">
       Solus cannot find this task on a connected host.

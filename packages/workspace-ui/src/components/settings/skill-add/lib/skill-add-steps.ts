@@ -99,10 +99,9 @@ export function skillAddSteps(view: SkillAddView): [SkillAddStep, SkillAddStep, 
   return [sourceStep(view), chooseStep(view), installStep(view)]
 }
 
-export function skillRowDetail(skill: RemoteSkill, state: SkillRowState | undefined, verb: SkillAddVerb, error: string | undefined, stage: string | null): string {
+export function skillRowDetail(skill: RemoteSkill, state: Exclude<SkillRowState, 'failed'> | undefined, verb: SkillAddVerb, stage: string | null): string {
   if (state === 'working') return stage ?? (verb === 'Install' ? 'Installing…' : 'Adding…')
   if (state === 'done') return `${verb === 'Install' ? 'Installed' : 'In your profile'} · ${skill.repo}`
-  if (state === 'failed') return error ?? (verb === 'Install' ? 'Not installed' : 'Not added')
   return `Waiting · ${skill.repo}`
 }
 

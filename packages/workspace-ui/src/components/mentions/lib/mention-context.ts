@@ -9,7 +9,7 @@ export interface MentionContext {
 
 const KEY = Symbol('mention-context')
 
-export const NO_MENTIONS: MentionContext = { scope: () => null, directory: () => null }
+const NO_MENTIONS: MentionContext = { scope: () => null, directory: () => null }
 
 export function setMentionContext(context: MentionContext): void {
   setContext(KEY, context)

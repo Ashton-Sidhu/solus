@@ -58,7 +58,7 @@
     content: string;
     placeholder?: string;
     minimizeOutline?: boolean;
-    editorClass: string;
+    editorClass?: string;
     extraExtensions?: AnyExtension[];
     personReferenceView?: Node;
 
@@ -601,7 +601,7 @@
     {#if overflowOpen && !readOnly}
       <button type="button" class="doc-shell-overflow-backdrop" aria-label="Close menu" onclick={() => (overflowOpen = false)}></button>
       <div class="doc-shell-overflow-menu menu-surface" transition:fly={{ y: -6, duration: 130, opacity: 0 }}>
-        <button type="button" class="doc-shell-toolbar-btn" class:active={isActive(tiptapEditor, stateVersion, "bold")} onclick={() => { cmd(tiptapEditor, (c) => c.toggleBold()); overflowOpen = false; }} title="Bold" aria-label="Bold"><TextBIcon size={14} weight="bold" /></button>
+        <button type="button" class="doc-shell-toolbar-btn" class:active={isActive(tiptapEditor, stateVersion, "bold")} onclick={() => { cmd(tiptapEditor, (c) => c.toggleBold()); overflowOpen = false; }} title="Bold" aria-label="Bold"><TextBIcon size={14} /></button>
         <button type="button" class="doc-shell-toolbar-btn" class:active={isActive(tiptapEditor, stateVersion, "italic")} onclick={() => { cmd(tiptapEditor, (c) => c.toggleItalic()); overflowOpen = false; }} title="Italic" aria-label="Italic"><TextItalicIcon size={14} /></button>
         <button type="button" class="doc-shell-toolbar-btn" class:active={isActive(tiptapEditor, stateVersion, "link")} onclick={() => { editorRef?.openLinkPopover(); overflowOpen = false; }} title="Link" aria-label="Link"><LinkSimpleIcon size={14} /></button>
         <button type="button" class="doc-shell-toolbar-btn doc-shell-toolbar-text" class:active={isActive(tiptapEditor, stateVersion, "heading", { level: 1 })} onclick={() => { cmd(tiptapEditor, (c) => c.toggleHeading({ level: 1 })); overflowOpen = false; }} title="Heading 1">H<sub>1</sub></button>
@@ -966,9 +966,6 @@
     .doc-find-sleeve {
       left: 0.75rem;
       right: 0.75rem;
-    }
-    .doc-find-sleeve :global(.doc-find-bar) {
-      min-width: 0;
     }
   }
 

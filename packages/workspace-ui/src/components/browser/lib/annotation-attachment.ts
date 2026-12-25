@@ -64,10 +64,7 @@ function browserMark(annotation: BrowserAnnotation, index: number): BrowserMark 
 }
 
 function attachmentName(state: BrowserAnnotationState): string {
-  const count = state.annotations.length
-  const firstWords = state.annotations.find((annotation) => annotation.note?.trim())?.note?.trim()
-  if (firstWords) return firstWords
-  return count === 1 ? 'Browser annotation' : `${count} browser annotations`
+  return state.annotations.find((annotation) => annotation.note?.trim())?.note?.trim() ?? ''
 }
 
 export function createAnnotationAttachment(input: AnnotationAttachmentInput): Attachment | null {

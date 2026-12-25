@@ -20,7 +20,6 @@
 
   export function setHtml(next: string): void {
     current = next;
-    if (!editing) draft = next;
   }
 
   function startEditing() {
@@ -44,7 +43,7 @@
   }
 </script>
 
-<div class="html-block-node my-5 overflow-hidden rounded-xl border border-(--solus-tool-border) bg-(--solus-container-bg)">
+<div class="my-5 overflow-hidden rounded-xl border border-(--solus-tool-border) bg-(--solus-container-bg)">
   <div class="flex items-center gap-2 border-b border-(--solus-tool-border) px-3 py-2" contenteditable="false">
     <span class="min-w-0 flex-1 text-xs font-medium uppercase tracking-wide text-(--solus-text-tertiary)">HTML</span>
     <button

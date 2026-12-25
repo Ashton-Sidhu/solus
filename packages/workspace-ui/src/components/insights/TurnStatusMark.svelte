@@ -12,7 +12,6 @@
   role="img"
   aria-label={mark.label}
   title={mark.label}
-  data-turn-status={mark.label}
 >
   {#if mark.visual.kind === "dot"}
     <DotMatrix mark={mark.visual.mark} />

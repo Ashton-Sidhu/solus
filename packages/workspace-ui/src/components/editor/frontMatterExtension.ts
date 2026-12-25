@@ -6,7 +6,6 @@ export const FrontMatterExtension = FrontMatter.extend({
   addNodeView() {
     return ({ node, editor, getPos }) => {
       const dom = document.createElement('div')
-      dom.className = 'doc-front-matter'
       const current = { yaml: String(node.attrs.yaml ?? '') }
       const component = mount(FrontMatterNodeView, {
         target: dom,

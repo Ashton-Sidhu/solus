@@ -127,7 +127,6 @@ const sharedTheme = EditorView.theme({
   '.cm-code-focus': { backgroundColor: 'color-mix(in oklch, var(--solus-accent) 9%, transparent)' },
   '.cm-code-changed': { backgroundColor: 'color-mix(in oklch, var(--warning) 7%, transparent)' },
   '.cm-code-hint': { paddingLeft: '1.25rem', fontFamily: SANS, fontSize: '12px', color: 'var(--solus-text-tertiary)' },
-  '.cm-code-hint-quiet': { color: 'var(--solus-text-tertiary)' },
   '.cm-code-error': { textDecoration: 'underline wavy var(--destructive) 1px', textUnderlinePosition: 'under' },
   '.cm-code-problem-row': {
     padding: '0.375rem 1rem 0.5rem 0',

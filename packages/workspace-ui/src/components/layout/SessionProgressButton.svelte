@@ -155,7 +155,7 @@
     {#snippet child({ props })}
       <button
         {...props}
-        class="{PAGE_SOFT_ICON_BTN} progress-toggle relative size-7! p-0 pointer-fine:after:absolute pointer-fine:after:-inset-x-0.5 pointer-fine:after:-inset-y-2 pointer-fine:after:content-['']"
+        class="{PAGE_SOFT_ICON_BTN} relative size-7! p-0 pointer-fine:after:absolute pointer-fine:after:-inset-x-0.5 pointer-fine:after:-inset-y-2 pointer-fine:after:content-['']"
         class:progress-toggle-done={progressAllDone}
         aria-label={`Progress: step ${progress.currentStep} of ${progress.totalSteps}${progressHeader ? ` — ${progressHeader}` : ""}`}
       >

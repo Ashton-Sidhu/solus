@@ -61,7 +61,7 @@ export function sessionRefPreview(session: SessionMeta): string {
     : ''
 }
 
-export function filterPlanAutocompleteDescriptors(
+function filterPlanAutocompleteDescriptors(
   descriptors: PlanDescriptor[],
   filter: string,
   projectRoots: string[],

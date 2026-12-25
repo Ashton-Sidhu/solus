@@ -45,7 +45,7 @@ export class PrsStore {
   private readonly unsent = new Set<ProjectWants>()
   private sending: Promise<void> | undefined
   private readonly listeners = new Set<PrChangeListener>()
-  private stopListening: (() => void) | undefined
+  private isListening = false
 
   constructor(
     private readonly deferBackground: () => Promise<void> = () => startupTranscript.afterPaint(),
@@ -113,9 +113,10 @@ export class PrsStore {
   }
 
   private listen(): void {
-    if (this.stopListening) return
-    const changed = subscribeAllHosts('pr.changed', (serverId, change) => this.applyChange(serverId, change))
-    const reconnected = serverConnections.onReadinessChange((serverId, status) => {
+    if (this.isListening) return
+    this.isListening = true
+    subscribeAllHosts('pr.changed', (serverId, change) => this.applyChange(serverId, change))
+    serverConnections.onReadinessChange((serverId, status) => {
       if (status !== 'ready') return
       for (const wants of this.wants.values()) {
         if (wants.project.serverId === serverId) {
@@ -124,10 +125,6 @@ export class PrsStore {
         }
       }
     })
-    this.stopListening = () => {
-      changed()
-      reconnected()
-    }
   }
 
   projectsReading(serverId: string | null | undefined, repositoryKey: string): ProjectPrs[] {

@@ -49,5 +49,3 @@ export function runningSessionRows(workspace: WorkspaceContext, sidebarStore: Se
       }
     })
 }
-
-export type RunningSessionRow = ReturnType<typeof runningSessionRows>[number]

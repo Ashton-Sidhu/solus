@@ -65,7 +65,6 @@ export class PrReviewActions {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return
     if (session) session.title = `Resolve #${pr.number}`
-    session.statusCard = buildConflictResolverCard(pr.number, 'worktree')
 
     const promptMsgId = uuid()
     session.messages.push({

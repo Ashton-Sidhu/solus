@@ -1,5 +1,4 @@
 import { parseManualTaskSource } from '@solus/client-core/task-source-input'
-export { parseManualTaskSource } from '@solus/client-core/task-source-input'
 
 import type { PersonalSettings } from '@solus/contracts/settings'
 import { MAX_ISSUE_SOURCES, issueSourceKey, type IssueSource } from '@solus/contracts/task-sources'

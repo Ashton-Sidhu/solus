@@ -189,7 +189,7 @@
           <span class="text-(--solus-status-error)">{loadError}</span>
         {:else}
           <MagnifyingGlassIcon size={18} weight="light" />
-          <span>{isPending ? "Searching…" : "No files match"}</span>
+          <span>No files match</span>
         {/if}
       </div>
     {:else}

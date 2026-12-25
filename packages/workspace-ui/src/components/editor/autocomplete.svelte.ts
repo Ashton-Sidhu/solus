@@ -61,7 +61,6 @@ import type { IntegrationResource, IntegrationResourceTemplate } from "@solus/co
 import { templateArgumentFields } from "@solus/client-core/integration-prompts";
 import { atMenuFooter } from "./unified-autocomplete/footer";
 
-export { filterPlanAutocompleteDescriptors } from "./unified-autocomplete/reference-index.svelte";
 
 export interface AutocompleteDeps {
   readOnly: () => boolean;

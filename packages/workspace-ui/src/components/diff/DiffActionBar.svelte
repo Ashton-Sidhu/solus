@@ -91,7 +91,6 @@
   function handleSend(payload: PromptComposerSubmit) {
     if (submitting) return;
     beforeSend?.();
-    submitting = true;
     if (changedConfig(payload).changed) {
       session.updateModelConfig(
         {
@@ -104,7 +103,6 @@
     }
     applyRefs(payload);
     const sent = session.submitDiffFeedback(payload.text, targetTabId);
-    submitting = false;
     if (sent) {
       composerRef?.clear();
       onSubmitted?.();

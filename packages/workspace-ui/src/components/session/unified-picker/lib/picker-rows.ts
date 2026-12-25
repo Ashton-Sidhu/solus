@@ -29,8 +29,6 @@ import { projectOnClient } from '../../../../contexts/projects/project-rules'
 
 const NO_QUERY = new SearchQuery('')
 
-export { sessionIdentity } from './picker-session-listings'
-
 export type TaskMatchField = 'title' | 'body' | 'id' | 'comment'
 
 export interface ConversationHit {

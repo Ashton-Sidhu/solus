@@ -28,7 +28,7 @@
       class="absolute top-1/2 left-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       aria-hidden="true"
     ></span>
-    <CaretRightIcon size={12} weight="bold" />
+    <CaretRightIcon size={12} />
   </button>
       {/snippet}
     </TooltipUI.Trigger>

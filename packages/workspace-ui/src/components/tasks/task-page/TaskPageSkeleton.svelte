@@ -77,8 +77,8 @@
           <Skeleton class="h-3 w-16 rounded-[0.1875rem] opacity-55" />
         </div>
         <div class="flex flex-col gap-4">
-          {#each activityRows as width, index}
-            <div class="flex gap-3" style="animation-delay:{260 + index * 70}ms">
+          {#each activityRows as width}
+            <div class="flex gap-3">
               <Skeleton class="size-7 shrink-0 rounded-full opacity-50" />
               <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1">
                 <Skeleton class="h-2.5 w-28 rounded-[0.1875rem] opacity-50" />

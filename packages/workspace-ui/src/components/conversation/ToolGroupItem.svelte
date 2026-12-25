@@ -165,7 +165,7 @@
 
 
 
-<div class="activity-host {skipMotion ? '' : 'animate-msg-in-side'}">
+<div class="{skipMotion ? '' : 'animate-msg-in-side'}">
   {#if thought}
     <button type="button" aria-expanded="false" onclick={toggleExpanded}
       class="flex w-full items-start gap-2 rounded-sm border-0 bg-transparent p-0 pt-1.75 pb-1.5 text-left text-activity-label text-muted-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-accent-border-medium)">

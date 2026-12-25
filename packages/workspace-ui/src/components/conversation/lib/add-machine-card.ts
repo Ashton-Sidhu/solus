@@ -14,7 +14,6 @@ export function wayLabel(candidate: Pick<AddMachineCandidate, 'way' | 'minted' |
   if (candidate.minted) return 'From this device'
   switch (candidate.way) {
     case 'ssh': return 'SSH'
-    case 'approve': return 'Needs approval'
     case 'code': return candidate.sshTarget ? '' : 'Code if it asks'
   }
 }

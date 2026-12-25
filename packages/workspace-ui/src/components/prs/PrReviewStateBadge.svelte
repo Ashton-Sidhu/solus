@@ -22,16 +22,16 @@
   class="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-normal whitespace-nowrap {tone}"
 >
   {#if state === "APPROVED"}
-    <CheckCircleIcon size={10} weight="fill" />
+    <CheckCircleIcon size={10} />
     Approved
   {:else if state === "CHANGES_REQUESTED"}
-    <ArrowsCounterClockwiseIcon size={10} weight="bold" />
+    <ArrowsCounterClockwiseIcon size={10} />
     Changes
   {:else if state === "COMMENTED"}
-    <ChatCircleIcon size={10} weight="fill" />
+    <ChatCircleIcon size={10} />
     Commented
   {:else if state === "DISMISSED"}
-    <MinusCircleIcon size={10} weight="fill" />
+    <MinusCircleIcon size={10} />
     Dismissed
   {:else}
     Pending

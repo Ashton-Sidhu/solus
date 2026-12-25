@@ -10,7 +10,7 @@
   const view = $derived(disclosure.forKey(`browser-completion:${messageId}:${start}`));
 </script>
 
-<div class="activity-host" data-conversation-message-content data-conversation-message-id={messageId}>
+<div data-conversation-message-content data-conversation-message-id={messageId}>
   <ActivityRow expanded={view.expanded} onToggle={() => { view.expanded = !view.expanded; }} testid="browser-completion-row">
     {#snippet glyph()}<AppWindow aria-hidden="true" />{/snippet}
     {#snippet label()}

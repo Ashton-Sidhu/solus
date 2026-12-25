@@ -20,7 +20,6 @@ export interface CodeLineMark {
   line: number
   isChanged: boolean
   hint: string | null
-  isQuietHint: boolean
 }
 
 export interface CodeMarks {
@@ -35,15 +34,15 @@ export const NO_MARKS: CodeMarks = { problems: [], lines: [], focusLine: null, a
 export const setCodeMarks = StateEffect.define<CodeMarks>()
 
 class HintWidget extends WidgetType {
-  constructor(private readonly text: string, private readonly isQuiet: boolean) {
+  constructor(private readonly text: string) {
     super()
   }
   override eq(other: HintWidget): boolean {
-    return other.text === this.text && other.isQuiet === this.isQuiet
+    return other.text === this.text
   }
   toDOM(): HTMLElement {
     const hint = document.createElement('span')
-    hint.className = this.isQuiet ? 'cm-code-hint cm-code-hint-quiet' : 'cm-code-hint'
+    hint.className = 'cm-code-hint'
     hint.textContent = this.text
     return hint
   }
@@ -94,7 +93,7 @@ function decorationsFor(doc: Text, { problems, lines, focusLine, applyFix }: Cod
     if (mark.line < 1 || mark.line > doc.lines) continue
     const line = doc.line(mark.line)
     if (mark.isChanged || problemLines.has(mark.line)) ranges.push(Decoration.line({ class: 'cm-code-changed' }).range(line.from))
-    if (mark.hint && !problemLines.has(mark.line)) ranges.push(Decoration.widget({ widget: new HintWidget(mark.hint, mark.isQuietHint), side: 1 }).range(line.to))
+    if (mark.hint && !problemLines.has(mark.line)) ranges.push(Decoration.widget({ widget: new HintWidget(mark.hint), side: 1 }).range(line.to))
   }
   for (const problem of problems) {
     if (problem.line < 1 || problem.line > doc.lines) continue

@@ -12,8 +12,6 @@ const STATUS_MAP = {
   R: 'renamed',
 } satisfies Record<DiffFileStatus, GitStatus>
 
-export type { DiffStats } from './diff-stats'
-
 export interface DiffHeaderStats extends DiffStats {
   files: number
 }

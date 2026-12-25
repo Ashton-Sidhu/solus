@@ -9,7 +9,7 @@
   import RunHostNote from "./RunHostNote.svelte";
   import InputToolbar from "./InputToolbar.svelte";
   import { sessionComposerMode, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
-  import { checkoutPlace, runHost, isChatRun } from "../../contexts/workspace/run-location";
+  import { runHost, isChatRun } from "../../contexts/workspace/run-location";
   import { serversStore } from "../../contexts/connections/servers.store.svelte";
   import CloudCopyBar from "../conversation/CloudCopyBar.svelte";
   import HostUnavailable from "../conversation/HostUnavailable.svelte";

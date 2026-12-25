@@ -15,13 +15,12 @@
     isPresent: boolean;
     isInstallRow: boolean;
     installState: SkillRowState | undefined;
-    installError: string | undefined;
     installStage: string | null;
     onopen: () => void;
     ontoggle: (isChosen: boolean) => void;
   }
 
-  let { skill, verb, isBrowsing, isOpen, isChosen, isPresent, isInstallRow, installState, installError, installStage, onopen, ontoggle }: Props = $props();
+  let { skill, verb, isBrowsing, isOpen, isChosen, isPresent, isInstallRow, installState, installStage, onopen, ontoggle }: Props = $props();
 
   const presentLabel = $derived(verb === "Install" ? "Installed" : "In your profile");
 
@@ -72,7 +71,7 @@
   >{skill.name}</button>
   <span class={["col-start-2 row-start-2 min-w-0 truncate", isBrowsing ? "text-[13px] leading-[1.45] text-muted-foreground" : "text-chrome-dense leading-4 text-(--solus-text-tertiary)"]}>
     {#if isInstallRow}
-      <span class={[installState === "failed" && "text-(--solus-status-error)"]}>{installState === "failed" ? (verb === "Install" ? "Not installed" : "Not added") : skillRowDetail(skill, installState, verb, installError, installStage)}</span>
+      <span class={[installState === "failed" && "text-(--solus-status-error)"]}>{installState === "failed" ? (verb === "Install" ? "Not installed" : "Not added") : skillRowDetail(skill, installState, verb, installStage)}</span>
     {:else if skill.description}
       {#if isPresent}{presentLabel} · {/if}{skill.description}
     {:else}

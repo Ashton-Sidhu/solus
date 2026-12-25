@@ -70,7 +70,7 @@
             {#if item.phase === "loading"}
               <span class="glyph-spin"><SpinnerGapIcon size={PANEL_ROW_ICON_SIZE} /></span>
             {:else if item.phase === "success"}
-              <span class="glyph-pop"><CheckIcon size={PANEL_ROW_ICON_SIZE} weight="bold" /></span>
+              <span class="glyph-pop"><CheckIcon size={PANEL_ROW_ICON_SIZE} /></span>
             {:else if iconSnippet}
               {@render iconSnippet()}
             {:else}

@@ -110,7 +110,7 @@
   const isAdding = $derived(!request.expired && card.phase !== "choose" && card.phase !== "closed" && !!card.statusCard);
   const selected = $derived(card.selected);
   const name = $derived(card.machineName);
-  const canEnterCode = $derived(!card.showsCodeField && (card.useApproval || !!selected?.minted || card.canUseCode));
+  const canEnterCode = $derived(!card.showsCodeField && !card.canUseCode && (card.useApproval || !!selected?.minted));
   const failureAt = $derived(card.failure?.field);
 
   let now = $state(Date.now());
@@ -415,7 +415,7 @@
           <p class="m-0 text-transcript-meta text-pretty text-(--solus-text-secondary)">Add sends {name} a request. Somebody at {name} approves it in Solus there.</p>
         {/if}
 
-        {#if canEnterCode && !card.canUseCode}
+        {#if canEnterCode}
           <button type="button" class="interrupt-link w-fit" disabled={closed || isBusy} onclick={() => card.enterCode()}>Enter a code instead</button>
         {/if}
         {#if card.canAskApproval && card.showsCodeField}

@@ -12,7 +12,6 @@ export function createHtmlBlockExtension(options: HtmlBlockExtensionOptions) {
     addNodeView() {
       return ({ node, editor, getPos }) => {
         const dom = document.createElement('div')
-        dom.className = 'doc-html-block'
         const current = { html: String(node.attrs.html ?? '') }
         const component = mount(HtmlBlockNodeView, {
           target: dom,

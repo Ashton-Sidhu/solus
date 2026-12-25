@@ -57,7 +57,7 @@
 {#snippet host(triggerProps: HTMLAttributes<HTMLDivElement>)}
 <div
   {...triggerProps}
-  class="activity-host {skipMotion ? '' : 'animate-msg-in-up'}"
+  class="{skipMotion ? '' : 'animate-msg-in-up'}"
   data-testid={testid}
   data-nav-msg-id={message.id}
 >

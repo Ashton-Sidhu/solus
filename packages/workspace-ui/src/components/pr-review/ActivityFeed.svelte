@@ -653,9 +653,7 @@
       bind:this={contentRowEl}
       class="@container mx-auto flex w-full max-w-[1386px] flex-wrap items-start gap-14 px-[52px] pb-20 {masthead
         ? 'pt-3.5'
-        : 'pt-[38px]'} {masthead
-        ? ''
-        : ''}"
+        : 'pt-[38px]'}"
     >
 
       <main
@@ -825,7 +823,7 @@
 
         <div class="{railFolded ? 'mt-6' : 'mt-10'} mb-4 flex items-center gap-2">
           <h2
-            class="text-xs font-medium st text-muted-foreground uppercase"
+            class="text-xs font-medium text-muted-foreground uppercase"
           >
             Activity
           </h2>

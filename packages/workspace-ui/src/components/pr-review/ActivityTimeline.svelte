@@ -44,7 +44,6 @@
     prLabelActivityText,
     reviewActivityText,
     reviewThreadDiffHunks,
-    threadStartsFolded,
     type ActivityEvent,
   } from "./lib/activity-data";
   import { TIMELINE_WINDOW_PAGE, windowTimeline } from "../../lib/timeline-window";
@@ -133,7 +132,6 @@
   >
     <CaretDownIcon
       size={12}
-      weight="bold"
       class="transition-transform duration-150 {collapsed ? '-rotate-90' : ''}"
     />
   </Button>
@@ -180,7 +178,7 @@
     )}
     <TimelineStep layout="activity" class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
       {#snippet glyph()}
-        <GitCommitIcon size={12} weight="bold" />
+        <GitCommitIcon size={12} />
       {/snippet}
       <div class="min-w-0 flex-1 pt-1">
         <p class="text-muted-foreground">
@@ -282,7 +280,7 @@
     <TimelineStep layout="activity" tone={event.thread.isResolved ? "positive" : undefined} class="[contain-intrinsic-size:auto_8rem] [content-visibility:auto]">
       {#snippet glyph()}
         {#if event.thread.isResolved}
-          <CheckCircleIcon size={13} weight="fill" />
+          <CheckCircleIcon size={13} />
         {:else if event.thread.isOutdated}
           <CircleDashedIcon size={13} />
         {:else}

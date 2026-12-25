@@ -53,7 +53,6 @@ function highlight(from: number, to: number, anchor: CommentAnchor): Decoration 
     nodeName: 'mark',
     class: HIGHLIGHT_CLASS[anchor.type],
     'data-plan-comment': anchor.commentId,
-    'data-comment-type': anchor.type,
   }, { commentId: anchor.commentId, type: anchor.type })
 }
 

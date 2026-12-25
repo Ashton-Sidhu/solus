@@ -393,7 +393,7 @@ function mix(color: string, percent: number): string {
 }
 
 
-export type AddWay = 'nearby' | 'cloud' | 'pair' | 'ssh'
+export type AddWay = 'nearby' | 'cloud' | 'pair'
 
 export function machineMatches(machine: FleetMachine, query: string): boolean {
   const typed = query.trim().toLowerCase()

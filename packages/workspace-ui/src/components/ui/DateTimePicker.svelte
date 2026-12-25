@@ -87,7 +87,7 @@
             <span class="min-w-0 flex-1 truncate text-left" class:text-muted-foreground={!calValue}>
               {dateLabel}
             </span>
-            <CaretDownIcon weight="bold" class="size-2.5 text-muted-foreground" />
+            <CaretDownIcon class="size-2.5 text-muted-foreground" />
           </Button>
         {/snippet}
       </Popover.Trigger>

@@ -132,7 +132,7 @@
       class="flex items-center justify-between px-3 py-2 border-b border-(--solus-popover-border)"
     >
       <div class="flex items-center gap-1.5">
-        <ChatCircleTextIcon size={11} class="text-(--solus-accent)" weight="fill" />
+        <ChatCircleTextIcon size={11} class="text-(--solus-accent)" />
         <span class="font-medium text-(--solus-text-primary)">
           Comments
         </span>
@@ -224,7 +224,7 @@
                     </span>
                     {#if entry.thread.isResolved}
                       <span class="inline-flex items-center gap-0.5  font-medium text-(--solus-art-positive)">
-                        <CheckCircleIcon size={9} weight="fill" /> Resolved
+                        <CheckCircleIcon size={9} /> Resolved
                       </span>
                     {/if}
                     <span class="flex-1"></span>

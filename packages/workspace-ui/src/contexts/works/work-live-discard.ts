@@ -3,10 +3,7 @@ import { clearLiveWorks, unsentLiveWorks } from './work-live-offline'
 
 export function askBeforeDiscardingUnsent(serverId: string | undefined, proceed: () => void): boolean {
   const unsent = unsentLiveWorks(serverId)
-  if (unsent.length === 0) {
-    void clearLiveWorks(serverId)
-    return false
-  }
+  if (unsent.length === 0) return false
   const edits = unsent.reduce((sum, work) => sum + work.unsent, 0)
   const names = unsent.slice(0, 3).map((work) => `“${work.title}”`).join(', ')
   toasts.show({

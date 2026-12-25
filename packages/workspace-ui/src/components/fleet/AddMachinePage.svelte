@@ -14,7 +14,7 @@
   import { discoverStore } from "./discover.store.svelte";
   import type { AddWay } from "./lib/fleet-model";
 
-  type OtherWay = Exclude<AddWay, "nearby">;
+  type OtherWay = Exclude<AddWay, "nearby"> | "ssh";
 
   const ways: Array<{ way: OtherWay; title: string; detail: string }> = [
     { way: "cloud", title: "Create a cloud machine", detail: "Solus runs it for you. It is ready in about a minute." },
@@ -22,9 +22,7 @@
     { way: "ssh", title: "Add over SSH", detail: "Solus installs itself on a host you reach with SSH." },
   ];
 
-  let chosen = $state<OtherWay | null>(
-    connectionsNav.addWay && connectionsNav.addWay !== "nearby" && connectionsNav.addWay !== "ssh" ? connectionsNav.addWay : null,
-  );
+  let chosen = $state<OtherWay | null>(connectionsNav.addWay === "nearby" ? null : connectionsNav.addWay);
 
   const found = $derived(discoverStore.found);
   const several = new AddSeveral();
@@ -35,7 +33,6 @@
 
   onMount(() => {
     void managedHostsStore.loadCatalog();
-    if (connectionsNav.addWay === "ssh") openSshAdd();
     return discoverStore.watch();
   });
 

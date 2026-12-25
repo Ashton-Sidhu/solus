@@ -71,7 +71,7 @@ import { FileQuestion as FileDashedIcon } from "@lucide/svelte";
       class="flex items-center justify-center rounded-full"
       style="width:2.5rem;height:2.5rem;background:var(--solus-empty-state-bg);color:var(--solus-accent)"
     >
-      <FileDashedIcon size={20} weight="duotone" />
+      <FileDashedIcon size={20} />
     </span>
     <span class="text-sm font-medium text-(--solus-text-primary)">{headline}</span>
     <span

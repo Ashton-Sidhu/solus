@@ -22,7 +22,7 @@
   const allRows = $derived(table.getPreFilteredRowModel().rows.length)
 </script>
 
-<div class="flex min-w-0 items-center gap-2" data-insights-table-toolbar>
+<div class="flex min-w-0 items-center gap-2">
   <div
     class="group relative w-44 min-w-0 transition-[width] duration-200 ease-out focus-within:w-60 motion-reduce:transition-none"
   >

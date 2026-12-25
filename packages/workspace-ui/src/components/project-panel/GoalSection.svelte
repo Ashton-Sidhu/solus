@@ -153,7 +153,7 @@
             void updateGoal({ status: isPaused ? "active" : "paused" });
           }}
         >
-          {#if isPaused}<PlayIcon size={12} weight="fill" />{:else}<PauseIcon size={12} weight="fill" />{/if}
+          {#if isPaused}<PlayIcon size={12} />{:else}<PauseIcon size={12} />{/if}
         </Button>
       {/if}
       <Button

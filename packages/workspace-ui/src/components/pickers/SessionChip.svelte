@@ -307,8 +307,7 @@
       const modelId = defaultModelIdFor(id, metadata, settings.defaultModels[id]);
       selection.provider = id;
       selection.modelId = modelId;
-      const run = sess?.run ?? (draftId ? session.drafts.sessionDrafts.get(draftId)?.run : undefined);
-      const config = session.config.modelConfigFor(id, modelId, run);
+      const config = session.config.modelConfigFor(id, modelId, sess?.run);
       selection.reasoningEffort = config.reasoningEffort;
       selection.fastMode = config.fastMode;
       onSelectionChange?.(selection);

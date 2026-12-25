@@ -86,7 +86,6 @@ export class HostMediaUrl {
       if (generation !== this.generation) return
       this.imageDimensions = media.imageDimensions ?? null
       this.url = media.url
-      this.hasFailed = false
     } catch {
       if (generation !== this.generation) return
       this.hasFailed = true

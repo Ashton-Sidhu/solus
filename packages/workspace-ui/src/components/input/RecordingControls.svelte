@@ -246,7 +246,6 @@
   .rc-waveform {
     flex: 1;
     min-width: 0;
-    min-width: 0;
     display: flex;
     align-items: center;
   }

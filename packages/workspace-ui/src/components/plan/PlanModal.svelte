@@ -208,9 +208,9 @@
                   })}
                 </span>
                 {#if rev.status === "accepted"}
-                  <CheckCircleIcon size={11} weight="fill" class="text-(--solus-status-complete)" />
+                  <CheckCircleIcon size={11} class="text-(--solus-status-complete)" />
                 {:else if rev.status === "rejected"}
-                  <XCircleIcon size={11} weight="fill" class="text-(--solus-text-tertiary)" />
+                  <XCircleIcon size={11} class="text-(--solus-text-tertiary)" />
                 {/if}
               </DropdownMenu.RadioItem>
             {/each}
@@ -242,14 +242,14 @@
       title={`${isBookmarked ? "Bookmarked" : "Bookmark"} (${comboHint("plan-modal.toggle-bookmark")})`}
       aria-label={isBookmarked ? "Bookmarked" : "Bookmark"}
     >
-      <BookmarkSimpleIcon size={14} weight={isBookmarked ? "fill" : "regular"} class={isBookmarked ? "text-(--solus-accent)" : ""} />
+      <BookmarkSimpleIcon size={14} class={isBookmarked ? "text-(--solus-accent)" : ""} />
     </button>
     {/if}
     <DropdownMenu.Root bind:open={overflowOpen}>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
           <button {...props} type="button" class="plan-soft-pill plan-soft-pill--icon" class:plan-soft-pill--active={overflowOpen} data-testid="work-actions-menu" title="More actions" aria-label="More actions">
-            <DotsThreeIcon size={16} weight="bold" />
+            <DotsThreeIcon size={16} />
           </button>
         {/snippet}
       </DropdownMenu.Trigger>

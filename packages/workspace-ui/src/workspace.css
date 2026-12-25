@@ -1117,7 +1117,7 @@ button.solus-token {
   left: -0.0625rem;
   padding: 0.0625rem 0.3125rem;
   border-radius: 0.25rem 0.25rem 0.25rem 0;
-  color: var(--solus-on-accent, #fff);
+  color: #fff;
   font-size: 0.6875rem;
   font-weight: 500;
   line-height: 1.3;
@@ -1314,8 +1314,7 @@ button.solus-token {
 .solus-doc-editor .hljs-link { color: color-mix(in srgb, var(--solus-syntax-string) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-symbol,
 .solus-doc-editor .hljs-bullet { color: color-mix(in srgb, var(--solus-syntax-number) 70%, var(--solus-text-secondary)); }
-.solus-doc-editor .hljs-built_in,
-.solus-doc-editor .hljs-builtin-name { color: color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary)); }
+.solus-doc-editor .hljs-built_in { color: color-mix(in srgb, var(--solus-syntax-type) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-meta { color: var(--solus-syntax-comment); }
 .solus-doc-editor .hljs-deletion { color: color-mix(in srgb, var(--solus-syntax-deletion) 70%, var(--solus-text-secondary)); }
 .solus-doc-editor .hljs-addition { color: color-mix(in srgb, var(--solus-syntax-addition) 70%, var(--solus-text-secondary)); }

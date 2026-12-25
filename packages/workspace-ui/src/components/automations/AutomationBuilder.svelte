@@ -553,7 +553,7 @@
           class="h-[2.0625rem] shrink-0 rounded-full text-workspace-chrome gap-1.5 border-border/85 bg-transparent px-3 font-medium text-[color:color-mix(in_oklab,var(--foreground)_85%,var(--muted-foreground))] dark:bg-transparent"
           onclick={endEdit}
         >
-          <CheckIcon size={12} weight="bold" />
+          <CheckIcon size={12} />
           Done
         </Button>
       {:else}
@@ -579,10 +579,10 @@
           aria-label="Stop run"
         >
           {#if cancelling}
-            <CircleNotchIcon size={12} weight="bold" class="animate-spin" />
+            <CircleNotchIcon size={12} class="animate-spin" />
             Stopping…
           {:else}
-            <StopIcon size={11} weight="fill" />
+            <StopIcon size={11} />
             Stop
           {/if}
         </Button>
@@ -594,7 +594,7 @@
           title={canRun ? undefined : NOT_YOURS_REASON}
           aria-label="Run now"
         >
-          <PlayIcon size={11} weight="fill" />
+          <PlayIcon size={11} />
           Run now
         </Button>
       {/if}

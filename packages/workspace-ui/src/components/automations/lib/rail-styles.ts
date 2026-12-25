@@ -19,5 +19,4 @@ export const RAIL_FIELD =
   'focus-visible:bg-muted focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-0 ' +
   'focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_55%,transparent)] ' +
   '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ' +
-  '[&::-webkit-calendar-picker-indicator]:hidden [&::-webkit-datetime-edit]:p-0 [.dark_&]:[color-scheme:dark] ' +
   'pointer-coarse:h-10'

@@ -861,7 +861,7 @@
               taskSearchEl?.focus();
             }}
           >
-            <XIcon size={11} weight="bold" />
+            <XIcon size={11} />
           </button>
         {:else}
           <kbd

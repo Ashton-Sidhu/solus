@@ -106,7 +106,6 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
 
   node.addEventListener('did-attach', onAttach)
   node.addEventListener('dom-ready', onAttach)
-  node.addEventListener('crashed', onCrash)
   node.addEventListener('render-process-gone', onCrash)
   node.addEventListener('did-start-navigation', onStartNavigation)
   node.addEventListener('did-finish-load', onStopLoading)
@@ -123,7 +122,6 @@ export function browserGuest(node: BrowserGuestElement, handlers: BrowserGuestHa
     destroy() {
       node.removeEventListener('did-attach', onAttach)
       node.removeEventListener('dom-ready', onAttach)
-      node.removeEventListener('crashed', onCrash)
       node.removeEventListener('render-process-gone', onCrash)
       node.removeEventListener('did-start-navigation', onStartNavigation)
       node.removeEventListener('did-finish-load', onStopLoading)

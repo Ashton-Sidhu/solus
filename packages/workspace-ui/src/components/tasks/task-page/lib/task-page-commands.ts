@@ -28,8 +28,6 @@ interface TaskPageCommandsInput {
   onClose: () => void
 }
 
-export type TaskPageCommands = ReturnType<typeof createTaskPageCommands>
-
 export interface TaskSessionLinkControl {
   kind: 'link' | 'unlink' | 'pick'
   label: string

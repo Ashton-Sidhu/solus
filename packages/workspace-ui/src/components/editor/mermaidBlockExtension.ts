@@ -8,7 +8,6 @@ export function createMermaidBlockExtension() {
     addNodeView() {
       return ({ node, editor, getPos }) => {
         const dom = document.createElement('div')
-        dom.className = 'doc-mermaid-block'
         const current = { source: String(node.attrs.source ?? '') }
         const component = mount(MermaidBlockNodeView, {
           target: dom,

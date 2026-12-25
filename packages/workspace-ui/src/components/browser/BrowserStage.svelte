@@ -230,7 +230,7 @@
 </script>
 
 <div
-  class="text-workspace-chrome browser-canvas @container/stage relative flex min-h-0 flex-1 flex-col overflow-hidden bg-(--solus-container-bg) shadow-[inset_0_1px_0_var(--hairline)]"
+  class="text-workspace-chrome @container/stage relative flex min-h-0 flex-1 flex-col overflow-hidden bg-(--solus-container-bg) shadow-[inset_0_1px_0_var(--hairline)]"
 >
   <div
     class="relative flex min-h-0 flex-1 items-center justify-center {page

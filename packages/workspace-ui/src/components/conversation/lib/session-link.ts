@@ -11,7 +11,6 @@ export async function resolveSessionLinkMeta(
   const meta = serverId
     ? await resolve(serverId, params.sessionId).catch(() => null)
     : null;
-  if (meta?.cwd) return meta;
   return (
     meta ?? {
       provider: params.provider,

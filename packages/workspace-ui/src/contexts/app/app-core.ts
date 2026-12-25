@@ -36,8 +36,6 @@ import {
   setPullRequestsContext,
 } from '../prs/pull-requests.context.svelte'
 import { KeybindingsContext, setKeybindingsContext } from '../../lib/keybindings/dispatcher.svelte'
-import {
-} from '../../components/review/review-guide.store.svelte'
 import { reviewLensStore } from '../../components/review/review-lens.store.svelte'
 import { trackBranchReviewGuides } from '../../components/review/lib/branch-guide-tracker.svelte'
 import { toasts } from '../../lib/toasts'

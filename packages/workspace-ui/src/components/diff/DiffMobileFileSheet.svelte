@@ -69,7 +69,7 @@
       aria-label="Close file list"
       class="mobile-tree-close"
     >
-      <XIcon size={16} weight="bold" />
+      <XIcon size={16} />
     </button>
   </div>
 
@@ -124,9 +124,6 @@
 </div>
 
 <style>
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
   .mobile-tree-backdrop {
     position: absolute;
     inset: 0;

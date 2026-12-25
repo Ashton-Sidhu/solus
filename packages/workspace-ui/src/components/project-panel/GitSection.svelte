@@ -27,7 +27,6 @@
     getSessionEnvironmentStore,
     getWorkspaceContext,
     getPullRequestsContext,
-    getAgentContext,
     hosts,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -98,7 +97,6 @@
   const environmentStore = getSessionEnvironmentStore();
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
-  const agentContext = getAgentContext();
   const prApi = $derived(session.apiFor(sourceId));
   const prServerId = $derived(serverConnections.serverIdForApi(prApi));
   const env = $derived(

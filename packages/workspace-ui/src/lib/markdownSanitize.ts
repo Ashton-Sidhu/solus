@@ -22,6 +22,3 @@ export const markdownSanitizeUrl: SanitizeUrlFn = (url, context) => {
   return defaultSanitizeUrl(url, context);
 };
 
-
-
-export const remoteMarkdownSanitizeUrl: SanitizeUrlFn = defaultSanitizeUrl;

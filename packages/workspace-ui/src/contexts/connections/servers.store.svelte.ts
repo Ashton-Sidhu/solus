@@ -103,7 +103,6 @@ class ServersStore {
   pendingRunOnRequesterId = $state<string | null>(null)
   justPairedServerId = $state<string | null>(null)
   discoveryBusy = $state(false)
-  directorySignedIn = $state<boolean | null>(hostCatalog.directorySignedIn())
   private listSignedIn: boolean | null = null
   private directoryRefreshTimer: ReturnType<typeof setTimeout> | null = null
   private lastDirectoryReadAt = 0
@@ -383,7 +382,6 @@ class ServersStore {
     this.workspaces = [...hostCatalog.workspaces()]
     this.listState = hostCatalog.listState()
     this.directoryState = hostCatalog.directoryState()
-    this.directorySignedIn = hostCatalog.directorySignedIn()
     organizationSelection.reconcile(this.workspaces)
   }
 

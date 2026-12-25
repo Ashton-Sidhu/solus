@@ -16,7 +16,6 @@
 
   const session = getWorkspaceContext();
 
-  const tab = $derived(session.tabs[tabId]);
   const sess = $derived(session.sessionFor(tabId));
 
   let value = $state(untrack(() => (sess ? sessionTitle(sess) : "")));

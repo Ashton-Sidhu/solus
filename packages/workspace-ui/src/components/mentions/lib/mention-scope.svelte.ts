@@ -3,7 +3,7 @@ import type { OrganizationPeople } from '../../users/lib/organization-people'
 import type { PersonMention } from '@solus/contracts/mentions'
 import { sharesStore } from '../../../contexts/sharing/shares.store.svelte'
 import { hasOrganization, personCanOpen, scopeDirectory, type MentionScope } from './mentions'
-import { NO_MENTIONS, setMentionContext } from './mention-context'
+import { setMentionContext } from './mention-context'
 
 export function provideMentionScope(read: () => MentionScope | null): void {
   setMentionContext({ scope: read, directory: () => mentionDirectory(read()) })

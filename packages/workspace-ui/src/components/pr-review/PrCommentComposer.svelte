@@ -190,7 +190,7 @@
         />
       {/snippet}
       {#snippet submitContent()}
-        <ArrowUpIcon size={13} weight="bold" />
+        <ArrowUpIcon size={13} />
       {/snippet}
     </CommentPostingBar>
   </div>

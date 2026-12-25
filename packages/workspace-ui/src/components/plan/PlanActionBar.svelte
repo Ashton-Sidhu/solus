@@ -153,7 +153,6 @@
                 >
                   <GitForkIcon
                     size={15}
-                    weight={useWorktree ? "bold" : "regular"}
                   />
                 </button>
               {/snippet}
@@ -184,7 +183,6 @@
               >
                 <ChatsIcon
                   size={15}
-                  weight={startNewSession ? "bold" : "regular"}
                 />
               </button>
             {/snippet}

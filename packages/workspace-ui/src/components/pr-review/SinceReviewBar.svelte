@@ -22,7 +22,7 @@
 <div class="text-xs shrink-0 border-b border-border bg-card px-3 py-2">
   <div class="flex min-w-0 items-center gap-2.5">
     {#if isInvalid}
-      <WarningCircleIcon size={16} weight="fill" class="shrink-0 text-(--solus-status-permission)" />
+      <WarningCircleIcon size={16} class="shrink-0 text-(--solus-status-permission)" />
       <div class="min-w-0 flex-1">
         <p class="text-xs font-medium text-foreground">Review checkpoint no longer applies</p>
         <p class="truncate text-muted-foreground">
@@ -32,7 +32,7 @@
         </p>
       </div>
     {:else}
-      <ClockCounterClockwiseIcon size={16} weight="duotone" class="shrink-0 text-primary" />
+      <ClockCounterClockwiseIcon size={16} class="shrink-0 text-primary" />
       <div class="min-w-0 flex-1">
         <p class="text-xs font-medium text-foreground">Since your review</p>
         <p class="truncate text-muted-foreground">
@@ -60,7 +60,7 @@
         class="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 tabular-nums hover:bg-muted hover:text-foreground"
         onclick={() => requestInputFocus()}
       >
-        <CaretDownIcon size={11} weight="bold" class="details-chevron transition-transform" />
+        <CaretDownIcon size={11} class="details-chevron transition-transform" />
         {unmatched.length} comment{unmatched.length === 1 ? "" : "s"} not obviously addressed
       </summary>
       <ul class="ml-5 space-y-1 pb-1">

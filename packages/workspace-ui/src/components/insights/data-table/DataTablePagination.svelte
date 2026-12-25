@@ -44,7 +44,6 @@
 
 <footer
   class="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 text-insights-chrome text-muted-foreground shadow-[inset_0_0.5px_0_var(--hairline)]"
-  data-insights-table-pagination
 >
   <span class="mr-auto tabular-nums">
     <span class="text-foreground">{firstRow.toLocaleString()}–{lastRow.toLocaleString()}</span> of {effectiveRows.toLocaleString()}

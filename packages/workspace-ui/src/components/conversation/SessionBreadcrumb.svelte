@@ -401,7 +401,7 @@
       aria-label="Archive {item.title}"
       onclick={() => closeRow(item)}
     >
-      <XIcon size={14} weight="bold" />
+      <XIcon size={14} />
     </button>
   </div>
 {/snippet}
@@ -565,7 +565,6 @@
                             >
                             <CaretDownIcon
                               size={11}
-                              weight="bold"
                               class="ml-auto shrink-0 transition-transform duration-150 {completedVisible
                                 ? ''
                                 : '-rotate-90'}"
@@ -722,7 +721,7 @@
                         aria-label="Close {child.label}"
                         onclick={() => closeSession(child.tabId!)}
                       >
-                        <XIcon size={14} weight="bold" />
+                        <XIcon size={14} />
                       </button>
                     {/if}
                   </div>
@@ -788,7 +787,7 @@
         aria-label="Expand project panel"
         onclick={toggleProjectPanel}
       >
-        <SidebarSimpleIcon size={15} strokeWidth={1.5} mirrored />
+        <SidebarSimpleIcon size={15} strokeWidth={1.5} />
       </button>
     {/if}
 

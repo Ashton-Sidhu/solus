@@ -35,7 +35,7 @@
         class="flex h-[22px] cursor-pointer items-center gap-1.5 rounded-md px-2 font-medium text-muted-foreground hover:bg-[var(--wash-2)] hover:text-foreground"
         onclick={onAdd}
       >
-        <PlusIcon size={11} weight="bold" aria-hidden="true" />
+        <PlusIcon size={11} aria-hidden="true" />
         Link PR
       </button>
     {/if}

@@ -14,7 +14,7 @@
 {#if task}
   <li class="markdown-task-item" class:markdown-task-checked={checked}>
     <span class="markdown-task-checkbox" aria-hidden="true">
-      {#if checked}<CheckIcon size={11} weight="bold" />{/if}
+      {#if checked}<CheckIcon size={11} />{/if}
     </span>
     <span class="sr-only">{checked ? "Completed" : "Not completed"}: </span>
     <div class="markdown-task-content">{@render children?.()}</div>

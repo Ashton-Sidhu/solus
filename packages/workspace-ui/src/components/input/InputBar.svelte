@@ -92,7 +92,7 @@
   import { canDriveSession, sessionComposerMode, SUGGEST_ONLY_REASON, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
 
   import type { Snippet } from "svelte";
-  import { checkoutGit, checkoutPlace, runHost, workingPlace, isChatRun, checkoutHost } from "../../contexts/workspace/run-location";
+  import { checkoutGit, checkoutPlace, runHost, isChatRun, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     active: boolean;

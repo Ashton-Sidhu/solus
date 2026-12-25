@@ -18,8 +18,7 @@ const DOUBLES_FINAL_CONSONANT = new Set(['commit', 'drop', 'get', 'grep', 'rerun
 
 function participle(verb: string): string {
   if (DOUBLES_FINAL_CONSONANT.has(verb)) return `${verb}${verb.at(-1)}ing`
-  if (verb.endsWith('ie')) return `${verb.slice(0, -2)}ying`
-  if (verb.endsWith('e') && !/[eoy]e$/.test(verb)) return `${verb.slice(0, -1)}ing`
+  if (verb.endsWith('e')) return `${verb.slice(0, -1)}ing`
   return `${verb}ing`
 }
 

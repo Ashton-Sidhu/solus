@@ -193,8 +193,6 @@
   readOnly={readOnly || liveLocked}
   {live}
   {minimizeOutline}
-  editorClass="doc-document-editor"
-  rootClass="doc-modal-shell"
   scope="document-modal"
   bindings={{ close: "document-modal.close", save: "document-modal.save", copy: "document-modal.copy", find: "document-modal.find", pinOutline: "document-modal.pin-outline" }}
   extraExtensions={workId ? commentExtensions : []}
@@ -273,7 +271,7 @@
                   onclick={handleSendComments}
                   aria-label="Send comments to agent"
                 >
-                  <ArrowUpIcon size={16} weight="bold" />
+                  <ArrowUpIcon size={16} />
                 </Button>
               </span>
             {/snippet}

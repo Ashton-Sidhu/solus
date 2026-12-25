@@ -139,7 +139,7 @@
         class="inline-flex shrink-0 items-center gap-1 text-xs opacity-0 transition-opacity group-hover/resolved:opacity-100 group-focus-visible/resolved:opacity-100 pointer-coarse:opacity-100"
       >
         Show thread
-        <CaretDownIcon size={12} weight="bold" />
+        <CaretDownIcon size={12} />
       </span>
     </button>
   </svelte:element>
@@ -163,9 +163,9 @@
         onclick={toggleDiff}
       >
         {#if diffOpen}
-          <CaretDownIcon size={14} weight="bold" />
+          <CaretDownIcon size={14} />
         {:else}
-          <CaretRightIcon size={14} weight="bold" />
+          <CaretRightIcon size={14} />
         {/if}
       </Button>
     {/if}

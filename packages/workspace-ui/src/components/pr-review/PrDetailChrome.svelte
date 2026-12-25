@@ -150,7 +150,7 @@
  : ''}">{row.title}</span
                 >
                 {#if active}
-                  <CheckIcon size={12} weight="bold" class="shrink-0 text-primary" />
+                  <CheckIcon size={12} class="shrink-0 text-primary" />
                 {/if}
               </button>
             {/each}

@@ -98,7 +98,7 @@
     </ContextMenu.Item>
     {/if}
     <ContextMenu.Item disabled={!canEdit} onSelect={() => select(onToggleFavorite)}>
-      <StarIcon weight={automation.favorite ? "fill" : "regular"} />
+      <StarIcon />
       {automation.favorite ? "Unstar" : "Star"}
     </ContextMenu.Item>
     <ContextMenu.Item disabled={!canClone} onSelect={() => select(onClone)}>

@@ -91,7 +91,7 @@
                   class="inline-flex items-center gap-1 tabular-nums"
                   title={generatedTitle ? `Generated ${generatedTitle}` : undefined}
                 >
-                  <ClockIcon size={12} weight="bold" />
+                  <ClockIcon size={12} />
                   Generated {generatedTime ?? "recently"}
                 </span>
               {/if}

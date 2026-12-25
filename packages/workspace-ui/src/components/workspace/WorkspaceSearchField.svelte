@@ -69,7 +69,7 @@
       title="Remove filter"
     >
       {chip.token}
-      <XIcon size={9} weight="bold" />
+      <XIcon size={9} />
     </button>
   {/each}
 

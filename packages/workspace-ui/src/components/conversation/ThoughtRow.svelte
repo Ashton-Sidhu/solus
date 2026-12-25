@@ -20,7 +20,7 @@
 
 {#snippet previewText()}{preview}{/snippet}
 
-<div class="activity-host {skipMotion ? '' : 'animate-msg-in-side'}">
+<div class="{skipMotion ? '' : 'animate-msg-in-side'}">
   <ActivityRow
     expanded={view.expanded}
     nested

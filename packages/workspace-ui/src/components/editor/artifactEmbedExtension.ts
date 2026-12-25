@@ -15,7 +15,6 @@ export function createArtifactEmbedExtension(options: ArtifactEmbedExtensionOpti
     addNodeView() {
       return ({ node }) => {
         const dom = document.createElement('div')
-        dom.className = 'doc-artifact-embed'
         const component = mount(ArtifactEmbedNodeView, {
           target: dom,
           props: {

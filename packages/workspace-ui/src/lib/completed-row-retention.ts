@@ -1,5 +1,3 @@
-export { DEFAULT_SIDEBAR_COMPLETED_RETENTION_DAYS } from '@solus/contracts/settings'
-
 export const SIDEBAR_COMPLETED_RETENTION_CHECK_MS = 60 * 60 * 1000
 
 export function completedRowsWithinRetention<T extends { completedAt: number }>(

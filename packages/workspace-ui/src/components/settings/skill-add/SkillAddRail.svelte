@@ -108,7 +108,7 @@
     <ul class={["m-0 flex list-none flex-col p-0", flow.isBrowsing ? "divide-y divide-(--hairline)" : "gap-px"]} aria-label={isInstallList ? "Chosen skills" : flow.offersPopular ? "Popular skills" : "Skills found"}>
       {#each visibleSkills as skill (skill.id)}
         <SkillListRow {skill} {verb} isBrowsing={flow.isBrowsing} isOpen={flow.shownSkill?.id === skill.id} isChosen={flow.selected.has(skill.id)} isPresent={isPresent(skill)}
-          isInstallRow={isInstallList} installState={flow.rowStates.get(skill.id)} installError={flow.rowErrors.get(skill.id)} {installStage}
+          isInstallRow={isInstallList} installState={flow.rowStates.get(skill.id)} {installStage}
           onopen={() => onopen(skill)} ontoggle={(isChosen) => flow.toggle(skill, isChosen)} />
       {/each}
     </ul>

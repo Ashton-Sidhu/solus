@@ -45,7 +45,7 @@
     type ProjectChipOption,
   } from "./lib/project-choice";
   import ProjectBadge from "../projects/ProjectBadge.svelte";
-  import { projectIdOf, isDispatch, projectHome, projectRoot, refusesProject, runHost, homeHost } from "../../contexts/workspace/run-location";
+  import { projectIdOf, isDispatch, projectRoot, refusesProject, runHost, homeHost } from "../../contexts/workspace/run-location";
 
   interface Props {
     run: RunConfig;

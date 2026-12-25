@@ -159,7 +159,7 @@
       title={`Bold (${formatComboText({ mod: true, code: "KeyB" })})`}
       aria-label="Bold"
     >
-      <TextBIcon size={13} weight="bold" />
+      <TextBIcon size={13} />
     </Button>
     <Button
       variant="ghost"
@@ -229,7 +229,7 @@
         data-testid="bubble-ask-solus"
         title="Ask Solus about this selection"
       >
-        <SparkleIcon size={12} weight="fill" />
+        <SparkleIcon size={12} />
         Ask Solus
       </Button>
     {/if}

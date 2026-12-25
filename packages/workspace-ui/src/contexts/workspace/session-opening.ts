@@ -28,7 +28,6 @@ import { projectChipOptions, projectChoiceStep } from '../../components/input/li
 import { issueSourceKey } from '@solus/contracts/task-sources'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { sessionHistoryCache } from '@solus/client-core/session-history-cache'
-import { readSessionMeta } from '@solus/client-core/session-meta'
 import { ownedTaskId } from './session-draft.svelte'
 import { type GitRefreshResult } from '../git/session-environment.store.svelte'
 import { findLastUserIndex, parentSessionIdOf } from './session.utils'

@@ -37,7 +37,7 @@ export interface WorkspaceAppSources {
 export function buildWorkspaceAppItems(rows: readonly AppRow[], sources: WorkspaceAppSources): WorkspaceAppItem[] {
   const keys = rows.map((row) => (row.app.project ? sources.projectKeyOf(row.serverId, row.app.project) : ''))
   const labels = new Map(sources.optionsFor(keys.filter(Boolean)).map((option) => [option.key, option.label]))
-  const items = rows.map((row, index): WorkspaceAppItem => {
+  return rows.map((row, index): WorkspaceAppItem => {
     const { app, serverId } = row
     const projectKey = keys[index]!
     return {
@@ -62,7 +62,6 @@ export function buildWorkspaceAppItems(rows: readonly AppRow[], sources: Workspa
       app,
     }
   })
-  return items.sort((a, b) => b.timestamp - a.timestamp)
 }
 
 export function applyAppFilter(items: WorkspaceAppItem[], filter: Pick<WorkspaceFilter, 'text' | 'time' | 'project'>, now = new Date()): WorkspaceAppItem[] {
