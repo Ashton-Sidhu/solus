@@ -45,7 +45,6 @@ public final class T3KeyboardCommandsView: ExpoView {
       enabledCommand("paletteDismiss", input: UIKeyCommand.inputEscape, modifiers: [], action: #selector(paletteDismiss), title: "Close Command Palette"),
       enabledCommand("back", input: "[", modifiers: .command, action: #selector(goBack), title: "Back"),
       enabledCommand("files", input: "f", modifiers: [.command, .shift], action: #selector(openFiles), title: "Open Files"),
-      enabledCommand("terminal", input: "t", modifiers: [.command, .shift], action: #selector(openTerminal), title: "Open Terminal"),
       enabledCommand("review", input: "r", modifiers: [.command, .shift], action: #selector(openReview), title: "Open Review"),
       enabledCommand(
         "copyThreadReference",
@@ -114,10 +113,6 @@ public final class T3KeyboardCommandsView: ExpoView {
     )
   }
 
-  deinit {
-    NotificationCenter.default.removeObserver(self)
-  }
-
   public override func didMoveToWindow() {
     super.didMoveToWindow()
     reclaimFirstResponderIfAvailable()
@@ -152,7 +147,6 @@ public final class T3KeyboardCommandsView: ExpoView {
   @objc private func focusSearch() { emit("focusSearch") }
   @objc private func goBack() { emit("back") }
   @objc private func openFiles() { emit("files") }
-  @objc private func openTerminal() { emit("terminal") }
   @objc private func openReview() { emit("review") }
   @objc private func copyThreadReference() { emit("copyThreadReference") }
   @objc private func handleToggleSidebar() { emit("toggleSidebar") }

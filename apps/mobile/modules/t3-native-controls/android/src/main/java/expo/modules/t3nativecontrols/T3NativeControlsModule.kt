@@ -37,14 +37,6 @@ class T3NativeControlsModule : Module() {
       DateFormat.is24HourFormat(context)
     }
 
-    AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
-
-    AsyncFunction("dpopKeyMatches") { privateKey: ByteArray, publicKey: ByteArray ->
-      T3DpopKeys.matches(privateKey, publicKey)
-    }
-
-    AsyncFunction("signDpop") { key: ByteArray, input: ByteArray -> T3DpopKeys.sign(key, input) }
-
     AsyncFunction("openFile") { uri: String, mimeType: String, promise: Promise ->
       check(filePreviewPromise == null) { "A document viewer is already open." }
       val activity = appContext.currentActivity ?: error("The app is not active.")
@@ -82,35 +74,6 @@ class T3NativeControlsModule : Module() {
         filePreviewPromise?.resolve(null)
         filePreviewPromise = null
       }
-    }
-
-    Function("getShowcasePairingUrl") {
-      appContext.currentActivity?.intent?.getStringExtra("showcasePairingUrl")
-    }
-
-    Function("getShowcaseScene") {
-      val storedScene = appContext.reactContext
-        ?.filesDir
-        ?.resolve("t3-showcase-scene")
-        ?.takeIf { it.isFile }
-        ?.readText()
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-      storedScene ?: appContext.currentActivity?.intent?.getStringExtra("showcaseScene")
-    }
-
-    Function("getShowcaseTheme") {
-      appContext.currentActivity?.intent?.getStringExtra("showcaseTheme")
-    }
-
-    Function("prepareShowcaseCapture") {
-    }
-
-    Function("markShowcaseReady") { scene: String ->
-      appContext.reactContext
-        ?.filesDir
-        ?.resolve("t3-showcase-ready")
-        ?.writeText(scene)
     }
   }
 }

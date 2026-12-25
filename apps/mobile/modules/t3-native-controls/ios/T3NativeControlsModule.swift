@@ -1,7 +1,6 @@
 import AVFoundation
 import ExpoModulesCore
 import Photos
-import Security
 import UIKit
 import UniformTypeIdentifiers
 
@@ -58,16 +57,6 @@ public final class T3NativeControlsModule: Module {
 
     View(T3HtmlPreviewView.self) {
       ViewName("HtmlPreview")
-    }
-
-    AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
-
-    AsyncFunction("dpopKeyMatches") { (privateKey: Data, publicKey: Data) in
-      try T3DpopKeys.matches(privateKey: privateKey, publicKey: publicKey)
-    }
-
-    AsyncFunction("signDpop") { (privateKey: Data, signingInput: Data) in
-      try T3DpopKeys.sign(privateKey: privateKey, signingInput: signingInput)
     }
 
     AsyncFunction("presentVideo") { (url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) in
@@ -148,13 +137,6 @@ public final class T3NativeControlsModule: Module {
       Prop("appearance") { (view: T3FrostedCutoutView, value: String) in view.appearance = value }
     }
 
-    View(T3ContextSheetSizeView.self) {
-      ViewName("ContextSheetSize")
-      Prop("contentHeight") { (view: T3ContextSheetSizeView, height: Double) in
-        view.contentHeight = CGFloat(height)
-      }
-    }
-
     AsyncFunction("shareFileFromSource") { (url: URL, title: String, identifier: String, promise: Promise) in
       try self.shareFile(url: url, title: title, sourceIdentifier: identifier, promise: promise)
     }.runOnQueue(.main)
@@ -183,89 +165,6 @@ public final class T3NativeControlsModule: Module {
   @MainActor
   func dismissFile(identifier: String) async {
     dismissFilePresentation(identifier: identifier)
-  }
-
-  @JS
-  @MainActor
-  func applyShowcaseOrientation(orientation: String) async {
-    let mask: UIInterfaceOrientationMask = orientation == "landscape" ? .landscapeRight : .portrait
-    for case let windowScene as UIWindowScene in UIApplication.shared.connectedScenes {
-      windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-        NSLog("T3NativeControls applyShowcaseOrientation(\(orientation)) failed: \(error)")
-      }
-      for window in windowScene.windows {
-        window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-      }
-    }
-  }
-
-  @JS
-  @MainActor
-  func getInterfaceOrientation() async -> String {
-    guard
-      let windowScene = UIApplication.shared.connectedScenes
-        .compactMap({ $0 as? UIWindowScene })
-        .first
-    else {
-      return "unknown"
-    }
-    let bounds = windowScene.screen.coordinateSpace.bounds
-    return bounds.width > bounds.height ? "landscape" : "portrait"
-  }
-
-  @JS
-  @MainActor
-  func isProtectedDataAvailable() async -> Bool {
-    UIApplication.shared.isProtectedDataAvailable
-  }
-
-  private func launchArgument(_ flag: String) -> String? {
-    let arguments = ProcessInfo.processInfo.arguments
-    guard
-      let flagIndex = arguments.firstIndex(of: flag),
-      arguments.indices.contains(flagIndex + 1)
-    else {
-      return nil
-    }
-    return arguments[flagIndex + 1]
-  }
-
-  @JS
-  func getShowcasePairingUrl() -> String? {
-    launchArgument("--showcasePairingUrl")
-  }
-
-  @JS
-  func getShowcaseScene() -> String? {
-    let scenePath = NSHomeDirectory() + "/Library/Caches/T3ShowcaseScene"
-    if let storedScene = try? String(contentsOfFile: scenePath, encoding: .utf8)
-      .trimmingCharacters(in: .whitespacesAndNewlines), !storedScene.isEmpty {
-      return storedScene
-    }
-    return launchArgument("--showcaseScene")
-  }
-
-  @JS
-  func getShowcaseTheme() -> String? {
-    launchArgument("--showcaseTheme")
-  }
-
-  @JS
-  func getShowcaseOrientation() -> String? {
-    launchArgument("--showcaseOrientation")
-  }
-
-  @JS
-  func prepareShowcaseCapture() {
-    for itemClass in [kSecClassGenericPassword, kSecClassInternetPassword] {
-      SecItemDelete([kSecClass as String: itemClass] as CFDictionary)
-    }
-  }
-
-  @JS(.concurrent)
-  func markShowcaseReady(scene: String) async {
-    let readyPath = NSHomeDirectory() + "/Library/Caches/T3ShowcaseReadyScene"
-    try? scene.write(toFile: readyPath, atomically: true, encoding: .utf8)
   }
 
   private func presentVideo(url: URL, title: String, sourceIdentifier: String, identifier: String, promise: Promise) throws {
