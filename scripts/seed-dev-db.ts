@@ -8,9 +8,11 @@ import { z } from 'zod'
 const AUTO_SEED_MAX_BYTES = 500 * 1024 * 1024
 
 // Rows that would make a dev copy act for the live host: resume its runs, fire its schedules,
-// deliver its outbox, remove its task folders from disk, accept its paired devices, or reach its other hosts.
+// deliver its outbox, write its pending session archives into the real repositories, push them,
+// remove its task folders from disk, accept its paired devices, or reach its other hosts.
 const CLEARED_TABLES = [
   'runs', 'run_queue', 'run_exchanges', 'session_continuations', 'async_questions',
+  'session_storage', 'session_storage_turns', 'app_workflow_runs', 'app_workflow_steps',
   'automations', 'automation_runs', 'app_schedules', 'webhooks', 'webhook_deliveries',
   'outbox_ops', 'delivery_queue', 'runner_delivery_cursors', 'mcp_task', 'integration_resource_watch',
   'task_folders', 'host_device', 'host_list', 'vault_items',

@@ -591,4 +591,8 @@ export const settingsDefinitions = {
     label: "Delete unfiled recordings after",
     description: "Days to keep browser recordings that are not filed or sent to an agent.",
   },
+  "host.delete-session-copies-after": {
+    label: "Delete unused session copies after",
+    description: "Days without activity. Solus keeps a copy that it cannot make again.",
+  },
 } satisfies Record<string, SettingCopy>

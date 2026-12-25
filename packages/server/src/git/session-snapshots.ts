@@ -306,6 +306,24 @@ export async function initSessionBase(repoRoot: string, sessionId: string, baseS
   return inSnapshotQueue(repoRoot, () => initSessionBaseQueued(repoRoot, sessionId, baseSha, workTree))
 }
 
+const SESSION_REFS = 'refs/solus/sessions'
+const reposSkippingSessionRefs = new Set<string>()
+
+// Each fetch walks every ref to check that the new commits are complete. A long-lived project has
+// tens of thousands of session refs, so tell Git to leave them out of that check.
+async function skipSessionRefsInFetch(repoRoot: string): Promise<void> {
+  if (reposSkippingSessionRefs.has(repoRoot)) return
+  try {
+    const hidden = await runAsync('git', ['config', '--get-all', 'fetch.hideRefs'], repoRoot).catch(() => '')
+    if (!hidden.split('\n').includes(SESSION_REFS)) {
+      await runAsync('git', ['config', '--local', '--add', 'fetch.hideRefs', SESSION_REFS], repoRoot)
+    }
+    reposSkippingSessionRefs.add(repoRoot)
+  } catch (error) {
+    log.warn('session_refs_fetch_skip_failed', { repoRoot, error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
 async function initSessionBaseQueued(repoRoot: string, sessionId: string, baseSha: string, workTree: string | undefined): Promise<void> {
   if (!sessionId || !baseSha) return
   const ref = refForBase(sessionId)
@@ -314,6 +332,7 @@ async function initSessionBaseQueued(repoRoot: string, sessionId: string, baseSh
     if (existing) return
   } catch {
   }
+  await skipSessionRefsInFetch(repoRoot)
   await runAsync('git', ['update-ref', ref, baseSha], repoRoot)
   ensureSolusDirs(repoRoot)
   if (!await readSidecarAsync(repoRoot, sessionId)) {
