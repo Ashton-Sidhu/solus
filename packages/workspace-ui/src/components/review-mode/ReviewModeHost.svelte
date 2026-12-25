@@ -339,13 +339,9 @@
     });
 
     const progressTimer = window.setInterval(() => { now = Date.now(); }, 100);
-    const dwellTimer = window.setInterval(() => {
-      if (started) store.heartbeat();
-    }, 1_000);
     return () => {
       cancelled = true;
       window.clearInterval(progressTimer);
-      window.clearInterval(dwellTimer);
     };
   });
 

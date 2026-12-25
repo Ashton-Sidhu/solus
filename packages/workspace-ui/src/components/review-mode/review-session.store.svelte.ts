@@ -6,18 +6,11 @@ import {
   type ReviewSessionCoreState,
 } from './lib/review-session-core'
 
-export interface ReviewVisibilitySource {
-  readonly hidden: boolean
-  addEventListener(type: 'visibilitychange', listener: () => void): void
-  removeEventListener(type: 'visibilitychange', listener: () => void): void
-}
-
 export interface StartReviewSessionOptions {
   numbers: number[]
   poster: DispositionPoster
   onEnter?: (prNumber: number) => void
   now?: () => number
-  visibilitySource?: ReviewVisibilitySource | null
 }
 
 export class ReviewSessionStore {
@@ -27,7 +20,6 @@ export class ReviewSessionStore {
   private now: () => number = Date.now
   private onEnter: (prNumber: number) => void = () => {}
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private visibilitySource: ReviewVisibilitySource | null = null
 
   get currentEntry() {
     if (!this.state) return null
@@ -46,34 +38,25 @@ export class ReviewSessionStore {
     this.now = options.now ?? Date.now
     this.onEnter = options.onEnter ?? (() => {})
     this.core = new ReviewSessionCore(options.poster, this.now)
-    this.core.start(options.numbers, this.now())
+    this.core.start(options.numbers)
 
     this.sync()
 
-    const defaultVisibilitySource = document
-    this.visibilitySource = options.visibilitySource === undefined
-      ? defaultVisibilitySource
-      : options.visibilitySource
-    this.visibilitySource?.addEventListener('visibilitychange', this.handleVisibilityChange)
-    if (this.visibilitySource?.hidden) {
-      this.core.markHidden(this.now())
-      this.sync()
-    }
     this.scheduleFlush()
   }
 
   visit(index: number): void {
-    this.requireCore().visit(index, this.now())
+    this.requireCore().visit(index)
     this.sync()
   }
 
   next(): void {
-    this.requireCore().next(this.now())
+    this.requireCore().next()
     this.sync()
   }
 
   prev(): void {
-    this.requireCore().prev(this.now())
+    this.requireCore().prev()
     this.sync()
   }
 
@@ -92,22 +75,7 @@ export class ReviewSessionStore {
   }
 
   skip(prNumber: number): void {
-    this.requireCore().skip(prNumber, this.now())
-    this.sync()
-  }
-
-  heartbeat(): void {
-    this.requireCore().heartbeat(this.now())
-    this.sync()
-  }
-
-  markHidden(): void {
-    this.requireCore().markHidden(this.now())
-    this.sync()
-  }
-
-  markVisible(): void {
-    this.requireCore().markVisible(this.now())
+    this.requireCore().skip(prNumber)
     this.sync()
   }
 
@@ -128,7 +96,7 @@ export class ReviewSessionStore {
   }
 
   async flushAll(): Promise<void> {
-    await this.requireCore().flushAll(this.now())
+    await this.requireCore().flushAll()
     this.sync()
     this.detach()
   }
@@ -136,13 +104,6 @@ export class ReviewSessionStore {
   detach(): void {
     if (this.flushTimer !== null) clearTimeout(this.flushTimer)
     this.flushTimer = null
-    this.visibilitySource?.removeEventListener('visibilitychange', this.handleVisibilityChange)
-    this.visibilitySource = null
-  }
-
-  private readonly handleVisibilityChange = (): void => {
-    if (this.visibilitySource?.hidden) this.markHidden()
-    else this.markVisible()
   }
 
   private scheduleFlush(): void {
@@ -175,14 +136,10 @@ export class ReviewSessionStore {
     }
 
     this.state.cursor = source.cursor
-    this.state.startedAt = source.startedAt
-    this.state.endedAt = source.endedAt
     for (let index = 0; index < source.entries.length; index++) {
       const targetEntry = this.state.entries[index]
       const sourceEntry = source.entries[index]
       targetEntry.outcome = sourceEntry.outcome
-      targetEntry.openedAt = sourceEntry.openedAt
-      targetEntry.dwellMs = sourceEntry.dwellMs
       targetEntry.flushError = sourceEntry.flushError
     }
     this.state.pending.splice(0, this.state.pending.length, ...source.pending.map((item) => ({ ...item })))
@@ -204,8 +161,6 @@ function cloneState(state: ReviewSessionCoreState): ReviewSessionCoreState {
     entries: state.entries.map((entry) => ({ ...entry })),
     cursor: state.cursor,
     pending: state.pending.map((item) => ({ ...item })),
-    startedAt: state.startedAt,
-    endedAt: state.endedAt,
   }
 }
 

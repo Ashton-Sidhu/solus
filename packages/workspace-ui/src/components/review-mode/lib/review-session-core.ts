@@ -24,8 +24,6 @@ export interface ReviewSessionCoreState extends Omit<ReviewSessionState, 'entrie
 export class ReviewSessionCore {
   state: ReviewSessionCoreState | null = null
 
-  private lastVisibleAt: number | null = null
-  private visible = true
   private readonly flushing = new Map<number, Promise<void>>()
 
   constructor(
@@ -33,7 +31,7 @@ export class ReviewSessionCore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  start(prNumbers: number[], at = this.now()): ReviewSessionCoreState {
+  start(prNumbers: number[]): ReviewSessionCoreState {
     if (new Set(prNumbers).size !== prNumbers.length) {
       throw new Error('Review session PR numbers must be unique')
     }
@@ -42,62 +40,31 @@ export class ReviewSessionCore {
       entries: prNumbers.map((prNumber) => ({
         prNumber,
         outcome: null,
-        openedAt: null,
-        dwellMs: 0,
         flushError: null,
       })),
       cursor: 0,
       pending: [],
-      startedAt: at,
-      endedAt: null,
     }
     this.flushing.clear()
-    this.visible = true
-    this.lastVisibleAt = prNumbers.length === 0 ? null : at
-    if (this.state.entries[0]) this.state.entries[0].openedAt = at
     return this.state
   }
 
-  visit(index: number, at = this.now()): void {
+  visit(index: number): void {
     const state = this.requireState()
     if (index < 0 || index >= state.entries.length) return
-    this.transitionTo(index, at)
+    state.cursor = index
   }
 
-  next(at = this.now()): void {
+  next(): void {
     const state = this.requireState()
     if (state.cursor < 0 || state.cursor >= state.entries.length) return
-    this.transitionTo(Math.min(state.cursor + 1, state.entries.length), at)
+    state.cursor = Math.min(state.cursor + 1, state.entries.length)
   }
 
-  prev(at = this.now()): void {
+  prev(): void {
     const state = this.requireState()
     if (state.entries.length === 0 || state.cursor <= 0) return
-    this.transitionTo(Math.min(state.cursor - 1, state.entries.length - 1), at)
-  }
-
-  heartbeat(at = this.now()): void {
-    const state = this.requireState()
-    if (this.lastVisibleAt === null || state.cursor < 0 || state.cursor >= state.entries.length) return
-    const entry = state.entries[state.cursor]
-    entry.dwellMs += Math.max(0, at - this.lastVisibleAt)
-    this.lastVisibleAt = at
-  }
-
-  markHidden(at = this.now()): void {
-    this.heartbeat(at)
-    this.visible = false
-    this.lastVisibleAt = null
-  }
-
-  markVisible(at = this.now()): void {
-    const state = this.requireState()
-    if (this.visible) return
-    this.visible = true
-    if (state.cursor < 0 || state.cursor >= state.entries.length) return
-    const entry = state.entries[state.cursor]
-    if (entry.openedAt === null) entry.openedAt = at
-    this.lastVisibleAt = at
+    state.cursor = Math.min(state.cursor - 1, state.entries.length - 1)
   }
 
   dispose(
@@ -116,7 +83,7 @@ export class ReviewSessionCore {
     if (body !== undefined) disposition.body = body
     state.pending.push(disposition)
     entry.flushError = null
-    this.transitionTo(Math.min(state.cursor + 1, state.entries.length), at)
+    state.cursor = Math.min(state.cursor + 1, state.entries.length)
     return disposition
   }
 
@@ -128,11 +95,11 @@ export class ReviewSessionCore {
     state.pending.splice(pendingIndex, 1)
     const entryIndex = state.entries.findIndex((entry) => entry.prNumber === prNumber)
     state.entries[entryIndex].flushError = null
-    this.transitionTo(entryIndex, at)
+    state.cursor = entryIndex
     return true
   }
 
-  skip(prNumber: number, at = this.now()): void {
+  skip(prNumber: number): void {
     const state = this.requireCurrent(prNumber)
     const entry = state.entries[state.cursor]
     if (entry.outcome !== null || state.pending.some((item) => item.prNumber === prNumber)) {
@@ -141,7 +108,7 @@ export class ReviewSessionCore {
 
     entry.outcome = 'skipped'
     entry.flushError = null
-    this.transitionTo(Math.min(state.cursor + 1, state.entries.length), at)
+    state.cursor = Math.min(state.cursor + 1, state.entries.length)
   }
 
   async flushExpired(at = this.now()): Promise<void> {
@@ -158,14 +125,12 @@ export class ReviewSessionCore {
     if (disposition) await this.flushOne(disposition)
   }
 
-  async flushAll(at = this.now()): Promise<void> {
+  async flushAll(): Promise<void> {
     const state = this.requireState()
-    this.markHidden(at)
     const pending = state.pending.filter((disposition) => (
       this.entryFor(disposition.prNumber).flushError === null
     ))
     for (const disposition of pending) await this.flushOne(disposition)
-    state.endedAt = at
   }
 
   nextExpiry(at = this.now()): number | null {
@@ -209,19 +174,6 @@ export class ReviewSessionCore {
       entry.flushError = null
     } catch (error) {
       entry.flushError = error instanceof Error ? error.message : String(error)
-    }
-  }
-
-  private transitionTo(index: number, at: number): void {
-    const state = this.requireState()
-    this.heartbeat(at)
-    state.cursor = index
-    if (index >= 0 && index < state.entries.length) {
-      const entry = state.entries[index]
-      if (entry.openedAt === null) entry.openedAt = at
-      this.lastVisibleAt = this.visible ? at : null
-    } else {
-      this.lastVisibleAt = null
     }
   }
 
