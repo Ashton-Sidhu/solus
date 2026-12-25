@@ -695,6 +695,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   phaseDone('db_opened')
   const transcriptMirror = new TranscriptMirror({
     loadSession: (provider, sessionId, projectPath) => opts.sessionRuntime.history.loadSession(provider, sessionId, projectPath),
+    loadSessionGrowth: (provider, sessionId, projectPath, since) => opts.sessionRuntime.history.loadSessionGrowth(provider, sessionId, projectPath, since),
     shareRows: (sessionId) => shares.mirroredRows({ kind: 'session', id: sessionId }),
   })
   const touchTranscript = (sessionId: string): void => {
@@ -1895,7 +1896,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   const streamedProse = new StreamedProse()
   opts.sessionRuntime.on('event', (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
-    if (!to) touchTranscript(sessionId)
+    if (!to && event.type !== 'git_status') touchTranscript(sessionId)
     if (!to && event.type === 'error') sessionNotifications.errorSeen(sessionId, event.message)
     const wireEvent = projectSessionEvent(event)
     if (!wireEvent) return

@@ -16,6 +16,7 @@ import type {
 import type { HistoryFindRequest, ProviderHistoryPage, SessionLoadMessage, SessionPreviewResult } from '@solus/contracts/session-history'
 import type { HistoryFindResult } from '../../data/sessions/history-find'
 import type { AgentRunRequest, AgentRunSessionState } from './agent-runner'
+import type { JsonlAnchorCursor } from './jsonl-tail-reader'
 import type { SessionFolderGate } from './session-folder-gate'
 import type { TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
@@ -69,6 +70,16 @@ export interface ProviderPageRequest {
   compactTurns?: boolean
 }
 
+export interface TranscriptMark {
+  path: string
+  lastLine: JsonlAnchorCursor
+}
+
+export interface TranscriptGrowth {
+  messages: SessionLoadMessage[]
+  mark: TranscriptMark | null
+}
+
 export interface AgentBackend extends EventEmitter {
   readonly id: AgentId
   readonly metadata: AgentMetadata
@@ -95,6 +106,8 @@ export interface AgentBackend extends EventEmitter {
   runTrackingSnapshot?(): RunTrackingSnapshot
   getEnrichedError(sessionId: string | null, exitCode: number | null): EnrichedError
   loadSession(sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]>
+  /** The rows written after `since`, or every row without it. Null when the transcript did more than grow. */
+  loadSessionGrowth?(sessionId: string, projectPath: string | undefined, since: TranscriptMark | null): Promise<TranscriptGrowth | null>
   loadSessionPage?(request: ProviderPageRequest): Promise<ProviderHistoryPage>
   findSessionHistory?(sessionId: string, request: HistoryFindRequest, before: string): Promise<HistoryFindResult<SessionLoadMessage> | undefined>
   loadSessionFirstTurn?(sessionId: string, projectPath?: string): Promise<SessionLoadMessage[]>

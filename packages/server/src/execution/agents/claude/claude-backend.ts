@@ -7,6 +7,7 @@ import { providerHistoryInstanceId, type ProviderRuntime } from '../../seats/pro
 import { captureActingScope } from '../../../connection-credentials/acting-scope'
 import { historyFileRevision, ProviderHistoryPages } from '../history-page-cache'
 import { claudeForkHistoryPath, withClaudeForkedSkills } from './claude-forked-skills'
+import { readClaudeTranscriptGrowth } from './claude-transcript-growth'
 import { loadClaudeFirstTurn, loadClaudeHistoryPage, loadClaudeHistoryPages } from './claude-history-page'
 import { createInterface } from 'node:readline'
 import { open, readdir, stat as fsStat } from 'node:fs/promises'
@@ -37,7 +38,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import { listTaskFolders } from '../../../git/task-folder-store'
 import { beginTurnCheckpoint, endTurnCheckpoint } from '../../../git/turn-checkpoints'
 import { sameHostPath } from '@solus/contracts/host-path'
-import type { AgentBackend, ProviderPageRequest, RunHandle } from '../agent-backend'
+import type { AgentBackend, ProviderPageRequest, RunHandle, TranscriptGrowth, TranscriptMark } from '../agent-backend'
 import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import { importClaudeThread } from './claude-thread-import'
@@ -506,6 +507,13 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     return withClaudeForkedSkills(filePath, routeClaudeTaskReplies(messages))
   }
 
+  async loadSessionGrowth(sessionId: string, projectPath: string | undefined, since: TranscriptMark | null): Promise<TranscriptGrowth | null> {
+    const filePath = this.sessionFilePath(sessionId, projectPath)
+    if (!filePath || existsSync(claudeForkHistoryPath(filePath))) return null
+    const growth = await readClaudeTranscriptGrowth(filePath, since)
+    if (growth && !since) routeClaudeTaskReplies(growth.messages)
+    return growth
+  }
 
   private async loadSessionWindow(filePath: string, limit: number): Promise<SessionLoadMessage[]> {
     const TAIL_WINDOW_BYTES = 512 * 1024

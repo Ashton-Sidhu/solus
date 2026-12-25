@@ -19,6 +19,7 @@ import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPageRequ
 import { type TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { SessionRuntime } from '../session-runtime'
+import type { TranscriptMark } from '../agents/agent-backend'
 import { ANTIGRAVITY_GOAL_CHANGE } from './antigravity-goals'
 
 const log = createLogger('SessionRuntime', 'session-history.ts')
@@ -63,6 +64,15 @@ const AGENT_DISPLAY_NAMES = new Map<AgentId, string>([
   ['replay', 'Replay (dev)'],
   ['antigravity', 'Google Antigravity'],
 ])
+
+export interface SessionMark extends TranscriptMark {
+  lineageToken: string | undefined
+}
+
+export interface SessionGrowth {
+  messages: SessionLoadMessage[]
+  mark: SessionMark | null
+}
 
 interface SettledPage {
   sessionId: string
@@ -261,6 +271,22 @@ export class SessionHistory {
   async loadSession(agentId: AgentId, sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {
     const messages = await this.loadProviderSession(agentId, sessionId, projectPath, limit)
     return withPromptSenders(ANY_ORGANIZATION, resolveSessionLineageById(sessionId)?.sessionId ?? sessionId, messages)
+  }
+
+  /** The rows added since `since`, or every row without it. Null when only `loadSession` gives a correct answer. */
+  async loadSessionGrowth(agentId: AgentId, sessionId: string, projectPath: string | undefined, since: SessionMark | null): Promise<SessionGrowth | null> {
+    const lineage = resolveSessionLineageById(sessionId)
+    const lineageToken = lineage?.lineageToken
+    if (lineage && lineage.members.length > 1 || since && since.lineageToken !== lineageToken) return null
+    const { provider, providerSessionId: threadId, cwd } = lineage?.active ?? { provider: agentId, providerSessionId: sessionId, cwd: '' }
+    if (!threadId || this.rt.handoffs.handoffCarry.get(threadId)) return null
+    const growth = await this.rt.backendFor(provider).loadSessionGrowth?.(threadId, cwd || projectPath, since)
+    if (!growth) return null
+    const messages = lineage
+      ? growth.messages.map((message) => ({ ...message, sourceProvider: provider, sourceSessionId: threadId }))
+      : growth.messages
+    if (!since) await withPromptSenders(ANY_ORGANIZATION, lineage?.sessionId ?? sessionId, messages)
+    return { messages, mark: growth.mark && { ...growth.mark, lineageToken } }
   }
 
   private async loadProviderSession(agentId: AgentId, sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {
