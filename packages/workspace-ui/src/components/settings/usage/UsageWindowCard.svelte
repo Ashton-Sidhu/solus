@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    formatCheckedAt,
     formatExactResetTime,
     formatUsagePercent,
     paceLabel,
@@ -91,7 +90,6 @@
     displayMode === "used" ? member.window.paceUsedPercent : member.window.paceRemainingPercent}
   {@const shortReset = formatShortResetClock(member.window.resetsAt)}
   {@const exactReset = formatExactResetTime(member.window.resetsAt)}
-  {@const checkedAt = member.account.stale ? formatCheckedAt(member.account.fetchedAt) : null}
   {@const barColor = usageBarColor(member.window.tone, member.account.provider)}
   {@const isSpent = member.window.tone === "spent" || member.window.suppressedByWeekly}
   {@const resetText = member.window.resetCountdown
@@ -103,7 +101,7 @@
       : null}
 
   <div
-    class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7 {member.account.stale ? 'opacity-65' : ''}"
+    class="flex flex-col gap-3 @min-[36rem]/pane:flex-row @min-[36rem]/pane:items-center @min-[36rem]/pane:gap-7"
   >
     <div class="flex shrink-0 flex-col gap-0.5 @min-[36rem]/pane:w-37">
       <span class="text-xs font-medium text-muted-foreground">{subtitle}</span>
@@ -123,8 +121,6 @@
         <span class="text-xs {usagePaceTextClass(member.window.pace, false)}">
           {paceLabel(member.window.pace)}
         </span>
-      {:else if checkedAt}
-        <span class="text-xs text-muted-foreground">Last known · {checkedAt}</span>
       {/if}
     </div>
 
@@ -167,8 +163,6 @@
             <span class="font-medium tabular-nums text-foreground/80">
               {pacePos}% {displayMode === "used" ? "used" : "left"}
             </span>
-          {:else if checkedAt}
-            Last known limits ({checkedAt})
           {/if}
         </span>
         {#if member.window.resetsAt !== null || member.window.resetsLabel}
@@ -259,7 +253,6 @@
     {#if selectedMember}
       {@const shortReset = formatShortResetClock(selectedMember.window.resetsAt)}
       {@const exactReset = formatExactResetTime(selectedMember.window.resetsAt)}
-      {@const checkedAt = formatCheckedAt(selectedMember.account.fetchedAt)}
       {@const totalWeight = window.members.reduce((sum, item) => sum + item.weight, 0)}
       {@const restoresPool = Math.round(
         (selectedMember.window.refillPercent * selectedMember.weight) / totalWeight,
@@ -308,9 +301,6 @@
                 {/if}
                 {#if showHostNames && selectedMember.account.hosts.length > 0}
                   <span>· Signed in on {selectedMember.account.hosts.map((host) => host.label).join(", ")}</span>
-                {/if}
-                {#if checkedAt && selectedMember.account.stale}
-                  <span>· Last known {checkedAt}</span>
                 {/if}
               </div>
             </div>

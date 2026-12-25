@@ -73,7 +73,6 @@
   import { provideConversationVisibility } from "./lib/conversation-visibility";
   import SessionActionRow from "../layout/SessionActionRow.svelte";
   import ConversationLoading from "./ConversationLoading.svelte";
-  import SessionContextMenu from "../session/SessionContextMenu.svelte";
   import { sessionReadToggle } from "../session/lib/session-actions";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { toasts } from "../../lib/toasts";
@@ -209,7 +208,6 @@
     bandAbove && (isVisible || keepTranscriptVisible) && !forceVisible,
   );
   const topInset = $derived(reservesBandRoom ? CONVERSATION_BREADCRUMB_OFFSET : 0);
-  let stripMenu = $state<{ tabId: string; x: number; y: number } | null>(null);
 
   async function jumpToHistory(target: SessionSearchTarget, wanted: () => boolean) {
     const current = sess;
@@ -689,15 +687,6 @@
       {/snippet}
     </TranscriptPane>
   </div>
-{/if}
-
-{#if stripMenu}
-  <SessionContextMenu
-    x={stripMenu.x}
-    y={stripMenu.y}
-    tabId={stripMenu.tabId}
-    onClose={() => (stripMenu = null)}
-  />
 {/if}
 
 <style>

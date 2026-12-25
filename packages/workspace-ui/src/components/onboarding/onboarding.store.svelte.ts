@@ -226,7 +226,6 @@ class OnboardingStore {
         isConnected: this.isPageHostConnected,
         pairing: embeddedTarget ? hostOnboardingStore.pairingView : null,
         pairingName: embeddedTarget?.name ?? null,
-        lookupError: !!pageHostStore.error,
       },
       githubConnected: !!cloud.account?.github,
       repositoryName: cloud.firstChosenRepositoryKey ? repositoryName(cloud.firstChosenRepositoryKey) : null,
@@ -365,10 +364,6 @@ class OnboardingStore {
   private continueWithHost(): OnboardingEnd {
     if (hostOnboardingStore.isEmbedded && hostOnboardingStore.pairingTarget) {
       hostOnboardingStore.submitCurrentPairingView()
-      return 'stay'
-    }
-    if (!this.isPageHostConnected && pageHostStore.error) {
-      void pageHostStore.startPairing()
       return 'stay'
     }
     if (!this.isPageHostConnected) return 'stay'

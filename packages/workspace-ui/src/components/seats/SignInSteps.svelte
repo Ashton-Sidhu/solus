@@ -13,7 +13,6 @@
     label: string;
     codeFlow?: SignInCodeFlow;
     verification?: SeatConnectStartResult;
-    browserOpened?: boolean;
     starting?: boolean;
     error?: string;
     onstart?: () => void;
@@ -28,7 +27,6 @@
     label,
     codeFlow = "paste",
     verification,
-    browserOpened = true,
     starting = false,
     error,
     onstart,
@@ -44,13 +42,10 @@
   let submitting = $state(false);
   let sentTo = $state.raw<SeatConnectStartResult | null>(null);
   const sent = $derived(!!verification && sentTo === verification);
-  let openedFor = $state.raw<SeatConnectStartResult | null>(null);
-  const pageOpen = $derived(!!verification && (browserOpened || openedFor === verification));
-  const steps = $derived(signInSteps(label, flow, !pageOpen ? "start" : submitting || sent ? "checking" : "code"));
+  const steps = $derived(signInSteps(label, flow, !verification ? "start" : submitting || sent ? "checking" : "code"));
 
   function openPage() {
     if (!verification) return;
-    openedFor = verification;
     void localApi.openExternal(verification.verificationUrl);
   }
 
@@ -121,14 +116,7 @@
   {/if}
 
   <div class="flex items-center gap-2">
-    {#if verification && !pageOpen}
-      <Button size="sm" class="pointer-coarse:min-h-11" onclick={openPage}>
-        Open {label}
-        <ExternalLinkIcon data-icon="inline-end" />
-      </Button>
-      <span class="flex-1"></span>
-      <Button size="sm" variant="ghost" class="-mr-2.5 text-muted-foreground pointer-coarse:min-h-11" onclick={oncancel}>Cancel</Button>
-    {:else if verification}
+    {#if verification}
       <Button size="sm" variant="ghost" class="-ml-2.5 text-muted-foreground pointer-coarse:min-h-11" onclick={openPage}>
         Open {label} again
         <ExternalLinkIcon data-icon="inline-end" />

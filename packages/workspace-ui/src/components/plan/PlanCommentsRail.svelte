@@ -13,7 +13,6 @@
     pageComments?: PlanComment[]
     activeCommentId?: string | null
     editingCommentId?: string | null
-    emptyHint?: string
     placement?: 'stacked' | 'anchored'
     anchors?: MeasuredAnchor[]
     settled?: boolean
@@ -34,7 +33,6 @@
     pageComments = [],
     activeCommentId = null,
     editingCommentId = null,
-    emptyHint = 'Select text in the plan to add one.',
     placement = 'stacked',
     anchors = [],
     settled = true,
@@ -190,9 +188,7 @@
     {/if}
   </div>
 
-  {#if threads.length === 0}
-    <p class="plan-comments-rail__empty">{emptyHint}</p>
-  {:else if anchored}
+  {#if anchored}
     <div
       class="plan-comments-rail__canvas no-drag"
       class:plan-comments-rail__canvas--settled={settled}
@@ -437,13 +433,6 @@
   }
   .plan-comments-rail__footer {
     flex-shrink: 0;
-  }
-  .plan-comments-rail__empty {
-    margin: 0;
-    padding: 0.25rem 0.125rem;
-    font-size: var(--text-xs);
-    line-height: 1.6;
-    color: var(--solus-text-tertiary);
   }
 
   @media (prefers-reduced-motion: reduce) {

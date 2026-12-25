@@ -54,7 +54,6 @@
     expandable?: boolean;
     lazy?: boolean;
     reloadKey?: number;
-    onError?: () => void;
     onExpandOnTouch?: () => void;
     isDark?: boolean;
     tooltips?: boolean;
@@ -77,7 +76,6 @@
     expandable = true,
     lazy = true,
     reloadKey = 0,
-    onError,
     isDark,
     tooltips = true,
     onExpandOnTouch,
@@ -98,7 +96,7 @@
 
   const srcdoc = $derived(html === undefined ? null : wrapSandboxSrcdoc(html, untrack(() => dark), isolated, appNetwork ? { network: appNetwork, desktop: appDesktop !== undefined } : undefined));
 
-  let frameResult = $state<{ srcdoc: string; reloadKey: number; failed: boolean } | null>(null);
+  let frameResult = $state<{ srcdoc: string; reloadKey: number } | null>(null);
   const frameSettled = $derived(frameResult !== null && frameResult.srcdoc === srcdoc && frameResult.reloadKey === reloadKey);
   let revealing = $state(false);
   let iframeEl = $state<HTMLIFrameElement | null>(null);
@@ -415,8 +413,8 @@
         bind:this={iframeEl}
         title="Rendered artifact"
         class="artifact-iframe"
-        class:is-pending={!frameSettled || frameResult?.failed}
-        class:is-revealing={revealing && frameSettled && !frameResult?.failed}
+        class:is-pending={!frameSettled}
+        class:is-revealing={revealing && frameSettled}
         class:animates-height={!isApp && (origin ? !!loading || (hasHeight && frameSettled && !revealing) : frameSettled)}
         class:is-app={isApp}
         class:fill-available={fillAvailable}
@@ -425,26 +423,17 @@
         allow={appDesktop ? "clipboard-write; microphone *; camera *; display-capture *" : "clipboard-write"}
         style="color-scheme:{colorScheme};{frameSize}"
         onload={() => {
-          frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: false };
+          frameResult = { srcdoc: srcdoc ?? "", reloadKey };
           revealing = !isApp && !loading;
           syncTheme();
           syncShortcuts();
         }}
         onanimationend={() => (revealing = false)}
-        onerror={() => {
-          frameResult = { srcdoc: srcdoc ?? "", reloadKey, failed: true };
-          hasHeight = true;
-          onError?.();
-        }}
         {srcdoc}
       ></iframe>
     {/key}
     {#if !frameSettled && !loading}
       <div class="absolute inset-0" role="status" aria-busy="true" aria-label="Loading artifact"></div>
-    {:else if frameResult?.failed}
-      <div class="absolute inset-0 grid place-items-center text-sm text-destructive" role="alert">
-        This artifact could not be rendered.
-      </div>
     {/if}
   {:else}
     <div class="artifact-placeholder" style={isApp ? undefined : `height:${frameHeight}px`}></div>
@@ -458,7 +447,7 @@
     </div>
   {/if}
 
-  {#if (!header || expanded) && (children || (frameSettled && !frameResult?.failed)) && (actions || expandable || sideRoom > 0)}
+  {#if (!header || expanded) && (children || frameSettled) && (actions || expandable || sideRoom > 0)}
     {#if actionTarget}
       <div use:portal={actionTarget} class="artifact-actions is-inline is-grouped">
         {@render frameActions()}

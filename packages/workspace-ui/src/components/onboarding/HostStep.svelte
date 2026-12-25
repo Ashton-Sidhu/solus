@@ -46,11 +46,6 @@
     <CheckIcon size={14} strokeWidth={2.6} class="text-(--solus-status-live)" aria-hidden="true" />
     {store.pageHostName}<span class="sr-only">, connected</span>
   </p>
-{:else if pageHost.error}
-  <div class="flex flex-wrap items-center gap-3 py-1">
-    <p class="m-0 min-w-0 flex-1 text-[13px] leading-4.5 text-(--solus-status-error)" role="alert">{pageHost.error}</p>
-    <Button variant="outline" size="sm" class="h-7.5 rounded-md px-3 text-[13px]" onclick={() => void pageHost.startPairing()}>Try again</Button>
-  </div>
 {:else}
   <p class="m-0 flex items-center gap-2 py-1 text-[13px] leading-4.5 text-(--solus-text-tertiary)">
     <SpinnerIcon size={14} class="animate-spin motion-reduce:animate-none" aria-hidden="true" />

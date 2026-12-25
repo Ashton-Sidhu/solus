@@ -122,7 +122,7 @@ export interface FooterFacts {
   chosenHostLabel: string | null
   cloudOffered: boolean
   hasCloudHost: boolean
-  pageHost: { name: string; isConnected: boolean; pairing: PairingView | null; pairingName?: string | null; lookupError?: boolean }
+  pageHost: { name: string; isConnected: boolean; pairing: PairingView | null; pairingName?: string | null }
   githubConnected: boolean
   repositoryName: string | null
   isBusy: boolean
@@ -164,7 +164,7 @@ function accountFooter(facts: FooterFacts, ready: boolean): Footer {
 }
 
 function hostFooter(facts: FooterFacts, ready: boolean): Footer {
-  const { name, isConnected, pairing, pairingName, lookupError } = facts.pageHost
+  const { name, isConnected, pairing, pairingName } = facts.pageHost
   if (pairing) {
     const targetName = pairingName ?? name
     const secondary = isConnected ? 'cancel' : null
@@ -181,7 +181,6 @@ function hostFooter(facts: FooterFacts, ready: boolean): Footer {
     }
   }
   if (isConnected || facts.isAddingComputer) return { hint: 'You can add more hosts later.', primaryLabel: 'Continue', primaryEnabled: ready && isConnected, secondary: isConnected ? 'skip' : null }
-  if (lookupError) return { hint: `Check that ${name} is on.`, primaryLabel: 'Try again', primaryEnabled: ready, secondary: null }
   return { hint: `Connecting to ${name}…`, primaryLabel: 'Pair', primaryEnabled: false, secondary: null }
 }
 
