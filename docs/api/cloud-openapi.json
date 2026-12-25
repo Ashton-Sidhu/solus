@@ -11740,6 +11740,11 @@
                 "minimum": 1,
                 "maximum": 3650
               },
+              "sessionRepositoryRetentionDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650
+              },
               "otel": {
                 "type": "object",
                 "properties": {

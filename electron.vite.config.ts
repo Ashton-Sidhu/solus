@@ -7,6 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { solusIconSubset } from './scripts/vite-icon-collections'
 import { lucideImports } from './scripts/vite-lucide-imports'
 import { devServeRoots } from './scripts/vite-fs-allow'
+import { watchFolders } from './scripts/vite-watch-folders'
 import { workspaceStartupChunk, workspaceStartupPreloads } from './scripts/vite-workspace-preloads'
 import { bootSplash } from './scripts/vite-boot-splash'
 
@@ -143,7 +144,8 @@ export default defineConfig(({ command, mode }) => {
       lucideImports(),
       tailwindcss(),
       workspaceStartupPreloads(['/apps/desktop/src/renderer/App.svelte', '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte']),
-      bootSplash()
+      bootSplash(),
+      watchFolders(['workspace-ui', 'contracts', 'client-core', 'document-model'].map((name) => resolve(__dirname, 'packages', name, 'src')))
     ],
     build: {
       outDir: resolve(__dirname, 'dist/renderer'),

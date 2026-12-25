@@ -1,5 +1,6 @@
 import type { Readable, Writable } from 'node:stream'
 import { z } from 'zod'
+import { LineSplitter } from '../line-splitter'
 
 const MAX_LINE_BYTES = 16 * 1024 * 1024
 const STDERR_TAIL_LINES = 40
@@ -79,7 +80,7 @@ export class AcpConnection {
   private nextId = 1
   private readonly open = new Map<number, OpenRequest>()
   private readonly answering = new Map<number | string, AbortController>()
-  private buffer = ''
+  private readonly stdoutLines = new LineSplitter()
   private closedError: AcpConnectionClosedError | null = null
   private readonly stderrTail: string[] = []
 
@@ -170,15 +171,11 @@ export class AcpConnection {
 
   private onData(chunk: string): void {
     if (this.closedError) return
-    this.buffer += chunk
-    let newline: number
-    while ((newline = this.buffer.indexOf('\n')) !== -1) {
-      const line = this.buffer.slice(0, newline).trim()
-      this.buffer = this.buffer.slice(newline + 1)
-      if (line) this.onLine(line)
+    for (const line of this.stdoutLines.push(chunk)) {
+      this.onLine(line)
       if (this.closedError) return
     }
-    if (this.buffer.length > MAX_LINE_BYTES) this.close('The agent sent a protocol line that is too large.')
+    if (this.stdoutLines.pendingLength > MAX_LINE_BYTES) this.close('The agent sent a protocol line that is too large.')
   }
 
   private onLine(line: string): void {

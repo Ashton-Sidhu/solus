@@ -208,8 +208,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # All jobs in the repository share 1,000 API requests an hour. gh run view would spend three here.
           while true; do
-            state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
+            state=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '
               (env.WAIT_FOR | split("|") | map(select(. != ""))) as $names
               | [.jobs[] | select(.name as $name | $names | index($name))
                   | if any(.steps[]; .name == env.SUFFICIENT_STEP and .conclusion == "success") then "success" else .conclusion end]
@@ -220,7 +221,7 @@ jobs:
               ready) break ;;
               stopped) echo "::error::A job this one needs did not finish: $WAIT_FOR"; exit 1 ;;
             esac
-            sleep 2
+            sleep 5
           done
       - &download-bundles
         name: Download the bundles
@@ -535,6 +536,9 @@ jobs:
               "--config.win.azureSignOptions.certificateProfileName=$WINDOWS_SIGNING_PROFILE"
               "--config.win.azureSignOptions.publisherName=$WINDOWS_SIGNING_PUBLISHER"
             )
+          else
+            # An unsigned build is only a check and is never published, so its size does not matter.
+            export ELECTRON_BUILDER_COMPRESSION_LEVEL=1
           fi
           TIMEFORMAT='Windows packaging: %R seconds'
           time bun run electron-builder --win --x64 --publish never "${signing_options[@]}"
