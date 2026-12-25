@@ -5,7 +5,6 @@
   import type {
     DraftReview,
     PrCommit,
-    PullRequest,
     PrReviewTarget,
     PrStateAction,
   } from "@solus/contracts/providers";
@@ -14,7 +13,6 @@
     getPullRequestsContext,
     getWorkspaceContext,
     getSettingsContext,
-    getAgentContext,
   } from "../../contexts";
   import { copyText, toasts } from "../../lib/toasts";
   import { formatTimeAgoFromTimestamp } from "../../lib/sessionUtils";
@@ -128,7 +126,6 @@
   const session = getWorkspaceContext();
   const pullRequests = getPullRequestsContext();
   const settings = getSettingsContext();
-  const agentContext = getAgentContext();
 
   let preparingComposer = $state(false);
   const projectCtx = () => targetCtx ?? session.ctx;
@@ -309,7 +306,6 @@
     untrack(() => loadInterdiff());
   });
 
-  const commitScope = $derived(review.commitScope);
   $effect(() => {
     const number = target.number;
     if (!projectScope) return;

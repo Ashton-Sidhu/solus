@@ -100,10 +100,6 @@ export class OrganizationInsightsStore {
 
   constructor(private readonly ports: OrganizationInsightsPorts = DEFAULT_PORTS) {}
 
-  nameOf(organizationId: string): string | null {
-    return this.organizations?.find((organization) => organization.organizationId === organizationId)?.name ?? null
-  }
-
   async loadOrganizations(): Promise<void> {
     const read = this.ports.readAccount()
     if (!read) {

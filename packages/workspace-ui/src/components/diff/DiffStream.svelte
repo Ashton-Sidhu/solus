@@ -400,7 +400,7 @@
   function buildCopyPathButton(filePath: string): HTMLElement {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "header-action-btn copy-path-btn";
+    button.className = "header-action-btn";
     button.setAttribute("aria-label", "Copy file path");
     button.setAttribute("title", "Copy path");
     button.innerHTML = COPY_SVG;
@@ -934,10 +934,6 @@
     border-radius: 0.5rem;
     font-size: var(--text-xs);
     white-space: nowrap;
-  }
-
-  :global(.labelled-action-btn:hover) {
-    color: var(--solus-text-primary);
   }
 
   :global(.viewed-toggle-box) {

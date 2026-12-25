@@ -87,10 +87,6 @@
     editing = false;
     confirmingPost = false;
   }
-
-  export function layerRect(): DOMRect | null {
-    return layerEl?.getBoundingClientRect() ?? null;
-  }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->

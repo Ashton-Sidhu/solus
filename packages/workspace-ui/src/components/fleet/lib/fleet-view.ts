@@ -44,10 +44,6 @@ export function panView(view: FleetView, dx: number, dy: number): FleetView {
   return { ...view, x: view.x + dx, y: view.y + dy }
 }
 
-export function toFrame(view: FleetView, point: ScenePoint): ScenePoint {
-  return { x: view.x + point.x * view.scale, y: view.y + point.y * view.scale }
-}
-
 export function toScene(view: FleetView, point: ScenePoint): ScenePoint {
   return { x: (point.x - view.x) / view.scale, y: (point.y - view.y) / view.scale }
 }

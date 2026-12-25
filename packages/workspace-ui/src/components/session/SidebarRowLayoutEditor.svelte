@@ -145,11 +145,6 @@
   }
 
   function onChipKeydown(event: KeyboardEvent, token: SidebarRowToken) {
-    if (event.key === "Escape" && drag.cancel()) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     const direction = directionOf(event.key);
     if (direction) {
       event.preventDefault();

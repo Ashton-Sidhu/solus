@@ -15,7 +15,6 @@
   import { getWorkspaceContext } from "../../../contexts";
   import { agentLabel } from "../../../lib/agentAvailability";
   import {
-    agentAccent,
     agentConversationCardState,
     agentConversationLink,
     agentConversationTitle,
@@ -41,10 +40,9 @@
     ref: AgentConversationRef;
     tabId: string;
     skipMotion?: boolean;
-    accentIndex?: number;
     grouped?: boolean;
   }
-  let { ref, tabId, skipMotion = false, accentIndex = 0, grouped = false }: Props = $props();
+  let { ref, tabId, skipMotion = false, grouped = false }: Props = $props();
 
   const session = getWorkspaceContext();
 
@@ -76,7 +74,6 @@
   const link = $derived(agentConversationLink(ref, execution,
     serverId && execution?.current?.phase === "running" ? session.sessions.activityFor(serverId, ref.sessionId) : null,
   ));
-  const live = $derived(link.standing === "live");
   const provider = $derived(meta?.provider ?? ref.provider);
   const agentName = $derived(agentLabel(provider));
   const title = $derived(agentConversationTitle(ref, meta));
@@ -143,7 +140,6 @@
 
 <div
   class={grouped ? "" : `py-1 ${skipMotion ? "" : "animate-msg-in-side"}`}
-  style:--agent-accent={live ? agentAccent(accentIndex) : "var(--muted-foreground)"}
 >
   <div
     class={grouped ? "" : "rounded-(--tx-card-radius) bg-(--solus-tx-card-bg) p-1 shadow-[shadow:var(--solus-tx-quiet-shadow)]"}

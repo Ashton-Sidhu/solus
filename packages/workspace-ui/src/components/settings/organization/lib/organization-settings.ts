@@ -4,10 +4,6 @@ import type { OrganizationRole } from '@solus/contracts/uplink'
 
 export const ORGANIZATION_ROLE_LABELS = { owner: 'Owner', admin: 'Admin', member: 'Member' } satisfies Record<OrganizationRole, string>
 
-export function packagesFromText(text: string): string[] {
-  return [...new Set(text.split(/[\s,]+/).filter(Boolean))]
-}
-
 export function changedHostRules(rules: OrganizationHostRules, change: Partial<OrganizationHostRules>): OrganizationHostRules {
   const next = { ...rules, ...change }
   return next.defaultSetupScript?.trim() ? next : { ...next, defaultSetupScript: null }

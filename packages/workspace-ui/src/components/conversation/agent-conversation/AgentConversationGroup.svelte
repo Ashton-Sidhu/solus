@@ -138,8 +138,8 @@
         {#if summary.groupStatus}<GroupStatusGlyph status={summary.groupStatus} />{/if}
       {/snippet}
       {#snippet body()}
-        {#each cards as message, index (message.id)}
-          <AgentConversationCard ref={message.agentConversationRef!} {tabId} skipMotion accentIndex={index} grouped />
+        {#each cards as message (message.id)}
+          <AgentConversationCard ref={message.agentConversationRef!} {tabId} skipMotion grouped />
         {/each}
       {/snippet}
     </TranscriptCard>

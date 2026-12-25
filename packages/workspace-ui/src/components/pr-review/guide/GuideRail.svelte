@@ -131,11 +131,6 @@
     };
   });
 
-  $effect(() => {
-    void items.length;
-    untrack(rebuildSectionTops);
-  });
-
   function goTo(id: string) {
     const el = scrollEl;
     const node = nodeFor(id);

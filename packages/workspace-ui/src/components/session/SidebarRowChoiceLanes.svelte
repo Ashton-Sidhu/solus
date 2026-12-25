@@ -55,11 +55,6 @@
   }
 
   function onChipKeydown(event: KeyboardEvent, item: Id) {
-    if (event.key === "Escape" && drag.cancel()) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     const direction =
       event.key === "ArrowLeft" ? "left" : event.key === "ArrowRight" ? "right" : event.key === "ArrowUp" ? "up" : event.key === "ArrowDown" ? "down" : null;
     if (direction) {

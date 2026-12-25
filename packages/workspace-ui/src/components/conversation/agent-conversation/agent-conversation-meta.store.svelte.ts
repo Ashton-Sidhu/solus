@@ -84,10 +84,6 @@ class AgentConversationMetaStore {
   metaFor(agentSessionId: string): SessionMeta | undefined {
     return this.metas.get(agentSessionId)
   }
-
-  trackedCount(): number {
-    return this.consumers.size
-  }
 }
 
 export const agentConversationMeta = new AgentConversationMetaStore()

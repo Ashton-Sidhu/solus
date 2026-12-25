@@ -15,7 +15,6 @@ export function settleScroll(
   isCancelled: () => boolean,
 ): Promise<void> {
   return new Promise((resolve) => {
-    let stableFrames = 0
     let frames = 0
     const clampToTarget = () => {
       const top = target()
@@ -33,11 +32,7 @@ export function settleScroll(
     const reconcile = () => {
       frames += 1
       if (isCancelled() || frames > SETTLE_MAX_FRAMES) return resolve()
-      const wrote = clampToTarget()
-      if (wrote === undefined) return resolve()
-      if (wrote) {
-        stableFrames = 0
-      } else if (++stableFrames >= 1) return resolve()
+      if (!clampToTarget()) return resolve()
       requestAnimationFrame(reconcile)
     }
     requestAnimationFrame(reconcile)

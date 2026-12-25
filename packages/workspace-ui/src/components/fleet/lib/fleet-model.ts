@@ -149,11 +149,6 @@ export function toneOf(state: FleetState): FleetTone {
   return 'warn'
 }
 
-export function needsAttention(machine: FleetMachine): boolean {
-  return machine.state === 'unreachable' || machine.state === 'reconnecting' || machine.hasUpdate
-}
-
-
 export interface Point { x: number; y: number }
 
 export interface FleetZone {

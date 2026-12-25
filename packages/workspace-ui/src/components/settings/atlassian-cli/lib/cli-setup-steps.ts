@@ -102,10 +102,6 @@ export function cliSetupSteps(setup: AtlassianCliSetup | null, options: { hostLa
   ]
 }
 
-export function openCliStep(steps: readonly CliSetupStep[]): CliSetupStepKey | null {
-  return steps.find((step) => step.state !== 'done')?.key ?? null
-}
-
 export function cliSetupViewKey(setup: AtlassianCliSetup | null, usesApiToken: boolean): string {
   return setup ? `${setup.install.state}/${setup.signIn.state}/${setup.site.state}/${usesApiToken}` : `none/${usesApiToken}`
 }

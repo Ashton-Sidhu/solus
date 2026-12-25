@@ -89,10 +89,6 @@ export function storedSidebarRowChoices<Id extends string>(catalog: Catalog<Id>,
   return { shown: [...choices.shown, ...choices.foreign.shown], hidden: [...choices.hidden, ...choices.foreign.hidden] }
 }
 
-export function isSidebarRowChoiceShown<Id extends string>(choices: SidebarRowChoices<Id>, id: Id): boolean {
-  return choices.shown.includes(id)
-}
-
 export function laneOfSidebarRowChoice<Id extends string>(choices: SidebarRowChoices<Id>, id: Id): SidebarRowChoiceLane | null {
   if (choices.shown.includes(id)) return 'shown'
   return choices.hidden.includes(id) ? 'hidden' : null

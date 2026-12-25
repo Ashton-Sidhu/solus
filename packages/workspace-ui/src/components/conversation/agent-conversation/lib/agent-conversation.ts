@@ -87,11 +87,6 @@ export function cardTaskId(ref: AgentConversationRef): string | undefined {
   return ref.exchanges.findLast((exchange) => exchange.issueId)?.issueId
 }
 
-export function rateLimitedUntil(ref: AgentConversationRef): number | undefined {
-  const last = ref.exchanges[ref.exchanges.length - 1]
-  return last?.status === 'rate_limited' ? last.rateLimitedUntil : undefined
-}
-
 export function isAwaitingReply(ref: AgentConversationRef): boolean {
   if (ref.closedByAgent) return false
   const last = ref.exchanges[ref.exchanges.length - 1]
@@ -154,13 +149,6 @@ export function waitingOnLabel({ needYou, working, total }: AwaitedAgents): stri
   const asked = needYou === 1 ? 'An agent is waiting for your answer' : `${needYou} agents are waiting for your answer`
   if (working === 0) return asked
   return `${asked}, and ${working === 1 ? '1 more is' : `${working} more are`} working`
-}
-
-
-const AGENT_ACCENTS = ['var(--chart-4)', 'var(--primary)', 'var(--chart-5)', 'var(--chart-3)']
-
-export function agentAccent(index: number): string {
-  return AGENT_ACCENTS[((index % AGENT_ACCENTS.length) + AGENT_ACCENTS.length) % AGENT_ACCENTS.length]
 }
 
 

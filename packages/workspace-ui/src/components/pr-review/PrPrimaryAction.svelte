@@ -139,9 +139,7 @@
       ? 'bg-[color-mix(in_oklch,var(--solus-art-positive)_11%,transparent)]'
       : action?.tone === 'primary'
         ? 'bg-[color-mix(in_oklch,var(--primary)_13%,transparent)]'
-        : action?.tone === 'negative'
-          ? 'bg-[color-mix(in_oklch,var(--solus-art-negative)_10%,transparent)]'
-          : 'bg-[var(--wash-2)]'
+        : 'bg-[color-mix(in_oklch,var(--solus-art-negative)_10%,transparent)]'
     : ''} {layout === 'capsule'
     ? ''
     : !action
@@ -154,8 +152,6 @@
         ? 'bg-primary text-primary-foreground shadow-[0_1px_2px_-1px_color-mix(in_oklch,var(--primary)_55%,transparent)]'
         : action.tone === 'positive'
           ? 'text-(--solus-art-positive) shadow-[shadow:var(--elev-ring)]'
-          : action.tone === 'review'
-            ? 'bg-[color-mix(in_oklch,var(--review)_12%,transparent)] text-[color-mix(in_oklch,var(--review)_70%,var(--foreground))]'
             : action.tone === 'negative'
               ? 'text-(--solus-art-negative) shadow-[shadow:var(--elev-ring)]'
               : 'text-muted-foreground shadow-[shadow:var(--elev-ring)]'}"

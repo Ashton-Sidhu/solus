@@ -37,12 +37,6 @@ export function relatedSessionTitle(
   return opened ? sessionTitle(opened) : relation.title
 }
 
-export function sessionAgentMessages(messages: Message[]): Message[] {
-  return messages.filter(
-    (message) => (message.role === 'tool' && !!message.subMessages) || !!message.agentConversationRef,
-  )
-}
-
 export interface RailAgentRow {
   key: string
   kind: 'subagent' | 'session'

@@ -7,10 +7,6 @@ class AgentHistoryStore {
   error = $state<string | null>(null)
   isLoading = $state(false)
 
-  get hasAnswered(): boolean {
-    return this.projects !== null || this.error !== null
-  }
-
   async load(serverId: string): Promise<void> {
     if (!serverId) return
     if (this.serverId !== serverId) {

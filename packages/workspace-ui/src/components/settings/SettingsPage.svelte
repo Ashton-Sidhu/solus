@@ -330,8 +330,6 @@
   const SEARCH_WORDS = {
     account: [...accountSearch, ...solusCloudSearch, ...organizationSearch, ...policySearch],
     "agent-profile": agentProfileSearch,
-    organization: organizationSearch,
-    policy: policySearch,
     voice: [
       "raw audio",
       "microphone",
@@ -424,7 +422,6 @@
         session.settingsTab === "chat" ||
         session.settingsTab === "notifications" ||
         session.settingsTab === "review" ||
-        session.settingsTab === "telemetry" ||
         session.settingsTab === "experimental"),
   );
   const hostFramedTab = $derived(
@@ -432,11 +429,8 @@
       session.settingsTab === "general" ||
       session.settingsTab === "sessions" ||
       session.settingsTab === "host" ||
-      session.settingsTab === "source-control" ||
-      session.settingsTab === "providers" ||
       session.settingsTab === "tools" ||
       session.settingsTab === "integrations" ||
-      session.settingsTab === "mcp" ||
       session.settingsTab === "skills" ||
       session.settingsTab === "devices" ||
       session.settingsTab === "sharing" ||

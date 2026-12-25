@@ -37,17 +37,6 @@ export function needsLabel(turnAuthor: User | null | undefined, self: UserId | n
   return other ? `Needs ${firstName(other.displayName)}` : 'Needs you'
 }
 
-export function waitingOnLabel(turnAuthor: User | null | undefined, self: UserId | null): string {
-  const other = otherPerson(turnAuthor, self)
-  return other ? `Waiting on ${firstName(other.displayName)}` : 'Waiting on you'
-}
-
-export function callTitle(serverName: string | undefined, turnAuthor: User | null | undefined, self: UserId | null): string {
-  const other = otherPerson(turnAuthor, self)
-  const call = other ? `${firstName(other.displayName)}'s call` : 'your call'
-  return serverName ? `${serverName} needs ${call}` : `Needs ${call}`
-}
-
 export function othersTurnLabel(turnAuthor: User | null | undefined, self: UserId | null): string | null {
   const other = otherPerson(turnAuthor, self)
   return other ? `${firstName(other.displayName)}'s turn` : null
