@@ -72,7 +72,6 @@ export class IssuesStore {
   loading = $state(false)
   loaded = $state(false)
   error = $state<string | null>(null)
-  refreshedAt = $state<number | null>(null)
 
   private readonly byId = new Map<string, Issue>()
 
@@ -88,9 +87,6 @@ export class IssuesStore {
   private list(task: Issue): void {
     if (!this.listedTasks.some((row) => row.id === task.id)) this.listedTasks.push(task)
   }
-
-  upNext: Issue[] = $derived(this.tasks.filter((task) => task.category !== 'done'))
-
 
   private assigneeCandidatesByTarget = new SvelteMap<string, IssueAssigneeCandidate[]>()
   private assigneeCandidatesLoadingByTarget = new SvelteMap<string, boolean>()
@@ -484,7 +480,6 @@ export class IssuesStore {
                 const snapshot = await serverConnections.apiFor(serverId).issuesList()
                 this.applyHostSnapshot(serverId, snapshot)
                 this.loaded = true
-                this.refreshedAt = Date.now()
                 return { serverId }
               } catch (err) {
                 console.error('tasks sidebar snapshot load failed', serverId, err)
@@ -496,7 +491,6 @@ export class IssuesStore {
           if (hostGeneration !== this.hostGeneration) continue
 
           const failed = snapshots.filter((entry) => 'error' in entry)
-          this.refreshedAt = Date.now()
           this.error = failed.length
             ? `Couldn't read issues from ${failed.length} host${failed.length === 1 ? '' : 's'}.`
             : null

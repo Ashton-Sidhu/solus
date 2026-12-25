@@ -35,10 +35,6 @@ export function rememberRoles(serverId: string, resources: readonly ResourceRef[
   }
 }
 
-export function resourceRoleFor(serverId: string, resource: ResourceRef): ResourceRole | null {
-  return resourceStandingFor(serverId, resource)?.role ?? null
-}
-
 export function resourceStandingFor(serverId: string, resource: ResourceRef): ResourceStanding | null {
   if (resource.role && (resource.role !== 'custom' || resource.actions)) return { role: resource.role, actions: resource.actions }
   const listed = resource.role ?? listedRoles.get(keyOf(serverId, resource)) ?? null

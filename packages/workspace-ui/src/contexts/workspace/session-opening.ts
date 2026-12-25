@@ -39,8 +39,7 @@ import { rememberRoles } from '../sharing/resource-roles'
 import { quotedReplyDraft } from '@solus/client-core/quoted-reply'
 import { applyWorktreeOfferResolution } from '../../components/conversation/lib/worktree-offer'
 import type { SessionEnvironmentWorkspace } from '../git/session-environment.store.svelte'
-import type { WorkspaceContext, ForkTabOptions, CreateTabOptions } from './workspace.context.svelte'
-import type { OpenTarget } from './routing/location'
+import type { WorkspaceContext, ForkTabOptions } from './workspace.context.svelte'
 import type { SessionDraft } from './session-draft.svelte'
 import { adoptGit, checkoutGit, checkoutPlace, chooseProject, chooseStart, projectIdOf, dispatchTo, folderLocation, newChatLocation, projectHome, refusesProject, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
 
@@ -810,18 +809,14 @@ export class SessionOpening {
     projectKey: string | null,
     task?: { taskId: string; taskServerId: string },
     preferredServerId?: string,
-    target: OpenTarget | undefined = 'leading',
   ): SessionDraft {
     const choice = projectKey ? this.repositoryRunOn(projectKey, preferredServerId) : null
-    const open = (options: CreateTabOptions, cwd: string): SessionDraft => target
-      ? this.workspace.drafts.openSessionDraft({ ...options, target }, cwd)
-      : this.workspace.drafts.createSessionDraft(options, cwd)
     if (choice?.path) {
-      const draft = open({ ...task, serverId: choice.serverId }, choice.path)
+      const draft = this.workspace.drafts.openSessionDraft({ ...task, serverId: choice.serverId, target: 'leading' }, choice.path)
       if (choice.serverId !== preferredServerId) this.workspace.drafts.useProviderHost(draft)
       return draft
     }
-    const draft = open({ ...task }, choice ? '~' : (projectKey ?? '~'))
+    const draft = this.workspace.drafts.openSessionDraft({ ...task, target: 'leading' }, choice ? '~' : (projectKey ?? '~'))
     if (choice && projectKey && isRepositoryKey(projectKey)) {
       draft.moveTo(dispatchTo(draft.run.location, choice.serverId, projectKey))
     }

@@ -198,7 +198,6 @@ export class WorkspaceContext implements SurfaceContext {
   readonly queue = new SessionQueueController(this)
   config: SessionConfigController
   onTurnSettled?: (sessionId: string, cwd: string | null) => void
-  onTabClosing?: (tabId: string) => void
   readonly sessionWindows = new SessionWindows()
 
   settings: SettingsContext
@@ -377,9 +376,6 @@ export class WorkspaceContext implements SurfaceContext {
       void this.automationsStore.loadAll()
     })
 
-    this.registry.tabs = {}
-    this.registry.tabOrder = []
-    this.registry.activeTabId = ''
   }
 
   get pluginCommands(): Session['pluginCommands'] { return this.lifecycle.pluginCommands }
@@ -1232,7 +1228,6 @@ export class WorkspaceContext implements SurfaceContext {
     const closedTabIndex = this.tabOrder.indexOf(tabId)
     const newOrder = this.tabOrder.filter((id) => id !== tabId)
     dictation.releaseMessageConsumer(`composer:${tabId}`)
-    this.onTabClosing?.(tabId)
     delete this.tabs[tabId]
     removeDraft(tabId)
     disposeGitActions(tabId)

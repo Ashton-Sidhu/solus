@@ -222,11 +222,6 @@ export class VoiceRecorder {
     this.#toIdle(false)
   }
 
-  toggle(): void {
-    if (this.state === 'recording') this.stop()
-    else if (this.state === 'idle') void this.start()
-  }
-
   discardRetry(): void {
     this.#pendingTranscription = null
   }

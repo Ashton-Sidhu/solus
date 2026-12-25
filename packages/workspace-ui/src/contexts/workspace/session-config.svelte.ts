@@ -1,5 +1,5 @@
 import { providerDefaultModel, sessionModelPatch, type SessionModelSelection } from '@solus/contracts/provider-model-settings'
-import type { AgentMetadata, ModelProfile, AgentId, GitCheckout, IpcContext, ModelConfig, PermissionMode, ReasoningEffort, RunConfig, RunLocation, Session, SessionMeta, SessionProviderSwitchResult, WorktreeEntry } from '@solus/contracts/types'
+import type { AgentMetadata, ModelProfile, AgentId, GitCheckout, IpcContext, ModelConfig, PermissionMode, RunConfig, RunLocation, Session, SessionMeta, SessionProviderSwitchResult, WorktreeEntry } from '@solus/contracts/types'
 import type { Via } from '@solus/contracts/analytics-events'
 import { MODEL_PROFILES, gitCheckoutFromState, isSolusWorktreePath, worktreeProjectRoot } from '@solus/contracts/types'
 import type { ModelOptions } from '@solus/contracts/settings'
@@ -393,12 +393,5 @@ export class SessionConfigController {
     const metadata = this.deps.providerMetadataFor?.(agentId, run)
     const modelId = providerDefaultModel(agentId, this.deps.settings.defaultModels[agentId], metadata?.defaultModel)
     return this.modelConfigFor(agentId, modelId, run)
-  }
-
-  defaultReasoningEffortFor(agentId: AgentId, modelId: string | null): ReasoningEffort {
-    const modelDefault = modelId
-      ? MODEL_PROFILES[agentId]?.[modelId]?.defaultReasoningEffort
-      : null
-    return modelDefault ?? this.defaultModelConfigFor(agentId).reasoningEffort
   }
 }

@@ -127,11 +127,6 @@ export class SessionSidebarStore extends SessionSidebarRows {
     }
   }
 
-  releaseTab(tabId: string): void {
-    const session = this.session.sessionFor(tabId)
-    if (!session) return
-  }
-
   async loadPinnedSessions(scope: { serverIds?: readonly string[]; unreadOnly?: boolean } = {}): Promise<void> {
     const serverIds = (scope.serverIds ?? serverConnections.serverIds())
       .filter((serverId) => !scope.unreadOnly || !this.pinsReadOn.has(serverConnections.apiFor(serverId)))

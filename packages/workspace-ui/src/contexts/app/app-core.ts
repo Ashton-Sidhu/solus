@@ -103,7 +103,6 @@ export function createAppCore(shell: ClientShellContext): AppCore {
   sessionListStore.restoreCached()
   sessionSidebarStore.restoreCachedPins()
   trackBranchReviewGuides(session, sessionEnvironmentStore)
-  session.onTabClosing = (tabId) => sessionSidebarStore.releaseTab(tabId)
   statusBar.bind(session)
   statusBar.bindAgent(agent)
 

@@ -41,7 +41,6 @@ export type {
 
 export {
   normalizeProjectRoot,
-  projectRefKey,
 } from './projects/project-catalog'
 export type {
   LogicalProject,

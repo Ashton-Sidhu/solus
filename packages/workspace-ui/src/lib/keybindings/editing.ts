@@ -46,10 +46,6 @@ export function scopeLabel(scope: Scope): string {
   return SCOPE_LABELS[scope as keyof typeof SCOPE_LABELS] ?? scope
 }
 
-export function isBindingId(value: string): value is BindingId {
-  return value in KEYBINDINGS
-}
-
 export function effectiveCombo(id: BindingId, overrides: BindingOverrides): KeyCombo | null {
   const override = overrides[id]
   return override === undefined ? defaultCombo(KEYBINDINGS[id]) : override

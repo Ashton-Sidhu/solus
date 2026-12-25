@@ -55,10 +55,4 @@ export function keyPlatformForNavigator(navigatorPlatform: string): KeyPlatform 
   return LINUX_KEYS
 }
 
-export function keyPlatformForNode(platform: string): KeyPlatform {
-  if (platform === 'darwin') return MAC_KEYS
-  if (platform === 'win32') return WINDOWS_KEYS
-  return LINUX_KEYS
-}
-
 export const CURRENT_KEYS = keyPlatformForNavigator(globalThis.navigator?.platform ?? '')

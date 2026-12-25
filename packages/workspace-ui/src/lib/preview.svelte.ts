@@ -50,11 +50,6 @@ export class PreviewLoader {
 
   constructor(private readonly deps: PreviewLoaderDeps) {}
 
-  clearCache() {
-    this.#cache.clear()
-    this.#hitCache.clear()
-  }
-
   reset() {
     this.#cancelPending()
     this.#seq++

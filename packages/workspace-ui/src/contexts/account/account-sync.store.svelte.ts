@@ -229,10 +229,6 @@ export class AccountSyncStore {
     void this.profileEngine?.refresh()
   }
 
-  dismissNotice(): void {
-    this.notice = null
-  }
-
   private pause(): void {
     this.settingsEngine?.pause()
     this.profileEngine?.pause()

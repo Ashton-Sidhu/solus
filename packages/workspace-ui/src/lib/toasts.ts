@@ -249,10 +249,6 @@ class ToastService {
     return true
   }
 
-  isActive(id: ToastId): boolean {
-    return this.#active.has(id)
-  }
-
   #dismissActive(active: ActiveToast): void {
     const id = active.id
     this.#settle(active, true)

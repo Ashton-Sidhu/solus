@@ -394,11 +394,6 @@ export class Issue implements TaskRecord {
     for (const link of this.sessions) this.bindSession(link.sessionId)
   }
 
-  hasAttachmentsOn(serverId: string): boolean {
-    return this.#sessionsByHost.has(serverId) || this.#prLinksByHost.has(serverId)
-  }
-
-
   hideForUndo(): void {
     this.#hiddenForUndo = true
   }

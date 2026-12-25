@@ -166,13 +166,7 @@ export class CloudTranscriptStore {
         onPageLoaded: (page) => {
           if (isCurrent()) copy.notePage(page)
         },
-        onApplied: (active, page) => {
-          if (!paintedCache && active.messages.length > 0 && copy.status === 'loading') {
-            markReady(active, page)
-            return
-          }
-          markReady(active, page)
-        },
+        onApplied: markReady,
       })
     } catch (error) {
       if (!isCurrent() || paintedCache) return

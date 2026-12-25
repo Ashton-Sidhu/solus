@@ -85,10 +85,6 @@ export class ConnectionsStore {
   private deviceCodeUnsubscribe: (() => void) | null = null
   private deviceCodeSubscribers = 0
 
-  providerStatusFor(serverId: string | null): AuthStatus | null {
-    return serverId && this.providerServerId === serverId ? this.providerStatus : null
-  }
-
   watchServerMetadata(serverId: string): () => void {
     void this.refreshServerMetadata(serverId)
     const interval = setInterval(() => void this.refreshServerMetadata(serverId), 5000)

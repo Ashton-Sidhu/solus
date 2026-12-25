@@ -313,25 +313,20 @@ export class SessionEnvironmentStore {
       }
     }
 
-    const detailsOutcome: GitStatusOutcome = !needsDetails
-      ? { ok: true }
-      : resolved.statusOutcome
     const currentStatus = this.statusForHost(serverId, cwd)
     const projectRoot = currentStatus?.repoRoot ?? gitContext?.repoRoot
-    const refsOutcome: GitFacetOutcome = level !== 'full' || !projectRoot || reused.refs || detailsOutcome.refsApplied
+    const refsOutcome: GitFacetOutcome = level !== 'full' || !projectRoot || reused.refs || resolved.statusOutcome.refsApplied
       ? { ok: true }
       : await this.refreshRefsOutcomeForHost(serverId, projectRoot, workspace.ctxFor(sourceId), { force: true })
-    const error = !detailsOutcome.ok
-      ? gitFailure('Couldn’t read working-tree changes', detailsOutcome.error)
-      : !refsOutcome.ok
-        ? gitFailure('Couldn’t list branches and worktrees', refsOutcome.error)
-        : undefined
+    const error = !refsOutcome.ok
+      ? gitFailure('Couldn’t list branches and worktrees', refsOutcome.error)
+      : undefined
     return {
       status: true,
-      details: detailsOutcome.ok,
+      details: true,
       refs: refsOutcome.ok,
       registration: true,
-      ok: detailsOutcome.ok && refsOutcome.ok,
+      ok: refsOutcome.ok,
       error,
     }
   }

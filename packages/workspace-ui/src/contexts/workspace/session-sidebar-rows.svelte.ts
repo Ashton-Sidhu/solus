@@ -677,10 +677,6 @@ export class SessionSidebarRows {
     )
   }
 
-  activeRowSessions: SidebarSessionChild[] = $derived.by(() => {
-    return this.sessionsForTab(this.session.activeTabId)
-  })
-
   sessionsForTab(tabId: string): SidebarSessionChild[] {
     const task = this.rowForTab(tabId)
     return task ? this.sessionsFor(task) : []

@@ -42,10 +42,6 @@ export class PrViewedFiles {
     return this.#states.get(path) ?? (this.complete ? 'unviewed' : 'unknown')
   }
 
-  isViewed(path: string): boolean {
-    return this.#states.get(path) === 'viewed'
-  }
-
   viewedCount(paths: readonly string[]): number {
     let count = 0
     for (const path of paths) if (this.#states.get(path) === 'viewed') count++
