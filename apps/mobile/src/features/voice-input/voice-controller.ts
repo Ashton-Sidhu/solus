@@ -177,15 +177,22 @@ function isBusyError(error: unknown): boolean {
   return error instanceof Error && error.message === "voice-operation-busy";
 }
 
-function voiceFailure(error: unknown, fallback: string): string {
+function preparationFailure(error: unknown): string {
   if (isBusyError(error)) {
     return m(msg("Voice transcription is still finishing. Try again shortly."));
   }
-  return isVoiceTranscriptionError(error) ? error.message : fallback;
+  return isVoiceTranscriptionError(error)
+    ? error.message
+    : m(msg("Could not prepare voice transcription."));
 }
 
 function transcriptionFailure(error: unknown): string {
-  return voiceFailure(error, m(msg("Could not transcribe this recording.")));
+  if (isBusyError(error)) {
+    return m(msg("Voice transcription is still finishing. Try again shortly."));
+  }
+  return isVoiceTranscriptionError(error)
+    ? error.message
+    : m(msg("Could not transcribe this recording."));
 }
 
 const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
@@ -268,12 +275,7 @@ export class VoiceInputController {
           ? await runTranscriptionOperation(() => transcriber.prepare({ signal: abortController.signal }))
           : null;
       } catch (error) {
-        if (this.isCurrent(operationToken)) {
-          this.setError(
-            voiceFailure(error, m(msg("Could not prepare voice transcription."))),
-            "retry",
-          );
-        }
+        if (this.isCurrent(operationToken)) this.setError(preparationFailure(error), "retry");
         return;
       }
       if (!this.isCurrent(operationToken)) return;

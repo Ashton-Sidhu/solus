@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - The tracker runs in a store listener, outside an Effect runtime.
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import * as Haptics from "expo-haptics";
 import { useEffect } from "react";

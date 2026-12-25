@@ -127,7 +127,6 @@ const FILE_ICON_BY_NAME: Readonly<Record<string, MarkdownFileIcon>> = {
   "tailwind.config.cjs": "tailwind",
   "tailwind.config.mjs": "tailwind",
   "tailwind.config.ts": "tailwind",
-  "tsconfig.json": "typescript",
   "vite.config.js": "vite",
   "vite.config.mjs": "vite",
   "vite.config.mts": "vite",

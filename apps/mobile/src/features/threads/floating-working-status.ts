@@ -60,7 +60,7 @@ export function connectionFloatingStatus(
 }
 
 const GOAL_TITLES = {
-  active: msg("Pursuing goal"),
+  active: msg("Goal set"),
   paused: msg("Goal paused"),
   blocked: msg("Goal blocked"),
   usageLimited: msg("Goal hit a usage limit"),
@@ -69,7 +69,7 @@ const GOAL_TITLES = {
 } satisfies Record<ThreadGoal["status"], string>;
 
 export function goalFloatingTitle(goal: ThreadGoal, resolve: MessageResolver = m): string {
-  return goal.status === "active" ? resolve(msg("Goal set")) : resolve(GOAL_TITLES[goal.status]);
+  return resolve(GOAL_TITLES[goal.status]);
 }
 
 export function goalCanResume(goal: ThreadGoal): boolean {
