@@ -1,5 +1,3 @@
-import "./src/features/development/render-counter-entry";
-import "./src/features/development/behavior-probe-entry";
 import "./src/i18n/intl-polyfills";
 import "@solus-mobile/platform/polyfills";
 import "./src/features/observability/observe";
