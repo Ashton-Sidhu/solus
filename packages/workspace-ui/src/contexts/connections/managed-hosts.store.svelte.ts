@@ -1,12 +1,12 @@
 import { startupAccountRead } from '@solus/client-core/cloud-account'
 import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import type { UplinkAccountSource } from '@solus/client-core/uplink-session'
-import type { AccountResponse, ManagedHostCatalog, ManagedHostSpecChangeRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
+import type { AccountResponse, ManagedHostCatalog, ManagedHostSpecRequest } from '@solus/contracts/uplink'
 import { toasts } from '../../lib/toasts'
 import { createHostFailureMessage } from '../../components/onboarding/lib/cloud-compute'
 import { serversStore } from './servers.store.svelte'
 
-export type ManagedHostAction = 'create' | 'start' | 'stop' | 'restart' | 'setup' | 'delete' | 'keep'
+export type ManagedHostAction = 'create' | 'start' | 'stop' | 'restart' | 'delete' | 'keep'
 
 export interface ManagedHostsTiming {
   listingTimeoutMs: number
@@ -109,12 +109,6 @@ export class ManagedHostsStore {
   restart(serverId: string): Promise<boolean> {
     return this.run(serverId, 'restart', async (source, hostId) => {
       return (await source.restartManagedHost(hostId)) !== null || 'Solus Cloud did not restart the machine. Only a running machine restarts.'
-    })
-  }
-
-  updateSetup(serverId: string, change: ManagedHostSpecChangeRequest): Promise<boolean> {
-    return this.run(serverId, 'setup', async (source, hostId) => {
-      return (await source.updateManagedHostSpec(hostId, change)) || 'Solus Cloud did not change the machine. Only an organization owner or admin can.'
     })
   }
 

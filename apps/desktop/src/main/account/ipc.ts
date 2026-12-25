@@ -6,7 +6,7 @@ import type { SettingsRequestFailure } from '@solus/contracts/host-api'
 import { agentProfileEntriesWriteSchema } from '@solus/contracts/agent-profile'
 import { credentialKeySchema, vaultSaveKeyRequestSchema, vaultConnectRequestSchema } from '@solus/contracts/vault'
 import { accountSettingsPatchRequestSchema } from '@solus/contracts/settings'
-import { createManagedHostRequestSchema, managedHostSpecChangeRequestSchema, updateHostRequestSchema } from '@solus/contracts/uplink'
+import { createManagedHostRequestSchema, updateHostRequestSchema } from '@solus/contracts/uplink'
 import type { CreateManagedHostOutcome } from '@solus/contracts/account-types'
 import type { CloudAddressChange, CloudAddressState } from '@solus/contracts/cloud-address'
 import { hostPolicyAssignRequestSchema, hostPolicyCreateRequestSchema, policyWriteRequestSchema, updateOrganizationRequestSchema } from '@solus/contracts/policy-api'
@@ -40,7 +40,6 @@ export const ACCOUNT_CHANNELS = {
   uplinkStartManagedHost: 'solus:uplink-start-managed-host',
   uplinkStopManagedHost: 'solus:uplink-stop-managed-host',
   uplinkRestartManagedHost: 'solus:uplink-restart-managed-host',
-  uplinkUpdateManagedHostSpec: 'solus:uplink-update-managed-host-spec',
   uplinkCreateManagedHost: 'solus:uplink-create-managed-host',
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
@@ -133,11 +132,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRestartManagedHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
     return hostId.success ? uplink.restartManagedHost(hostId.data) : null
-  })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkUpdateManagedHostSpec, (_event, rawHostId, rawChange) => {
-    const hostId = hostIdSchema.safeParse(rawHostId)
-    const change = managedHostSpecChangeRequestSchema.safeParse(rawChange)
-    return hostId.success && change.success ? uplink.updateManagedHostSpec(hostId.data, change.data) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkCreateManagedHost, (_event, rawOrganizationId, rawOptions) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)

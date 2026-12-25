@@ -103,7 +103,7 @@ import type {
 } from './webhooks'
 import type { WebhookAdminList, WebhookAdminOutcome, WebhookAdminRef } from './webhook-admin'
 import type { HostAccountState, HostAddressSharing } from './host-account'
-import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, HostRegistrationRequest, UplinkStatus } from './uplink'
+import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, HostRegistrationRequest, UplinkStatus } from './uplink'
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
 import type { HostListing, HostListWriteMode } from './host-list'
@@ -1157,7 +1157,6 @@ export interface NativeSolusAPI {
   uplinkStartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   uplinkStopManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   uplinkRestartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
-  uplinkUpdateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean>
   uplinkCreateManagedHost(organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }): Promise<CreateManagedHostOutcome>
   uplinkReadAccount(): Promise<AccountResponse | null>
   uplinkRemoveHost(hostId: string): Promise<boolean>

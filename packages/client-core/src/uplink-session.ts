@@ -1,7 +1,6 @@
 import type {
   AccountResponse,
   ManagedHostLifecycle,
-  ManagedHostSpecChangeRequest,
   ManagedHostSpecRequest,
   OrganizationDirectory,
   UplinkDirectory,
@@ -22,7 +21,6 @@ export interface UplinkRequests {
   startManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   stopManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
   restartManagedHost(hostId: string): Promise<ManagedHostLifecycle | null>
-  updateManagedHostSpec(hostId: string, change: ManagedHostSpecChangeRequest): Promise<boolean>
   createManagedHost(organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }): Promise<CreateManagedHostOutcome>
   readAccount(): Promise<AccountResponse | null>
   removeHost(hostId: string): Promise<boolean>
@@ -48,7 +46,6 @@ export function uplinkRequests(cloud: SolusCloudApi, directoryUrl: () => string)
     startManagedHost: async (hostId) => valueOrNull(await cloud.startHost({ path: { hostId }, body: {}, timeoutMs: 60_000 }))?.lifecycle ?? null,
     stopManagedHost: async (hostId) => valueOrNull(await cloud.stopHost({ path: { hostId } }))?.lifecycle ?? null,
     restartManagedHost: async (hostId) => valueOrNull(await cloud.restartHost({ path: { hostId } }))?.lifecycle ?? null,
-    updateManagedHostSpec: async (hostId, body) => (await cloud.updateHostSpec({ path: { hostId }, body })).kind === 'ok',
     createManagedHost: (organizationId, options) => createManagedHost(cloud, organizationId, options),
     readAccount: async () => valueOrNull(await cloud.getAccount()),
     async removeHost(hostId) {

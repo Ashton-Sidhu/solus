@@ -11,7 +11,7 @@ import type { OrganizationInsightsFilter, OrganizationInsightsPageRequest } from
 import type { AgentProfileEntriesWrite } from '@solus/contracts/agent-profile'
 import type { AccountDocumentRequest } from '@solus/contracts/account-documents'
 import type { VaultSaveKeyRequest, VaultConnectRequest } from '@solus/contracts/vault'
-import type { ManagedHostSpecChangeRequest, ManagedHostSpecRequest } from '@solus/contracts/uplink'
+import type { ManagedHostSpecRequest } from '@solus/contracts/uplink'
 import './passkey-anchor'
 import { isAppFullscreenElement } from '../main/html-fullscreen'
 
@@ -116,7 +116,6 @@ const nativeApi: NativeSolusAPI = {
   uplinkStartManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-start-managed-host', hostId),
   uplinkStopManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-stop-managed-host', hostId),
   uplinkRestartManagedHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-restart-managed-host', hostId),
-  uplinkUpdateManagedHostSpec: (hostId: string, change: ManagedHostSpecChangeRequest) => ipcRenderer.invoke('solus:uplink-update-managed-host-spec', hostId, change),
   uplinkCreateManagedHost: (organizationId: string, options: { label?: string; spec?: ManagedHostSpecRequest }) => ipcRenderer.invoke('solus:uplink-create-managed-host', organizationId, options),
   uplinkReadAccount: () => ipcRenderer.invoke('solus:uplink-read-account'),
   uplinkRemoveHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-remove-host', hostId),
