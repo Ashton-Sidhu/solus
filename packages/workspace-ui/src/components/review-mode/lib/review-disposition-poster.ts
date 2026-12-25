@@ -14,7 +14,7 @@ export function createReviewDispositionPoster(
 ): DispositionPoster {
   return {
     async post(disposition: PendingDisposition): Promise<void> {
-      if (disposition.outcome === 'deferred' || disposition.outcome === 'skipped') return
+      if (disposition.outcome === 'deferred') return
 
       const pr = options.getReview(disposition.prNumber)
       if (!pr) throw new Error(`PR #${disposition.prNumber} is not ready to submit`)

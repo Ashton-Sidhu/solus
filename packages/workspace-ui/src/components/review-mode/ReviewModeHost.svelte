@@ -168,7 +168,7 @@
     return canDisposition() && !isOwnPullRequest();
   }
 
-  function disposeCurrent(outcome: Exclude<ReviewOutcome, "skipped">, body?: string): void {
+  function disposeCurrent(outcome: ReviewOutcome, body?: string): void {
     if (!currentEntry || !canDisposition()) return;
     if (outcome === "approved" && isOwnPullRequest()) {
       toasts.error("GitHub doesn't allow you to approve your own pull request");

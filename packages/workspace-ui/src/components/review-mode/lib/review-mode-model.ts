@@ -59,6 +59,5 @@ export function reviewOutcomeLabel(outcome: ReviewOutcome): string {
     case 'changes_requested': return 'Changes requested'
     case 'commented': return 'Commented'
     case 'deferred': return 'Deferred'
-    case 'skipped': return 'Skipped'
   }
 }

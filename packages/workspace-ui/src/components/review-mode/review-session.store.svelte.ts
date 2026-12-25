@@ -1,8 +1,7 @@
-import type { PendingDisposition } from '@solus/contracts/review-session-types'
+import type { PendingDisposition, ReviewOutcome } from '@solus/contracts/review-session-types'
 import {
   ReviewSessionCore,
   type DispositionPoster,
-  type PostableReviewOutcome,
   type ReviewSessionCoreState,
 } from './lib/review-session-core'
 
@@ -60,7 +59,7 @@ export class ReviewSessionStore {
     this.sync()
   }
 
-  dispose(prNumber: number, outcome: PostableReviewOutcome, body?: string): PendingDisposition {
+  dispose(prNumber: number, outcome: ReviewOutcome, body?: string): PendingDisposition {
     const disposition = this.requireCore().dispose(prNumber, outcome, body, this.now())
     this.sync()
     this.scheduleFlush()
@@ -72,11 +71,6 @@ export class ReviewSessionStore {
     this.sync()
     this.scheduleFlush()
     return undone
-  }
-
-  skip(prNumber: number): void {
-    this.requireCore().skip(prNumber)
-    this.sync()
   }
 
   pendingFor(prNumber: number): PendingDisposition | null {

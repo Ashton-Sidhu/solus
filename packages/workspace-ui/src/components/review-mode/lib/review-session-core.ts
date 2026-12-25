@@ -7,8 +7,6 @@ import type {
 
 export const HOLD_MS = 5_000
 
-export type PostableReviewOutcome = Exclude<ReviewOutcome, 'skipped'>
-
 export interface DispositionPoster {
   post(disposition: PendingDisposition): Promise<void>
 }
@@ -69,7 +67,7 @@ export class ReviewSessionCore {
 
   dispose(
     prNumber: number,
-    outcome: PostableReviewOutcome,
+    outcome: ReviewOutcome,
     body?: string,
     at = this.now(),
   ): PendingDisposition {
@@ -97,18 +95,6 @@ export class ReviewSessionCore {
     state.entries[entryIndex].flushError = null
     state.cursor = entryIndex
     return true
-  }
-
-  skip(prNumber: number): void {
-    const state = this.requireCurrent(prNumber)
-    const entry = state.entries[state.cursor]
-    if (entry.outcome !== null || state.pending.some((item) => item.prNumber === prNumber)) {
-      throw new Error(`PR #${prNumber} already has a disposition`)
-    }
-
-    entry.outcome = 'skipped'
-    entry.flushError = null
-    state.cursor = Math.min(state.cursor + 1, state.entries.length)
   }
 
   async flushExpired(at = this.now()): Promise<void> {

@@ -3,7 +3,6 @@ export type ReviewOutcome =
   | 'changes_requested'
   | 'commented'
   | 'deferred'
-  | 'skipped'
 
 export interface PendingDisposition {
   prNumber: number
