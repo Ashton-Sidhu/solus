@@ -3,6 +3,7 @@ import { parseUserKey } from '@solus/contracts/user'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { HOST_ACTOR, unattendedActorFor, type Actor } from '../../admission/actor'
 import { ANY_ORGANIZATION } from '../../admission/principal'
+import { toolActionRefusal } from '../../admission/workspace-tool-authority'
 import { isHostUserKey } from '../../host/host-user'
 import { chatFolderFor } from '../../workspace'
 import { expandHome } from '../../files/host-path'
@@ -52,14 +53,18 @@ export function webhookActionDeps(runtime: SessionRuntime, facts: Pick<WebhookHo
       void session.done.catch(() => {})
       return { sessionId: session.sessionId }
     }),
-    sendToSession: (sessionId, prompt, actor) => runtime.dispatch.promptSession(sessionId, prompt, 'queue', { actor }),
+    sendToSession: async (sessionId, prompt, actor) => {
+      if (await toolActionRefusal('webhook', actor.principal, 'drive.prompt', { kind: 'session', id: sessionId })) throw new Error('The target session does not exist.')
+      return runtime.dispatch.promptSession(sessionId, prompt, 'queue', { actor })
+    },
     sessionState: async (sessionId, webhook) => {
       if (!(await getSessionRecord(ANY_ORGANIZATION, sessionId))) return 'missing'
       const view = await new SessionViewer(sessionId, webhook.ownerKey).view()
       return view.archivedAt === null ? 'active' : 'archived'
     },
-    runAutomation: async (automationId, context) => {
-      const automation = await loadAutomation(automationId)
+    runAutomation: async (automationId, context, actor) => {
+      const refusal = await toolActionRefusal('webhook', actor.principal, 'drive', { kind: 'automation', id: automationId })
+      const automation = refusal ? null : await loadAutomation(automationId)
       if (!automation || automation.archivedAt) throw new Error('The automation does not exist.')
       if (hasActiveRun(automationId)) return { status: 'busy' }
       const run = await triggerAutomationRun(automation, { context })
