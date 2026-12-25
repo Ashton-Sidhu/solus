@@ -65,7 +65,7 @@ const edgeRowSchema = z.object({
 
 const aliasRowSchema = z.object({ title: z.string(), pinned: z.number() })
 
-export async function recordObservation(db: Db, write: ObservationWrite): Promise<{ sessionIds: string[]; taskIds: string[] }> {
+export async function recordObservation(db: Db, write: ObservationWrite): Promise<{ sessionIds: string[]; tasks: Map<string, Set<string>> }> {
   const repository = write.repository.toLowerCase()
   const authority = write.authorityKey ?? authorityKeyOf(captureActingScope())
   const key = String(write.number)
@@ -77,7 +77,8 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
     const edges = edgeRowSchema.array().parse(await tx.all(sql`
       SELECT organization_id, source_kind, source_id, target_scope, repository, title, pinned FROM ${resourceLinks} WHERE ${named}
     `))
-    if (!edges.length) return { sessionIds: [], taskIds: [] }
+    const tasks = new Map<string, Set<string>>()
+    if (!edges.length) return { sessionIds: [], tasks }
 
     const pullRequest = write.pullRequest
     const state: PullRequestState = pullRequest ? pullRequest.state : 'missing'
@@ -121,10 +122,12 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
         AND (COALESCE(resource_links.authority_key, '') <> ${authority}
           OR resource_links.keeps_session <> CASE WHEN resource_links.source_kind = 'session' AND resource_links.relation = 'pull-request' AND resource_links.status = 'active' THEN ${bit} ELSE 0 END)
     `)
-    return {
-      sessionIds: [...new Set(edges.filter((edge) => edge.source_kind === 'session').map((edge) => edge.source_id))],
-      taskIds: [...new Set(edges.filter((edge) => edge.source_kind === 'issue').map((edge) => edge.source_id))],
+    for (const edge of edges) {
+      if (edge.source_kind !== 'issue') continue
+      const organizations = tasks.get(edge.source_id) ?? new Set()
+      tasks.set(edge.source_id, organizations.add(edge.organization_id))
     }
+    return { sessionIds: [...new Set(edges.filter((edge) => edge.source_kind === 'session').map((edge) => edge.source_id))], tasks }
   })
 }
 

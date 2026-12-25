@@ -24,6 +24,7 @@ import {
   taskSnapshot,
   updateTask,
 } from '../../data/tasks/task'
+import { readableIssueIds } from '../../data/links/readable-targets'
 import { linkTask, linkTaskSession, taskAttachments, unlinkTask, unlinkTaskSession } from '../../data/tasks/task-attachments'
 import { readTasksLinkingTargets } from '../../data/tasks/task-links'
 import { attachLinkedContent } from '../../data/tasks/linked-content'
@@ -189,7 +190,8 @@ function registerAttachmentHandlers(server: SolusServer, attachmentsOnly: boolea
     const changes = taskListChangesSince(revision, readerKey)
     if (!changes || changes.sessionIds.length > MAX_RESUMED_SESSION_IDS) return null
     const linked = await taskIdsForSessions(recordScopeOf(ctx.principal), changes.sessionIds)
-    return [...new Set([...changes.taskIds, ...linked])]
+    const taskIds = [...new Set([...changes.taskIds, ...linked])]
+    return attachmentsOnly ? [...await readableIssueIds(ctx.actor, taskIds)] : taskIds
   }
 
   server.register('issuesList', async (args, ctx) => {

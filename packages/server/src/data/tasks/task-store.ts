@@ -91,7 +91,7 @@ const taskSummaryRowSchema = taskRowSchema.omit({ body: true, epic: true })
 export type TaskRow = z.infer<typeof taskRowSchema>
 type TaskSummaryRow = z.infer<typeof taskSummaryRowSchema>
 
-type TasksChangedListener = (taskId?: string) => void
+type TasksChangedListener = (taskId: string | undefined, organizationIds: readonly string[]) => void
 const changedListeners = new Set<TasksChangedListener>()
 
 export function onTasksChanged(listener: TasksChangedListener): () => void {
@@ -99,12 +99,13 @@ export function onTasksChanged(listener: TasksChangedListener): () => void {
   return () => changedListeners.delete(listener)
 }
 
-export function emitChanged(taskId?: string): void {
+/** `organizationIds` names whose links changed. The Solus API tells nobody about a change that names none. */
+export function emitChanged(taskId?: string, organizationIds: readonly string[] = []): void {
   void afterDatabaseCommit(async () => {
     recordTaskChange(taskId)
     for (const listener of changedListeners) {
       try {
-        listener(taskId)
+        listener(taskId, organizationIds)
       } catch (error) {
         log.error('tasks_changed_listener_failed', {
           error: error instanceof Error ? error.message : String(error),

@@ -196,6 +196,21 @@ export function scopeAdmits(scope: RecordScope, organizationId: string): boolean
   return isAnyOrganization(scope) || scope === organizationId
 }
 
+/** What decides which records a connection reads, apart from its device. Owners read everything, so theirs is null. */
+export function standingOf(principal: Principal): string | null {
+  switch (principal.kind) {
+    case 'org-member':
+      return JSON.stringify([principal.kind, principal.userId, principal.organizationId, principal.organizationRole, principal.teamIds.toSorted()])
+    case 'guest':
+      return JSON.stringify([principal.kind, principal.guestId, principal.share.resource.kind, principal.share.resource.id, principal.share.role, principal.share.actions ?? null, principal.share.linkSecretHash])
+    case 'runner':
+      return JSON.stringify([principal.kind, principal.hostId, principal.organizationId])
+    case 'owner':
+    case 'system':
+      return null
+  }
+}
+
 export function principalExpiresAt(principal: Principal): number | null {
   return principal.kind === 'system' ? null : principal.expiresAt
 }

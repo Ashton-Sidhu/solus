@@ -32,7 +32,7 @@ import { emitSessionPullRequestsChanged } from '../sessions/session-pull-request
 import { assertTaskKey, database, emitChanged, readableIssue } from './task-store'
 import { visibleIssueLink, visibleSessionId } from '../links/visible-links'
 import type { Actor } from '../../admission/actor'
-import { scopeClause } from '../scope'
+import { organizationsIn, scopeClause } from '../scope'
 import { recordScopeOf, type RecordScope } from '../../admission/principal'
 import type {
   IssueLink,
@@ -429,9 +429,9 @@ export async function recordPullRequestObservation(
   number: number,
   pullRequest: PullRequest | null,
 ): Promise<void> {
-  const { sessionIds, taskIds } = await recordObservation(database(), { repository, number, scopes, pullRequest })
+  const { sessionIds, tasks } = await recordObservation(database(), { repository, number, scopes, pullRequest })
   for (const sessionId of sessionIds) emitSessionPullRequestsChanged(sessionId)
-  for (const taskId of taskIds) emitChanged(taskId)
+  for (const [taskId, organizationIds] of tasks) emitChanged(taskId, [...organizationIds])
 }
 
 export async function linkedPullRequestIsMerged({ projectScope, number }: PrLinkTarget): Promise<boolean> {
@@ -520,5 +520,5 @@ export async function emitPullRequestTasksChanged(scope: RecordScope, targetScop
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_PR}
       AND lower(resource_links.target_scope) = lower(${targetScope}) AND resource_links.target_key = ${String(number)}
   `))
-  for (const row of rows) emitChanged(row.issue_id)
+  for (const row of rows) emitChanged(row.issue_id, organizationsIn(scope))
 }

@@ -7,7 +7,8 @@ const log = createLogger('server', 'client-event-registry.ts')
 export type ClientId = string
 export type ClientEventDelivery = (event: HostEvent) => void
 
-export type DeliveryAdmission = { kind: 'check' } | { kind: 'decided' } | { kind: 'room'; room: string }
+/** `named`: the publisher chose this client. A broadcast names nobody. */
+export type DeliveryAdmission = { kind: 'check'; named?: true } | { kind: 'decided' } | { kind: 'room'; room: string }
 
 const CHECK: DeliveryAdmission = { kind: 'check' }
 
@@ -16,7 +17,7 @@ export class ClientEventRegistry {
   private readonly queues = new Map<ClientId, Promise<unknown>>()
   readonly rooms = new RoomAdmissions()
 
-  constructor(private readonly audience?: (clientId: ClientId, event: HostEvent) => boolean | Promise<boolean>) {}
+  constructor(private readonly audience?: (clientId: ClientId, event: HostEvent, isNamed: boolean) => boolean | Promise<boolean>) {}
 
   register(clientId: ClientId, deliver: ClientEventDelivery): () => void {
     this.deliveries.set(clientId, deliver)
@@ -47,7 +48,7 @@ export class ClientEventRegistry {
   async admits(clientId: ClientId, event: HostEvent): Promise<boolean> {
     if (!this.audience) return true
     try {
-      return await this.audience(clientId, event)
+      return await this.audience(clientId, event, false)
     } catch (error) {
       log.warn('host_event_audience_failed', { eventType: event.type, clientId, error: error instanceof Error ? error.message : String(error) })
       return false
@@ -74,7 +75,7 @@ export class ClientEventRegistry {
   private async passes(clientId: ClientId, event: HostEvent, admission: DeliveryAdmission): Promise<boolean> {
     if (admission.kind === 'decided' || !this.audience) return true
     if (admission.kind === 'room' && this.rooms.has(admission.room, clientId)) return true
-    if (!await this.audience(clientId, event)) return false
+    if (!await this.audience(clientId, event, admission.kind === 'check' && admission.named === true)) return false
     if (admission.kind === 'room') this.rooms.admit(admission.room, clientId)
     return true
   }
