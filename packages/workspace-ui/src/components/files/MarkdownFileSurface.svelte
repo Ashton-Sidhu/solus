@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { rememberMarkdownPosition } from "./lib/reading-position";
   import type { IpcContext } from "@solus/contracts/types";
   import type { HostApi } from "@solus/client-core/host-api";
@@ -61,22 +61,28 @@
     if (mode === "rendered") hasMountedRendered = true;
   });
 
+  let disposed = false;
+  onDestroy(() => (disposed = true));
+
   function setSaveState(state: FileSaveState) {
-    onSaveStateChange?.(state);
+    // The pane can show another file while the last save of this one ends.
+    if (!disposed) onSaveStateChange?.(state);
   }
 
   function handleRenderedChange(nextContents: string) {
     if (isReadOnly) return;
     renderedContents = nextContents;
+    // The props can name the next file once this save reaches the front of the queue.
+    const target = { api, ctx, path: filePath, cwd, name: displayPath || filePath };
     saveQueue = saveQueue.then(async () => {
       if (nextContents === lastSavedContents) {
         setSaveState("idle");
         return;
       }
       setSaveState("saving");
-      const result = await api.writeFile(ctx, {
-        path: filePath,
-        cwd,
+      const result = await target.api.writeFile(target.ctx, {
+        path: target.path,
+        cwd: target.cwd,
         contents: nextContents,
         expectedContents: lastSavedContents,
       });
@@ -88,17 +94,17 @@
       if (result.conflict) {
         setSaveState("conflict");
         toasts.error("File changed on disk", {
-          description: `${displayPath || filePath} — Reload before saving.`,
+          description: `${target.name} — Reload before saving.`,
         });
         return;
       }
       setSaveState("error");
       toasts.error("Save failed", {
-        description: `${displayPath || filePath} — ${result.error}`,
+        description: `${target.name} — ${result.error}`,
       });
     }).catch(() => {
       setSaveState("error");
-      toasts.error("Save failed", { description: displayPath || filePath });
+      toasts.error("Save failed", { description: target.name });
     });
   }
 

@@ -332,6 +332,14 @@
     symbolAvailability,
   }: Props = $props();
 
+  interface SaveTarget {
+    api: HostApi;
+    ctx: IpcContext;
+    path: string;
+    cwd: string;
+    name: string;
+  }
+
   type AnnotationMeta =
     | { kind: "comment"; comment: DiffComment; lineSpan: number }
     | { kind: "draft"; lineSpan: number };
@@ -370,6 +378,7 @@
   let lastSavedContents = "";
   let latestContents = "";
   let saving: Promise<void> | undefined;
+  let disposed = false;
   let linkedLineRequestKey = "";
   let linkedLineDismissed = false;
   let shouldFocusWhenReady = false;
@@ -382,7 +391,8 @@
   });
 
   function setSaveState(state: FileSaveState) {
-    onSaveStateChange?.(state);
+    // The pane can show another file while the last save of this one ends.
+    if (!disposed) onSaveStateChange?.(state);
   }
 
   function syncContainerBackground() {
@@ -679,25 +689,27 @@
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    // The props can name the next file once a running save ends.
+    const target: SaveTarget = { api, ctx, path: filePath, cwd, name: displayPath || filePath };
     while (saving) await saving;
     if (latestContents === lastSavedContents) {
       setSaveState("saved");
       return;
     }
-    saving = saveContents(latestContents).catch(() => {
+    saving = saveContents(target, latestContents).catch(() => {
       setSaveState("error");
-      toasts.error("Save failed", { description: displayPath || filePath });
+      toasts.error("Save failed", { description: target.name });
     }).finally(() => {
       saving = undefined;
     });
     await saving;
   }
 
-  async function saveContents(contentsToSave: string) {
+  async function saveContents(target: SaveTarget, contentsToSave: string) {
     setSaveState("saving");
-    const result = await api.writeFile(ctx, {
-      path: filePath,
-      cwd,
+    const result = await target.api.writeFile(target.ctx, {
+      path: target.path,
+      cwd: target.cwd,
       contents: contentsToSave,
       expectedContents: lastSavedContents,
     });
@@ -708,12 +720,12 @@
     } else if (result.conflict) {
       setSaveState("conflict");
       toasts.error("File changed on disk", {
-        description: `${displayPath || filePath} — Reload before saving.`,
+        description: `${target.name} — Reload before saving.`,
       });
     } else {
       setSaveState("error");
       toasts.error("Save failed", {
-        description: `${displayPath || filePath} — ${result.error}`,
+        description: `${target.name} — ${result.error}`,
       });
     }
   }
@@ -743,7 +755,6 @@
 
   onMount(() => {
     if (!rootEl) return;
-    let disposed = false;
     const position = positionKey;
     if (position) readingPosition = rememberReadingPosition(rootEl, position, line !== undefined);
     const visibilityObserver = readingPosition ? new ResizeObserver(() => readingPosition?.restore()) : null;
