@@ -3,22 +3,19 @@ import { unified, type Processor } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { remarkKeepWindowsProsePaths } from "@solus-mobile/lib/shared/markdownWindowsPaths";
-import {
-  absoluteFilePathMatches,
-  inlineCodeFilePathCandidate,
-  parseMarkdownFileLink,
-} from "@solus-mobile/lib/shared/markdownLinks";
+import { absoluteFilePathMatches } from "@solus-mobile/lib/shared/markdownLinks";
 import { isWindowsAbsolutePath } from "@solus-mobile/lib/shared/path";
 import { hasRightToLeftLetter, textDirection } from "@solus-mobile/lib/shared/textDirection";
+import {
+  inlineCodeFileEdits,
+  inlineCodeFileLink,
+  isInlineCodeFileLink,
+  isTableDelimiterRow,
+  type MarkdownEdit,
+} from "./inlineCodeFileLinks";
 
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkKeepWindowsProsePaths);
 export type MarkdownNode = Root | RootContent;
-
-interface MarkdownEdit {
-  readonly start: number;
-  readonly end: number;
-  readonly content: string;
-}
 
 export function splitLeadingBom(markdown: string): readonly [bom: string, source: string] {
   return markdown.startsWith("\uFEFF") ? ["\uFEFF", markdown.slice(1)] : ["", markdown];
@@ -333,10 +330,6 @@ export function withReferenceDefinitions(
 
 const INLINE_CODE_SPAN = /(?<!`)`+([^`\r\n]+)`+/g;
 
-function isInlineCodeFileLink(code: string, fileLink: RegExp): boolean {
-  return fileLink.test(code) || (/\s/.test(code) && inlineCodeFilePathCandidate(code) !== null);
-}
-
 export function markdownWithInlineFileLinks(markdown: string, fileLink: RegExp): string {
   return transformNativeMarkdown(markdown, fileLink, false);
 }
@@ -359,6 +352,10 @@ function transformNativeMarkdown(
   const linkProseFiles = fileLink !== undefined && absoluteFilePathMatches(markdown).length > 0;
   if (!linkFiles && !linkProseFiles && !breakTables) return markdown;
   const [, source] = splitLeadingBom(markdown);
+  if (fileLink && !breakTables) {
+    const lineEdits = inlineCodeFileEdits(source, fileLink, linkProseFiles);
+    if (lineEdits) return applyMarkdownEdits(markdown, lineEdits);
+  }
   const edits: MarkdownEdit[] = [];
   const fileEdits: MarkdownEdit[] = [];
   let rewritesPipe = false;
@@ -366,20 +363,9 @@ function transformNativeMarkdown(
     if (linkFiles && node.type === "inlineCode") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
-      const escaped = node.value.replace(/[\\[\]&|]/g, "\\$&");
-      if (
-        start !== undefined &&
-        end !== undefined &&
-        fileLink !== undefined &&
-        isInlineCodeFileLink(node.value, fileLink) &&
-        parseMarkdownFileLink(node.value) !== null &&
-        !/[<>]/.test(node.value)
-      ) {
-        const edit = {
-          start,
-          end,
-          content: `[${escaped}](<${escaped}>)`,
-        };
+      const content = fileLink ? inlineCodeFileLink(node.value, fileLink) : null;
+      if (start !== undefined && end !== undefined && content) {
+        const edit = { start, end, content };
         edits.push(edit);
         fileEdits.push(edit);
         if (node.value.includes("|")) rewritesPipe = true;
@@ -430,15 +416,6 @@ function transformNativeMarkdown(
   if (breakTables && rewritesPipe)
     return markdownWithTableBreaks(applyMarkdownEdits(markdown, fileEdits));
   return applyMarkdownEdits(markdown, edits);
-}
-
-function isTableDelimiterRow(line: string): boolean {
-  if (!line.includes("-")) return false;
-  const row = line.replace(/^[ \t>]+/, "").trim();
-  return row
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .every((cell) => /^:?-+:?$/.test(cell.trim()));
 }
 
 function mayHaveTableUnderText(markdown: string): boolean {
