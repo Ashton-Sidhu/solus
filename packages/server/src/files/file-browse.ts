@@ -4,7 +4,14 @@ import type { FileMatch } from '@solus/contracts/types'
 import { expandHome } from './host-path'
 import { compareFileNames } from './name-order'
 
-export async function browseFileMatches(query: string, cwd: string): Promise<FileMatch[] | null> {
+export interface BrowseTarget {
+  root: string
+  directory: string
+  needle: string
+}
+
+/** The folder that a path-like query lists, or null when the query is a search term. It can be anywhere on the host. */
+export function browseTargetOf(query: string, cwd: string): BrowseTarget | null {
   const isPath = isAbsolute(query) || query === '~' || query.startsWith('~/')
     || query.startsWith('./') || query.startsWith('../')
   if (query && !isPath) return null
@@ -14,6 +21,10 @@ export async function browseFileMatches(query: string, cwd: string): Promise<Fil
   const entersFolder = !query || query === '~' || query.endsWith('/') || query.endsWith(sep)
   const directory = entersFolder ? target : dirname(target)
   const needle = entersFolder ? '' : basename(target).toLocaleLowerCase()
+  return { root, directory, needle }
+}
+
+export async function browseFolder({ root, directory, needle }: BrowseTarget): Promise<FileMatch[]> {
   const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
   return entries
     .filter(entry => !entry.name.startsWith('.') && entry.name.toLocaleLowerCase().includes(needle))

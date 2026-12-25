@@ -10,7 +10,7 @@ import { isInsideRoot } from '../../paths'
 import { getFinder, refreshFinder } from '../../files/file-finder'
 import { searchFileRoots } from '../../files/file-search'
 import type { SolusServer } from '../server'
-import { browseFileMatches } from '../../files/file-browse'
+import { browseFolder, browseTargetOf } from '../../files/file-browse'
 import { compareFileNames } from '../../files/name-order'
 import { searchProjectContentRoots } from '../../files/content-search'
 import { expandHome } from '../../files/host-path'
@@ -301,8 +301,11 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     const [workingDirectory] = roots
     if (!workingDirectory) return { files: [] }
 
-    const browsed = await browseFileMatches(query, workingDirectory)
-    if (browsed) return { files: browsed }
+    const target = browseTargetOf(query, workingDirectory)
+    if (target) {
+      assertPathInScope('searchFiles', handlerCtx.principal, target.directory)
+      return { files: await browseFolder(target) }
+    }
 
     return { files: await searchFileRoots(query, roots) }
   })
