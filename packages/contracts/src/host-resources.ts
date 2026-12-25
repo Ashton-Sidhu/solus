@@ -20,11 +20,6 @@ export interface HostDiskSpace {
   totalBytes: number
 }
 
-export interface HostMountedDisks {
-  disks: Array<HostDiskSpace & { mount: string }>
-  complete: boolean
-}
-
 export const HOST_LOAD_KINDS = ['memory', 'disk', 'cpu'] as const
 export type HostLoadKind = (typeof HOST_LOAD_KINDS)[number]
 
@@ -32,8 +27,6 @@ export interface HostLoad {
   darwinMemoryLevel?: number
   severeSince: Partial<Record<HostLoadKind, number>>
   diskAvailableBytes: number | null
-  mountedDisks?: HostMountedDisks
-  dataDisk?: HostDiskSpace
   readings: HostLoadReadings
 }
 
