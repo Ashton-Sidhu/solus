@@ -142,41 +142,6 @@ index a54e619eb39e3402fa63f2ee4f734063d4f8fc58..773f6f1f5d4e0663fd3211fe51085a7f
              },
              @"subactions": subactionsArray,
          };
-diff --git a/ios/OldArch/LegacyActionSheetView.swift b/ios/OldArch/LegacyActionSheetView.swift
-index 3cd1a2517624d99b51331c564fba9145d7c8d799..e458504bea6ef167d9b0db0c889f0f76ea965287 100644
---- a/ios/OldArch/LegacyActionSheetView.swift
-+++ b/ios/OldArch/LegacyActionSheetView.swift
-@@ -3,6 +3,7 @@ public class LegacyActionSheetView: ActionSheetView {
-     @objc var onPressAction: RCTDirectEventBlock?
-     @objc var onCloseMenu: RCTDirectEventBlock?
-     @objc var onOpenMenu: RCTDirectEventBlock?
-+    @objc var onMenuInteractionStart: RCTDirectEventBlock?
- 
- 
- 
-diff --git a/ios/OldArch/LegacyMenuViewImplementation.swift b/ios/OldArch/LegacyMenuViewImplementation.swift
-index 6a2a205f95c1001f3fdf6fb835815fa7c4c02c16..4f42b64349966fb1438f72439cec8256a76aab9c 100644
---- a/ios/OldArch/LegacyMenuViewImplementation.swift
-+++ b/ios/OldArch/LegacyMenuViewImplementation.swift
-@@ -5,6 +5,7 @@ public class LegacyMenuViewImplementation: MenuViewImplementation {
-     @objc var onPressAction: RCTDirectEventBlock?
-     @objc var onCloseMenu: RCTDirectEventBlock?
-     @objc var onOpenMenu: RCTDirectEventBlock?
-+    @objc var onMenuInteractionStart: RCTDirectEventBlock?
-     
-     @objc override func sendButtonAction(_ action: UIAction) {
-         if let onPress = onPressAction {
-@@ -24,4 +25,10 @@ public class LegacyMenuViewImplementation: MenuViewImplementation {
-         }
-     }
- 
-+    @objc override func sendMenuInteractionStart() {
-+        if let onMenuInteractionStart = onMenuInteractionStart {
-+            onMenuInteractionStart([:])
-+        }
-+    }
-+
- }
 diff --git a/ios/Shared/MenuViewImplementation.swift b/ios/Shared/MenuViewImplementation.swift
 index 5c4e0da4292b15d3a27b5ea1555f11452a470815..381aa8e2900aeb0d2453dba514360304a79e95f1 100644
 --- a/ios/Shared/MenuViewImplementation.swift
@@ -438,30 +403,6 @@ index bb6bb2b7ad56135089f267587c974b166760539d..5675067ecb2db0239b74c66ff2e09547
              }
  
              if #available(iOS 16.0, *) {
-diff --git a/lib/commonjs/NativeModuleSpecs/UIMenuNativeComponent.ts b/lib/commonjs/NativeModuleSpecs/UIMenuNativeComponent.ts
-index e6509355275596c451f9d082223cc16bfe504e1a..dd16e1a7403970cc3a404355f95ed99580776353 100644
---- a/lib/commonjs/NativeModuleSpecs/UIMenuNativeComponent.ts
-+++ b/lib/commonjs/NativeModuleSpecs/UIMenuNativeComponent.ts
-@@ -48,6 +48,7 @@ export interface NativeProps extends ViewProps {
- 	onPressAction?: DirectEventHandler<{ event: string }>;
- 	onCloseMenu?: DirectEventHandler<{ event: string }>;
- 	onOpenMenu?: DirectEventHandler<{ event: string }>;
-+	onMenuInteractionStart?: DirectEventHandler<{ event: string }>;
- 	actions: Array<MenuAction>;
- 	actionsHash: string; // just a workaround to make sure we don't have to manually compare MenuActions manually in C++ (since it's a struct and that's a pain)
- 	title?: string;
-diff --git a/lib/module/NativeModuleSpecs/UIMenuNativeComponent.ts b/lib/module/NativeModuleSpecs/UIMenuNativeComponent.ts
-index e6509355275596c451f9d082223cc16bfe504e1a..dd16e1a7403970cc3a404355f95ed99580776353 100644
---- a/lib/module/NativeModuleSpecs/UIMenuNativeComponent.ts
-+++ b/lib/module/NativeModuleSpecs/UIMenuNativeComponent.ts
-@@ -48,6 +48,7 @@ export interface NativeProps extends ViewProps {
- 	onPressAction?: DirectEventHandler<{ event: string }>;
- 	onCloseMenu?: DirectEventHandler<{ event: string }>;
- 	onOpenMenu?: DirectEventHandler<{ event: string }>;
-+	onMenuInteractionStart?: DirectEventHandler<{ event: string }>;
- 	actions: Array<MenuAction>;
- 	actionsHash: string; // just a workaround to make sure we don't have to manually compare MenuActions manually in C++ (since it's a struct and that's a pain)
- 	title?: string;
 diff --git a/lib/typescript/src/NativeModuleSpecs/UIMenuNativeComponent.d.ts b/lib/typescript/src/NativeModuleSpecs/UIMenuNativeComponent.d.ts
 index 24ee7fdcd9f81cfe2c813cfca9d4e276b846fb7b..c1b4ea53b29193283295d35c18e068f2836c6176 100644
 --- a/lib/typescript/src/NativeModuleSpecs/UIMenuNativeComponent.d.ts

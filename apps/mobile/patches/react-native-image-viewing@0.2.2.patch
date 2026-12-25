@@ -68,19 +68,6 @@ index 3d7641a9a94864415d207c678b71f8c592c90aa1..160afbcbb74776e2a706817b5448a36e
      //@ts-ignore
      keyExtractor={(imageSrc, index) => keyExtractor
          ? keyExtractor(imageSrc, index)
-diff --git a/dist/components/ImageItem/ImageItem.android.d.ts b/dist/components/ImageItem/ImageItem.android.d.ts
-index 0b1aa96dce0f1f9336934be1f44c4e30687454e5..cba7d2d28e1435f37d4287e20c4d02f30ea4940a 100644
---- a/dist/components/ImageItem/ImageItem.android.d.ts
-+++ b/dist/components/ImageItem/ImageItem.android.d.ts
-@@ -15,6 +15,7 @@ declare type Props = {
-     delayLongPress: number;
-     swipeToCloseEnabled?: boolean;
-     doubleTapToZoomEnabled?: boolean;
-+    onTap?: () => void;
- };
--declare const _default: React.MemoExoticComponent<({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled, doubleTapToZoomEnabled, }: Props) => JSX.Element>;
-+declare const _default: React.MemoExoticComponent<({ imageSrc, onZoom, onRequestClose, onLongPress, delayLongPress, swipeToCloseEnabled, doubleTapToZoomEnabled, onTap, }: Props) => JSX.Element>;
- export default _default;
 diff --git a/dist/components/ImageItem/ImageItem.android.js b/dist/components/ImageItem/ImageItem.android.js
 index 5fcaa9f9a7d893817fee89b85186ee3936118e69..9e449400e042b4ece61f9a0262700e8c9b50df5e 100644
 --- a/dist/components/ImageItem/ImageItem.android.js
@@ -216,22 +203,6 @@ index 9770f7db158a2fb2b1c69a49e5fcbc89d8624603..995fab7524bb8673258d44e5eda361c6
 -        height: SCREEN_HEIGHT,
 -    },
  });
-diff --git a/dist/hooks/useAnimatedComponents.d.ts b/dist/hooks/useAnimatedComponents.d.ts
-index de5957458fea62f33743103acaa170a2c90d3638..16519797ee3da81cde2712d14aff117668d9675d 100644
---- a/dist/hooks/useAnimatedComponents.d.ts
-+++ b/dist/hooks/useAnimatedComponents.d.ts
-@@ -6,9 +6,9 @@
-  *
-  */
- import { Animated } from "react-native";
--declare const useAnimatedComponents: () => readonly [{
-+declare const useAnimatedComponents: (resetKey?: string) => readonly [{
-     [key: string]: Animated.Value;
- }[], {
-     [key: string]: Animated.Value;
--}[], (isVisible: boolean) => void];
-+}[], (isVisible: boolean) => void, () => void];
- export default useAnimatedComponents;
 diff --git a/dist/hooks/useAnimatedComponents.js b/dist/hooks/useAnimatedComponents.js
 index 4730fe40735bd80afc97abdd14150a2fb4abf3e5..dacd69487ec88b152bede0fbcd1b6394a3a4ba56 100644
 --- a/dist/hooks/useAnimatedComponents.js
@@ -321,19 +292,6 @@ index cb5f0f798e5cfeedf459b7d22e92871db3092020..97ca2c9c326b1c53e6a5d90c3bb95d53
      return [currentImageIndex, onScroll];
  };
  export default useImageIndexChange;
-diff --git a/dist/hooks/usePanResponder.d.ts b/dist/hooks/usePanResponder.d.ts
-index a4e41f0aaab61e029088f4efbdf940b1d23357c1..20f4929b66dce1d7647eb0690b2c097b9ed1c490 100644
---- a/dist/hooks/usePanResponder.d.ts
-+++ b/dist/hooks/usePanResponder.d.ts
-@@ -14,6 +14,7 @@ declare type Props = {
-     doubleTapToZoomEnabled: boolean;
-     onLongPress: () => void;
-     delayLongPress: number;
-+    onTap?: () => void;
- };
--declare const usePanResponder: ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, }: Props) => readonly [GestureResponderHandlers, Animated.Value, Animated.ValueXY];
-+declare const usePanResponder: ({ initialScale, initialTranslate, onZoom, doubleTapToZoomEnabled, onLongPress, delayLongPress, onTap, }: Props) => readonly [GestureResponderHandlers, Animated.Value, Animated.ValueXY];
- export default usePanResponder;
 diff --git a/dist/hooks/usePanResponder.js b/dist/hooks/usePanResponder.js
 index 99dcbc7efea4eba86a8bc2bad71dde73c8ebf1b4..15bcfe657eb7f05ba0c8b298dbeba1f6e5b2680a 100644
 --- a/dist/hooks/usePanResponder.js

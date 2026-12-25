@@ -77,17 +77,3 @@ index adf5820b4848be7da35d212d9cff91172aacdb2a..364483cdf251148d8ea1dd241aee45ef
      // iOS changes timeControlStatus after an error, so we need to check for errors.
      if player.status == .failed || player.currentItem?.status == .failed {
        isPlaying = false
-diff --git a/src/VideoPlayerEvents.types.ts b/src/VideoPlayerEvents.types.ts
-index c53b0821c46601d52d52bab17e2b81d3a2bc22a9..2d5fbcbb2273a8bd5b3375e79a7963a7b901841a 100644
---- a/src/VideoPlayerEvents.types.ts
-+++ b/src/VideoPlayerEvents.types.ts
-@@ -11,6 +11,9 @@ import type {
-  * Handlers for events which can be emitted by the player.
-  */
- export type VideoPlayerEvents = {
-+  /** Native play/pause intent, preserved while buffering or seeking. */
-+  playbackRequestedChange(payload: { isPlaybackRequested: boolean }): void;
-+
-   /**
-    * Handler for an event emitted when the status of the player changes.
-    */
