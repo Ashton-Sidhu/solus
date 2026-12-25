@@ -28,10 +28,9 @@ export class PairApprovals {
   private readonly watches = new Map<string, Watch>()
   private openList: readonly OpenPairApproval[] = []
   private decidingIds: ReadonlySet<string> = new Set()
-  private readonly stopFollowing: () => void
 
   constructor(private readonly deps: PairApprovalsDeps) {
-    this.stopFollowing = deps.onChange(() => this.sync())
+    deps.onChange(() => this.sync())
     this.sync()
   }
 
@@ -47,10 +46,6 @@ export class PairApprovals {
     return this.watches.get(hostId)?.approvals ?? NONE
   }
 
-  isWatching(hostId: string): boolean {
-    return this.watches.has(hostId)
-  }
-
   async decide(hostId: string, requestId: string, decision: PairApprovalDecision): Promise<boolean> {
     const watch = this.watches.get(hostId)
     if (!watch) throw new Error('This host cannot be reached now.')
@@ -63,13 +58,6 @@ export class PairApprovals {
     } finally {
       this.setDeciding(requestId, false)
     }
-  }
-
-  dispose(): void {
-    this.stopFollowing()
-    for (const watch of this.watches.values()) watch.stop()
-    this.watches.clear()
-    this.rebuild()
   }
 
   private sync(): void {

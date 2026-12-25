@@ -8,10 +8,8 @@ import { HostCatalog, type AnswerState, type CachedHostCatalogSnapshot, type Hos
 import { decodeCredentials, encodeCredentials, type HostCredential, type HostCredentialStorage } from '@solus/client-core/host-credentials'
 import type { HostListSource } from '@solus/client-core/host-list-source'
 import type { KnownHost } from '@solus/client-core/known-host'
-import type { FoundHost } from '@solus/client-core/host-join'
 import type { FoundHostAnswer } from '@solus/contracts/settings'
 import type { KnownWorkspace } from '@solus/client-core/workspace-registry'
-import { withoutRoute, withRouteMoved, withUserRoute } from '@solus/client-core/host-route-control'
 import { Listeners } from '../../lib/listeners'
 import type { KeyValueStore, SecretStore } from '../../platform/ports'
 
@@ -150,8 +148,6 @@ export class HostRegistry {
 
   hosts = (): readonly KnownHost[] => this.catalog.hosts()
 
-  foundHosts = (): readonly FoundHost[] => this.catalog.foundHosts()
-
   setFoundHostAnswers(answers: Readonly<Record<string, FoundHostAnswer>>): void {
     this.catalog.setFoundHostAnswers(answers)
   }
@@ -234,18 +230,6 @@ export class HostRegistry {
 
   applyAdvertised(hostId: string, advertised: AdvertisedHost): boolean {
     return this.catalog.applyAdvertised(hostId, advertised) !== null
-  }
-
-  async addRoute(hostId: string, url: string): Promise<void> {
-    await this.catalog.changeRoutes(hostId, (holder) => withUserRoute(holder, url, Date.now()))
-  }
-
-  async moveRoute(hostId: string, url: string, step: -1 | 1): Promise<void> {
-    await this.catalog.changeRoutes(hostId, (holder) => withRouteMoved(holder, url, step))
-  }
-
-  async removeRoute(hostId: string, url: string): Promise<void> {
-    await this.catalog.changeRoutes(hostId, (holder) => withoutRoute(holder, url))
   }
 
   forget(hostId: string): Promise<void> {

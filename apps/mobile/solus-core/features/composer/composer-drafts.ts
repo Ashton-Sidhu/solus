@@ -102,17 +102,6 @@ export class ComposerDrafts<Draft extends object> {
     this.write(key, current, this.options.empty)
   }
 
-  removeWhere(test: (key: string, draft: Draft) => boolean): Draft[] {
-    const removed: Draft[] = []
-    for (const key of [...this.keys()]) {
-      const draft = this.drafts.get(key)!
-      if (!test(key, draft)) continue
-      removed.push(draft)
-      this.remove(key)
-    }
-    return removed
-  }
-
   caret(key: string): DraftCaret | null {
     return this.carets.get(key) ?? null
   }

@@ -53,10 +53,6 @@ export function probeRefusal(result: IntegrationProbeResult): string | null {
 
 
 
-export function firstLine(text: string): string {
-  return text.trim().split(/\r?\n/, 1)[0]?.trim() ?? ''
-}
-
 export function isIntegrationUrl(input: string): boolean {
   const value = input.trim()
   if (value.length === 0 || value.length > 4096) return false
@@ -133,10 +129,6 @@ export class InstalledIntegration extends IntegrationSignIn {
     if (connection.status === 'needs-solus-sign-in') return { text: 'Sign in to Solus', tone: 'danger', action: null }
     if (connection.status === 'needs-sign-in') return { text: 'Needs sign-in', tone: 'danger', action: 'reconnect' }
     return { text: 'Connection error', tone: 'danger', action: 'reconnect' }
-  }
-
-  mayLoadTools(connections: ConnectionListState): boolean {
-    return this.canListTools(connections.kind === 'loaded' ? connections.byIntegration.get(this.integrationId) : undefined)
   }
 }
 

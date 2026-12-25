@@ -5,8 +5,6 @@ import type { HostSupervisor } from '@solus/client-core/host-supervisor'
 import type { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
 import { asHostApi, type HostApi } from '@solus/client-core/host-api'
 import type { HostFact, HostFacts } from '@solus/client-core/host-facts'
-import type { HostDiagnostics } from '@solus/client-core/host-diagnostics'
-import type { AddressReader } from '@solus/client-core/host-connection-check'
 import { HostIntroducer } from '@solus/client-core/host-introducer'
 import { hostName } from '@solus/client-core/host-name'
 import { answersAsSavedHost, HostLink, isSavedHost, type LinkTransport, type SavedHostIdentity } from '@solus/client-core/host-link'
@@ -15,7 +13,6 @@ import { routeNeedsProof } from '@solus/contracts/host-identity'
 import { CHECKING_HOST, GONE_HOST, type HostReadinessState } from '@solus/client-core/host-readiness'
 import { awaitsManagedCompute, managedHostIsBooting, managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
 import { dialableRoutes, dialChoicesOf, routesForMachine, ROUTE_CHECK_TIMEOUT_MS } from '@solus/contracts/host-routes'
-import { checkRouteToAdd, type NewRouteRefusal } from '@solus/client-core/host-route-control'
 import { classifyVisibilityReturn, type WakeSignal } from '@solus/client-core/wake-signals'
 import type { ConnectionStatus, WsTransport, WsTransportOptions } from '@solus/client-core/ws-transport'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
@@ -50,8 +47,6 @@ export interface HostConnectionsDeps {
   solusApiRoutes(organizationId: string): readonly HostRoute[]
   solusApiAccessToken(options?: { refused?: string }): Promise<string | null>
   fetch: typeof fetch
-  readAddress?: AddressReader
-  clientVersion: string
   healthNonce?: () => string
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
@@ -66,7 +61,6 @@ export class HostConnection {
   readonly transport: HostTransport
   readonly supervisor: HostSupervisor
   readonly facts: HostFacts
-  hostVersion: string | null = null
   isDisposed = false
   private readonly resetListeners = new Set<() => void>()
   private readonly acceptedListeners = new Set<() => void>()
@@ -131,7 +125,6 @@ export class HostConnections {
   private readonly connections = new Map<string, HostConnection>()
   private readonly pairingInProgress = new Set<string>()
   private readonly idleStates = new Map<string, HostConnectionState>()
-  private readonly lastDiagnostics = new Map<string, HostDiagnostics>()
   readonly changes = new Listeners()
   private pairingsRevisionValue = 0
   private holders: PairingHolder[] | null = null
@@ -191,10 +184,6 @@ export class HostConnections {
       dialChoices: () => dialChoicesOf(this.deps.registry.host(host.id) ?? host),
       preferSavedRouteOrder: this.deps.preferSavedRouteOrder,
       answersAsHost: (url, signal) => this.answersAsHost(host.id, url, signal),
-      cloudUrl: () => this.deps.registry.host(host.id)?.uplink?.directoryUrl ?? null,
-      fetchImpl: this.deps.fetch,
-      readAddress: this.deps.readAddress,
-      onConnectionCheck: () => this.changes.notify(),
       onAdvertised: (advertised) => {
         if (this.deps.registry.applyAdvertised(host.id, advertised)) link.followRoutes()
       },
@@ -249,7 +238,6 @@ export class HostConnections {
         this.notifyPairings()
       }
       if (key === 'capabilities') {
-        created.hostVersion = created.facts.value('capabilities')?.version ?? created.hostVersion
         this.changes.notify()
       }
     })
@@ -306,33 +294,6 @@ export class HostConnections {
     this.connections.set(serviceId, created)
     link.start()
     return created
-  }
-
-  async addRoute(hostId: string, address: string): Promise<NewRouteRefusal | null> {
-    const host = this.deps.registry.host(hostId)
-    if (!host) return null
-    const checked = await checkRouteToAdd(this.deps.fetch, {
-      address,
-      holder: host,
-      identity: savedIdentity(host),
-      viewer: { clientOrigin: '' },
-      signal: AbortSignal.timeout(ROUTE_CHECK_TIMEOUT_MS),
-      nonce: this.deps.healthNonce,
-    })
-    if (!checked.ok) return checked.refusal
-    await this.deps.registry.addRoute(hostId, checked.url)
-    this.connections.get(hostId)?.link.followRoutes()
-    return null
-  }
-
-  async moveRoute(hostId: string, url: string, step: -1 | 1): Promise<void> {
-    await this.deps.registry.moveRoute(hostId, url, step)
-    this.connections.get(hostId)?.link.followRoutes()
-  }
-
-  async removeRoute(hostId: string, url: string): Promise<void> {
-    await this.deps.registry.removeRoute(hostId, url)
-    this.connections.get(hostId)?.link.followRoutes()
   }
 
   dialedUrl(hostId: string): string | null {
@@ -412,32 +373,6 @@ export class HostConnections {
     return this.connections.get(hostId)?.state ?? undialedReadiness(host)
   }
 
-  diagnostics(hostId: string): HostDiagnostics {
-    const host = this.deps.registry.host(hostId)
-    const connection = this.connections.get(hostId)
-    const next: HostDiagnostics = {
-      serverId: hostId,
-      label: this.nameOf(hostId) ?? 'This host',
-      hostId: host?.hostId ?? null,
-      state: this.readiness(hostId),
-      dialedUrl: connection?.transport.serverUrl ?? null,
-      routes: host?.routes ?? NO_ROUTES,
-      attempt: connection?.link.attempt ?? 0,
-      lastDialError: connection?.transport.lastDialError ?? null,
-      hostVersion: connection?.hostVersion ?? null,
-      clientVersion: this.deps.clientVersion,
-      ...connectionCheckOf(connection),
-    }
-    const previous = this.lastDiagnostics.get(hostId)
-    if (previous && (Object.keys(next) as (keyof HostDiagnostics)[]).every((key) => previous[key] === next[key])) return previous
-    this.lastDiagnostics.set(hostId, next)
-    return next
-  }
-
-  checkConnection(hostId: string): void {
-    void this.connections.get(hostId)?.link.checkConnection()
-  }
-
   retry(hostId: string): void {
     const connection = this.connections.get(hostId)
     if (connection?.state.refusedReason === 'auth') {
@@ -497,7 +432,6 @@ export class HostConnections {
   dispose(hostId: string): void {
     const connection = this.connections.get(hostId)
     this.idleStates.delete(hostId)
-    this.lastDiagnostics.delete(hostId)
     if (!connection) return
     this.connections.delete(hostId)
     connection.dispose()
@@ -541,12 +475,6 @@ export class HostConnections {
     this.deps.registry.touch(host.id, health.os)
     return true
   }
-}
-
-const NO_ROUTES: readonly HostDiagnostics['routes'][number][] = []
-
-function connectionCheckOf(connection: HostConnection | undefined): Pick<HostDiagnostics, 'connectionCheck' | 'isCheckingConnection'> {
-  return { connectionCheck: connection?.link.connectionCheck ?? null, isCheckingConnection: connection?.link.isCheckingConnection ?? false }
 }
 
 const NOT_RUNNING: HostReadinessState = { readiness: 'unreachable', away: true, unreachableReason: 'not-running', refusedReason: null, lastSeenAt: null }

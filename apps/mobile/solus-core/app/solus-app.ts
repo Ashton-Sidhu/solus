@@ -7,7 +7,6 @@ import type { WsTransportOptions } from '@solus/client-core/ws-transport'
 import { replaceModelProfiles, type DiscoveredServer } from '@solus/contracts/types'
 import { toBase64Url } from '@solus/contracts/host-identity'
 import type { HostApi } from '@solus/client-core/host-api'
-import type { AddressReader } from '@solus/client-core/host-connection-check'
 import type { DocumentSyncEnvironment } from '@solus/client-core/document-sync'
 import type { BrowserAuthorizer, OAuthSessionDeps } from '@solus/client-core/oauth-session'
 import { DEFAULT_CLOUD_ORIGIN } from '@solus/contracts/cloud-address'
@@ -54,7 +53,7 @@ import { answerAgentPersonalRequests } from '@solus/client-core/agent-personal-r
 import { followPersonalDocumentHosts } from '../features/settings/personal-document-hosts'
 import { SettingsSync } from '../features/settings/settings-sync'
 import { AgentProfileLocalStore } from '../features/settings/agent-profile-local'
-import { AccountSync, alwaysOnlineEnvironment, timerClock, type ReachableHost } from '../features/account/account-sync'
+import { AccountSync, timerClock, type ReachableHost } from '../features/account/account-sync'
 import { PullRequestDirectory } from '../features/prs/pull-request-directory'
 import { PullRequestListSettings } from '../features/prs/pull-request-list-selection'
 import { PullRequestDiffs } from '../features/prs/pull-request-diffs'
@@ -84,7 +83,6 @@ export interface PlatformAdapters {
   storage: KeyValueStore
   secrets: SecretStore
   fetch: typeof fetch
-  readAddress?: AddressReader
   preferSavedRouteOrder?: boolean
   nativeGet?: typeof fetch
   createTransport(options: WsTransportOptions): HostTransport
@@ -95,8 +93,7 @@ export interface PlatformAdapters {
   cloudOrigin?: string
   accountAuthorizer?: BrowserAuthorizer
   accountCrypto?: Pick<OAuthSessionDeps, 'randomBytes' | 'sha256'>
-  settingsSyncEnvironment?: DocumentSyncEnvironment
-  appVersion?: string
+  settingsSyncEnvironment: DocumentSyncEnvironment
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
   offlineCache?: OfflineCacheDatabase
   sessionShellStore?: SessionShellStore
@@ -259,8 +256,6 @@ export class SolusApp {
       solusApiRoutes: (organizationId) => this.account.solusApiRoutes(organizationId),
       solusApiAccessToken: (options) => this.account.solusApiAccessToken(options),
       fetch: platform.fetch,
-      clientVersion: platform.appVersion ?? 'unknown',
-      readAddress: platform.readAddress,
       healthNonce: platform.accountCrypto?.randomBytes ? () => toBase64Url(platform.accountCrypto!.randomBytes!(16)) : undefined,
       isCredentialsReady: () => this.credentialsReadyValue || this.presumedScope === null,
       credentialsReady: () => this.credentialsReadyPromise,
@@ -339,7 +334,7 @@ export class SolusApp {
       settingsRequests: this.account.settingsRequests(),
       profileRequests: this.account.agentProfileRequests(),
       storage,
-      environment: platform.settingsSyncEnvironment ?? alwaysOnlineEnvironment,
+      environment: platform.settingsSyncEnvironment,
       clock: timerClock,
     }, () => this.reachableHosts())
     this.account.changes.subscribe(() => this.followAccount())
@@ -418,7 +413,7 @@ export class SolusApp {
       registry: this.registry,
       scope: () => this.sessionCache.scope(),
     })
-    platform.settingsSyncEnvironment?.subscribe((signal) => { if (signal === 'foreground') this.resumed.notify() })
+    platform.settingsSyncEnvironment.subscribe((signal) => { if (signal === 'foreground') this.resumed.notify() })
     const connectionFor = (hostId: string) => this.connections.connection(hostId)
     const organizationId = () => this.account.organizationId
     const hostReads = {

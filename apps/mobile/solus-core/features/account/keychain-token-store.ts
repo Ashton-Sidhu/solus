@@ -34,10 +34,6 @@ export class KeychainTokenStore implements TokenStore {
     this.write(() => this.secrets.delete(ACCOUNT_GRANT_KEY))
   }
 
-  written(): Promise<void> {
-    return this.writes
-  }
-
   private write(operation: () => Promise<void>): void {
     this.writes = this.writes.then(operation).catch(this.onWriteFailed)
   }

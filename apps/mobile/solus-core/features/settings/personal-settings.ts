@@ -135,15 +135,6 @@ export class PersonalSettingsStore {
     return 'saved'
   }
 
-  reset(keys: readonly PersonalSettingKey[]): void {
-    const reset = keys.filter((key) => Object.hasOwn(this.profile.settings, key))
-    if (reset.length === 0) return
-    for (const key of reset) delete this.profile.settings[key]
-    this.save()
-    this.refresh()
-    for (const listener of this.localChangeListeners) listener({ set: {}, reset })
-  }
-
   adoptHostCopy(settings: PersonalSettingsDocument): void {
     if (this.isSignedIn) return
     this.profile.settings = structuredClone(settings)

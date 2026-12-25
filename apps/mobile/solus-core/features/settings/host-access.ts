@@ -13,7 +13,7 @@ export type HostPairCode = Awaited<ReturnType<HostApi['connectionsGeneratePairTo
 export type HostAppEndpoint = Awaited<ReturnType<HostApi['connectionsAppEndpoint']>>
 export type HostAppPairCode = Awaited<ReturnType<HostApi['connectionsCreateAppPairingCode']>>
 
-export type HostAccessAction = 'remote-access' | 'trust-local-network' | 'tailscale-serve' | 'pair' | 'app-pair' | 'revoke-apps' | `revoke:${string}` | `insights:${string}`
+export type HostAccessAction = 'pair' | 'app-pair' | 'revoke-apps'
 
 export interface HostAccessSnapshot {
   info: ConnectionsServerInfo
@@ -161,43 +161,12 @@ export class HostAccess {
     }
   }
 
-  async setRemoteAccess(hostId: string, remoteAccess: import('@solus/contracts/host-api').RemoteAccessMode): Promise<void> {
-    await this.change(hostId, 'remote-access', async (api, snapshot) => {
-      const answer = await api.connectionsSetRemoteAccess({ remoteAccess })
-      return { info: { ...snapshot.info, ...answer }, endpoints: await api.connectionsListEndpoints() }
-    })
-  }
-
-  async setTrustLocalNetwork(hostId: string, trustLocalNetwork: boolean): Promise<void> {
-    await this.change(hostId, 'trust-local-network', async (api, snapshot) => {
-      const answer = await api.connectionsSetTrustLocalNetwork({ trustLocalNetwork })
-      return { info: { ...snapshot.info, trustLocalNetwork: answer.trustLocalNetwork } }
-    })
-  }
-
-  async setTailscaleServe(hostId: string, enabled: boolean, port: number): Promise<void> {
-    await this.change(hostId, 'tailscale-serve', async (api) => {
-      enabled
-        ? await api.connectionsEnableTailscaleServe({ port })
-        : await api.connectionsDisableTailscaleServe()
-      return { info: await api.connectionsGetServerInfo() }
-    })
-  }
-
   async generatePairCode(hostId: string): Promise<void> {
     await this.change(hostId, 'pair', async (api) => ({ pair: await api.connectionsGeneratePairToken() }))
   }
 
   async createAppPairCode(hostId: string, access: AppAccess): Promise<void> {
     await this.change(hostId, 'app-pair', async (api) => ({ appPair: await api.connectionsCreateAppPairingCode({ access }) }))
-  }
-
-  async revokeDevice(hostId: string, deviceId: string): Promise<void> {
-    await this.change(hostId, `revoke:${deviceId}`, async (api) => {
-      await api.connectionsRevokeDevice({ deviceId })
-      const [devices, paired] = await Promise.all([api.connectionsListSessions(), readPairedDevices(api)])
-      return { devices, pairedDevices: paired.devices, pairedDevicesError: paired.error }
-    })
   }
 
   async revokeDevices(hostId: string, deviceIds: readonly string[]): Promise<void> {
@@ -209,14 +178,6 @@ export class HostAccess {
       return { devices, pairedDevices: paired.devices, pairedDevicesError: paired.error }
     })
     if (refusals.length > 0) throw refusals[0]
-  }
-
-  async setInsightsOptIn(hostId: string, organizationId: string, enabled: boolean): Promise<void> {
-    await this.change(hostId, `insights:${organizationId}`, async (api) => {
-      const organizations = await api.hostSetInsightsOptIn(organizationId, enabled)
-      this.connectionFor(hostId)?.facts.set('organizations', organizations)
-      return {}
-    })
   }
 
   forgetHost(hostId: string): void {
@@ -231,7 +192,7 @@ export class HostAccess {
   private async change(
     hostId: string,
     action: HostAccessAction,
-    run: (api: HostApi, snapshot: HostAccessSnapshot) => Promise<Partial<Omit<HostAccessSnapshot, 'organizations' | 'organizationsError'>>>,
+    run: (api: HostApi) => Promise<Partial<Omit<HostAccessSnapshot, 'info' | 'organizations' | 'organizationsError'>>>,
   ): Promise<void> {
     const connection = this.connectionFor(hostId)
     const current = this.stateOf(hostId)
@@ -240,8 +201,7 @@ export class HostAccess {
     if (held.busy) return
     this.set(hostId, { ...held, busy: action })
     try {
-      const { info, ...answer } = await run(connection.api, current)
-      if (info) connection.facts.set('serverInfo', info)
+      const answer = await run(connection.api)
       const latest = this.heldOf(hostId)
       if (latest.kind === 'loaded') this.set(hostId, { ...latest, ...answer, busy: null })
     } catch (error) {

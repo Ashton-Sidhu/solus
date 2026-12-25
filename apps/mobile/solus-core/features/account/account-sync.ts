@@ -23,12 +23,6 @@ export const timerClock: DocumentSyncClock = {
   },
 }
 
-export const alwaysOnlineEnvironment: DocumentSyncEnvironment = {
-  isOnline: () => true,
-  isForeground: () => true,
-  subscribe: () => () => {},
-}
-
 export interface ReachableHost {
   hostId: string
   api: HostApi
@@ -72,7 +66,6 @@ export class AccountSync {
   profile: AgentProfileSyncStatus
   private hosts = new Map<string, AgentProfileHostState>()
   private accountKey: string | null = null
-  private readonly unsubscribes: Array<() => void> = []
   readonly settingsCopyChanges = new Listeners()
 
   constructor(
@@ -86,31 +79,29 @@ export class AccountSync {
     this.profileEngine = new AgentProfileSync({ ...shared, requests: ports.profileRequests, localCopy: () => local.document() })
     this.settings = this.settingsEngine.current
     this.profile = this.profileEngine.current
-    this.unsubscribes.push(
-      this.settingsEngine.subscribe((status) => {
-        const previous = this.settings
-        this.settings = status
-        this.changes.notify()
-        const started = status.generation !== null && status.generation !== previous.generation
-        const confirmed = status.state === 'synced' && previous.pendingKeys.length > 0 && status.pendingKeys.length === 0
-        if (started || confirmed) this.settingsCopyChanges.notify()
-      }),
-      this.profileEngine.subscribe((status) => {
-        const previous = this.profile
-        this.profile = status
-        this.changes.notify()
-        const started = status.generation !== null && status.generation !== previous.generation
-        const confirmed = status.state === 'synced' && previous.pendingKeys.length > 0 && status.pendingKeys.length === 0
-        if (started || confirmed) this.pullEverywhere()
-      }),
-      this.settingsEngine.onRemoteChange((change) => {
-        personal.applyRemote(change)
-        this.settingsCopyChanges.notify()
-      }),
-      this.profileEngine.onRemoteChange((change) => local.applyRemote(change)),
-      personal.onLocalChange((change) => { this.settingsEngine.recordLocalChange(change) }),
-      local.onLocalChange((change) => { this.profileEngine.recordLocalChange(change) }),
-    )
+    this.settingsEngine.subscribe((status) => {
+      const previous = this.settings
+      this.settings = status
+      this.changes.notify()
+      const started = status.generation !== null && status.generation !== previous.generation
+      const confirmed = status.state === 'synced' && previous.pendingKeys.length > 0 && status.pendingKeys.length === 0
+      if (started || confirmed) this.settingsCopyChanges.notify()
+    })
+    this.profileEngine.subscribe((status) => {
+      const previous = this.profile
+      this.profile = status
+      this.changes.notify()
+      const started = status.generation !== null && status.generation !== previous.generation
+      const confirmed = status.state === 'synced' && previous.pendingKeys.length > 0 && status.pendingKeys.length === 0
+      if (started || confirmed) this.pullEverywhere()
+    })
+    this.settingsEngine.onRemoteChange((change) => {
+      personal.applyRemote(change)
+      this.settingsCopyChanges.notify()
+    })
+    this.profileEngine.onRemoteChange((change) => local.applyRemote(change))
+    personal.onLocalChange((change) => { this.settingsEngine.recordLocalChange(change) })
+    local.onLocalChange((change) => { this.profileEngine.recordLocalChange(change) })
   }
 
   current = (): AccountSyncStatus => {
@@ -163,14 +154,6 @@ export class AccountSync {
     if (changed) this.settingsCopyChanges.notify()
   }
 
-  clearSettings(options: { discardUnsent?: boolean } = {}): ReturnType<SettingsSync['clearCloud']> {
-    return this.settingsEngine.clearCloud(options)
-  }
-
-  clearProfile(options: { discardUnsent?: boolean } = {}): ReturnType<AgentProfileSync['clearCloud']> {
-    return this.profileEngine.clearCloud(options)
-  }
-
   async syncNow(): Promise<void> {
     await Promise.all([this.settingsEngine.refresh(), this.profileEngine.refresh()])
   }
@@ -196,20 +179,10 @@ export class AccountSync {
     for (const host of this.reachableHosts()) void this.pull(host.hostId)
   }
 
-  async remove(hostId: string): Promise<void> {
-    await this.run(hostId, (api) => api.agentProfileApply({ profile: {}, skipped: [] }))
-  }
-
   forgetHost(hostId: string): void {
     if (!this.hosts.delete(hostId)) return
     this.hosts = new Map(this.hosts)
     this.changes.notify()
-  }
-
-  dispose(): void {
-    for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe()
-    this.settingsEngine.dispose()
-    this.profileEngine.dispose()
   }
 
   private async run(hostId: string, task: (api: HostApi) => Promise<AgentProfileStatus>): Promise<void> {

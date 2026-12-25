@@ -1,4 +1,4 @@
-import { detectPastedSecrets, duplicatePastedSecretNames, type PastedSecretLine } from '@solus/contracts/pasted-secrets'
+import { detectPastedSecrets, type PastedSecretLine } from '@solus/contracts/pasted-secrets'
 import { Listeners } from '../../lib/listeners'
 import { textEdit } from './composer-drafts'
 
@@ -34,10 +34,6 @@ export class PastedKeys {
 
   isSecuring(ownerKey: string): boolean {
     return this.securing.has(ownerKey)
-  }
-
-  duplicateNames(ownerKey: string): Set<string> {
-    return duplicatePastedSecretNames(this.keysFor(ownerKey).map((key) => key.name))
   }
 
   add(ownerKey: string, secrets: readonly PastedSecretLine[]): void {

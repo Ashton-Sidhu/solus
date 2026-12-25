@@ -19,7 +19,6 @@ export interface MobilePersonHistoryDeps {
 export class MobilePersonHistory {
   readonly changes = new Listeners()
   private readonly history: PersonHistory
-  private readonly stopFollowing: () => void
   private changeCount = 0
   private homeReady = false
   private homeConnection: PersonHistoryConnection | null = null
@@ -34,7 +33,7 @@ export class MobilePersonHistory {
       batchDelayMs: deps.batchDelayMs,
       now: deps.now,
     })
-    this.stopFollowing = deps.onChange(() => {
+    deps.onChange(() => {
       if (this.choiceQueued) return
       this.choiceQueued = true
       queueMicrotask(() => {
@@ -67,10 +66,6 @@ export class MobilePersonHistory {
 
   flush(): Promise<void> {
     return this.history.flush()
-  }
-
-  dispose(): void {
-    this.stopFollowing()
   }
 
   chooseHome(): void {

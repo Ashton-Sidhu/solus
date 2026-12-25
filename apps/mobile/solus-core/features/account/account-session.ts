@@ -10,7 +10,7 @@ import { cloudApi, type ApiFailure, type SolusCloudApi } from '@solus/client-cor
 import { settingsCloudRequests, type SettingsCloudRequests } from '@solus/client-core/settings-requests'
 import type { SyncAccount } from '@solus/client-core/document-sync'
 import { AccountUser } from '@solus/client-core/account-user'
-import { managedHostNeedsStart, type KnownHost } from '@solus/client-core/known-host'
+import type { KnownHost } from '@solus/client-core/known-host'
 import type { HostDirectoryReader } from '@solus/client-core/host-catalog'
 import { hostListSourceFor } from '@solus/client-core/host-list-source'
 import { organizationIdFor, uplinkRequests, type UplinkRequests } from '@solus/client-core/uplink-session'
@@ -141,10 +141,6 @@ export class AccountSession implements HostDirectoryReader {
     return { origin, source: origin === this.deps.cloudOrigin ? 'default' : 'setting' }
   }
 
-  written(): Promise<void> {
-    return this.tokens.written()
-  }
-
   settingsRequests(): SettingsCloudRequests {
     return settingsCloudRequests(this.cloud, () => this.oauth.takeStartupSettings())
   }
@@ -212,10 +208,6 @@ export class AccountSession implements HostDirectoryReader {
     return this.oauth.takeStartupAccount() ?? this.uplink.readAccount()
   }
 
-  selectOrganization(organizationId: string): void {
-    this.organizations.set(organizationId)
-  }
-
   hostAccessToken(host: KnownHost, options?: { refused?: string }): Promise<string | null> {
     if (!this.identity || !host.uplink) return Promise.resolve(null)
     return this.oauth.accessToken({ kind: 'host', hostId: host.uplink.hostId }, options)
@@ -240,20 +232,6 @@ export class AccountSession implements HostDirectoryReader {
 
   dialOrganizationId(host: KnownHost): string | null {
     return organizationIdFor(null, host.uplink, this.organizationId)
-  }
-
-  async startManagedHost(host: KnownHost): Promise<boolean> {
-    if (!this.identity || !host.uplink || !managedHostNeedsStart(host.uplink.managedState)) return false
-    if (!await this.uplink.startManagedHost(host.uplink.hostId)) return false
-    await this.refreshDirectory()
-    return true
-  }
-
-  async removeHost(host: KnownHost): Promise<boolean> {
-    if (!this.identity || !host.uplink) return false
-    if (!await this.uplink.removeHost(host.uplink.hostId)) return false
-    await this.refreshDirectory()
-    return true
   }
 
   async keepHost(host: KnownHost): Promise<boolean> {

@@ -20,7 +20,6 @@ export class SettingsSync {
   private readonly engine: SettingsSyncHosts
   private readonly saving = new Set<string>()
   private readonly watches = new Map<string, { connection: HostConnection; stop: () => void }>()
-  private readonly stopConnections: () => void
 
   constructor(private readonly deps: SettingsSyncDeps) {
     this.engine = new SettingsSyncHosts({
@@ -34,7 +33,7 @@ export class SettingsSync {
       storage: deps.storage,
       onSwitchesChange: () => this.changes.notify(),
     })
-    this.stopConnections = deps.connectionChanges.subscribe(() => this.refresh())
+    deps.connectionChanges.subscribe(() => this.refresh())
     this.refresh()
   }
 
@@ -80,12 +79,6 @@ export class SettingsSync {
     this.watches.get(hostId)?.stop()
     this.watches.delete(hostId)
     this.engine.forget(hostId)
-  }
-
-  dispose(): void {
-    this.stopConnections()
-    for (const watch of this.watches.values()) watch.stop()
-    this.watches.clear()
   }
 
   private watchConnections(): void {

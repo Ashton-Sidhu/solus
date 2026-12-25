@@ -10,14 +10,12 @@ import { WsTransport } from '@solus/client-core/ws-transport'
 import type { DocumentSyncEnvironment, DocumentSyncSignal } from '@solus/client-core/document-sync'
 import { uuid } from '@solus/contracts/uuid'
 import type { PlatformAdapters } from '../app/solus-app'
-import { nativeApplicationVersion } from 'expo-application'
 import type { HostConnections } from '../features/hosts/host-connections'
 import { authSessionAuthorizer } from '../features/account/auth-session-authorizer'
 import { clientDatabase } from '../lib/storage/expo-client-database'
 import type { KeyValueStore, SecretStore } from './ports'
 import { scanLocalNetwork } from './lan-scan'
 import { nativeGet } from './native-get'
-import { readNativeAddress } from './read-native-address'
 import { uploadNativeAttachment } from '../../src/lib/nativeAttachmentTransfer'
 
 const storage: KeyValueStore = {
@@ -105,7 +103,6 @@ export const expoPlatform: PlatformAdapters = {
   storage,
   secrets,
   fetch: (input, init) => fetch(input, init),
-  readAddress: readNativeAddress,
   nativeGet,
   createTransport: (options) => new WsTransport(options),
   openBrowser: async (url) => {
@@ -122,7 +119,6 @@ export const expoPlatform: PlatformAdapters = {
   deviceLabel: deviceLabel(),
   uuid,
   settingsSyncEnvironment: settingsSyncEnvironment(),
-  appVersion: nativeApplicationVersion ?? '0.0.0',
   scanLocalNetwork,
   offlineCache: clientDatabase.offlineCache,
   attachmentIo: {
