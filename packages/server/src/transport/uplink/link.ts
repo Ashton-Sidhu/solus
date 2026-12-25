@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import { z } from 'zod'
 import {
@@ -18,6 +18,7 @@ import { cloudApi, failureError, type ApiFailure, type SolusCloudApi } from '@so
 import { httpClient } from '@solus/client-core/http-request'
 import { createLogger } from '../../logger'
 import { solusDir } from '../../platform/paths'
+import { replaceFile } from '../../platform/replace-file'
 import { secretStore } from '../../platform/secrets'
 import type { FetchLike } from '../../admission/access-tokens'
 import { HostRegistrationError, type HostRegistrar } from '../../host/host-registration'
@@ -391,5 +392,5 @@ function writePersistedLink(value: PersistedLink | null): void {
   }
   const dir = solusDir()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(file, JSON.stringify(value, null, 2), { mode: 0o600 })
+  replaceFile(file, JSON.stringify(value, null, 2))
 }

@@ -1,9 +1,10 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { z } from 'zod'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
+import { replaceFile, setAsideDamaged } from '../platform/replace-file'
 import { getDb } from '../db'
 import { hostIdentity } from '../host/host-identity'
 import { readAssignedHostId } from '../host/boot-link-code'
@@ -47,15 +48,13 @@ function loadOrCreateKeys(): ServerKeys {
 
   const assignedHostId = readAssignedHostId()
   if (existsSync(file)) {
+    // A failed read throws: new keys in its place would give this host another identity.
+    const text = readFileSync(file, 'utf-8')
     try {
-      const raw = readFileSync(file, 'utf-8')
-      const parsed = serverKeysSchema.safeParse(JSON.parse(raw))
-      if (parsed.success) {
-        _keys = parsed.data
-        return _keys!
-      }
-    } catch (err) {
-      log.warn('server_keys_load_failed', { error: err instanceof Error ? err.message : String(err) })
+      _keys = serverKeysSchema.parse(JSON.parse(text))
+      return _keys
+    } catch {
+      log.error('server_keys_load_failed', { kept: setAsideDamaged(file) })
     }
   }
 
@@ -286,7 +285,7 @@ export function revokeDevice(deviceId: string, kind: 'grant' | 'host' = 'grant',
 function persistKeys(): void {
   const dir = solusDir()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(keysFile(), JSON.stringify(loadOrCreateKeys(), null, 2), { mode: 0o600 })
+  replaceFile(keysFile(), JSON.stringify(loadOrCreateKeys(), null, 2))
 }
 
 function keysFile(): string {

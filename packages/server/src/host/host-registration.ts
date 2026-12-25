@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import { z } from 'zod'
 import type { HostOperatingSystem } from '@solus/contracts/types'
@@ -21,6 +21,7 @@ import type { FetchLike } from '../admission/access-tokens'
 import { getHostId } from '../admission/auth'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
+import { replaceFile } from '../platform/replace-file'
 import { persistEnrolledLink } from '../transport/uplink/link'
 import type { BootLinkCode } from './boot-link-code'
 import type { CloudMachineFacts } from './machine-kind'
@@ -386,7 +387,7 @@ function writeCloudMachine(facts: { organizationId: string; hasManagedCompute: b
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
   const record: z.infer<typeof cloudMachineSchema> = { version: 1, organizationId: facts.organizationId }
   if (facts.hasManagedCompute) record.hasManagedCompute = true
-  writeFileSync(join(dir, CLOUD_MACHINE_FILE), JSON.stringify(record, null, 2), { mode: 0o600 })
+  replaceFile(join(dir, CLOUD_MACHINE_FILE), JSON.stringify(record, null, 2))
 }
 
 function readPersistedRegistration(): PersistedRegistration | null {
@@ -414,5 +415,5 @@ function writePersistedRegistration(value: PersistedRegistration | null): void {
   }
   const dir = solusDir()
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  writeFileSync(file, JSON.stringify(value, null, 2), { mode: 0o600 })
+  replaceFile(file, JSON.stringify(value, null, 2))
 }

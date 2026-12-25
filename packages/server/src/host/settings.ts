@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { join } from 'path'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
+import { replaceFile, setAsideDamaged } from '../platform/replace-file'
 import { AGENT_BIN, DEFAULT_VOICE_MODEL_ID, MODEL_PROFILES, voiceModelIdSchema } from '@solus/contracts/types'
 import type { SourceControlWritingPreferences, TextGenerationModelSelection, VoiceModelId } from '@solus/contracts/types'
 import { findOnPath, getCliPath } from '../cli-env'
@@ -81,9 +82,10 @@ export function getServerSettings(): ServerSettings {
   if (!existsSync(SOLUS_DIR)) mkdirSync(SOLUS_DIR, { recursive: true })
 
   if (existsSync(SETTINGS_FILE)) {
+    // A failed read throws: defaults in its place would go over a good file on the next save.
+    const text = readFileSync(SETTINGS_FILE, 'utf-8')
     try {
-      const raw: unknown = JSON.parse(readFileSync(SETTINGS_FILE, 'utf-8'))
-      const parsed = persistedServerSettingsSchema.parse(raw)
+      const parsed = parsePersistedSettings(text)
       _settings = {
         tailscaleServe: parsed.tailscaleServe ? { ...parsed.tailscaleServe, funnel: parsed.tailscaleServe.funnel === true } : { enabled: false, port: 443, funnel: false },
         remoteAccess: parsed.remoteAccess ?? 'private',
@@ -99,12 +101,22 @@ export function getServerSettings(): ServerSettings {
       }
       return _settings
     } catch (err) {
-      log.warn('server_settings_load_failed', { error: err instanceof Error ? err.message : String(err) })
+      const kept = setAsideDamaged(SETTINGS_FILE)
+      log.error('server_settings_load_failed', { kept, error: err instanceof Error ? err.message : String(err) })
     }
   }
 
   _settings = { ...DEFAULT_SETTINGS }
   return _settings
+}
+
+function parsePersistedSettings(text: string): z.infer<typeof persistedServerSettingsSchema> {
+  const stored = z.record(z.string(), z.unknown()).parse(JSON.parse(text))
+  const parsed = persistedServerSettingsSchema.safeParse(stored)
+  if (parsed.success) return parsed.data
+  const invalid = new Set(parsed.error.issues.map((issue) => issue.path[0]))
+  log.warn('server_settings_fields_dropped', { fields: [...invalid].sort() })
+  return persistedServerSettingsSchema.parse(Object.fromEntries(Object.entries(stored).filter(([name]) => !invalid.has(name))))
 }
 
 const RETIRED_TOOL_NAMES = new Set([
@@ -318,7 +330,7 @@ export function resolveSourceControlWriterModel(preferences: Pick<ExecutionPrefe
 
 function persistSettings(next: ServerSettings): void {
   if (!existsSync(SOLUS_DIR)) mkdirSync(SOLUS_DIR, { recursive: true })
-  writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), { mode: 0o600 })
+  replaceFile(SETTINGS_FILE, JSON.stringify(next, null, 2))
 }
 
 function normalizeProjectsBaseDirectory(value: string | undefined): string | undefined {
