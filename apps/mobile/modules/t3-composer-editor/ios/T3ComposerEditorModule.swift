@@ -5,7 +5,7 @@ enum T3ComposerClipboard {
   static let fragmentType = "app.t3.context-fragment"
 
   static func hasThreadLink(_ text: String) -> Bool {
-    text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
+    text.contains("session://ref?") || text.contains("session://open?")
   }
 
   private static func filteredFragment(for text: String, fragment: String) -> (encoded: Data, attribute: String)? {

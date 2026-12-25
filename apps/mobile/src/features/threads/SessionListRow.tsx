@@ -466,11 +466,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       if (event === "regenerate-title") void listActions.regenerateTitle(row);
       if (event === "toggle-read") void listActions.toggleRead(row);
       if (event === "copy-thread") {
-        const target = threadChipCopyTarget(
-          { hostId: row.hostId, sessionId: row.sessionId },
-          row.title,
-          m,
-        );
+        const target = threadChipCopyTarget(row, m);
         void copyThreadReference(target).then((didCopy) => {
           if (!didCopy) Dialog.alert(target.failureTitle, gt("Try copying this thread again."));
         });

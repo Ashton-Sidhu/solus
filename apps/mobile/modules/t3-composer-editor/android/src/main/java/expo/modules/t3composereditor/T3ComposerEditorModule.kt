@@ -10,7 +10,7 @@ import org.json.JSONArray
 
 internal object T3ComposerClipboard {
   fun hasThreadLink(text: String): Boolean =
-    text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
+    text.contains("session://ref?") || text.contains("session://open?")
 
   private var copiedContext: Pair<String, String>? = null
 

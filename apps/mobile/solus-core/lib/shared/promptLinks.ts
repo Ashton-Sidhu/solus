@@ -1,5 +1,3 @@
-import { DEFAULT_HOSTED_APP_URL } from './connectAuth'
-
 export const PROMPT_LINK_MAX_PROMPT_LENGTH = 8_000
 
 export interface PromptLinkRepository {
@@ -159,21 +157,4 @@ export function parseThreadLinkPrompt(
   describe: (error: PromptLinkError) => string,
 ): PromptLinkResult<LinkedPrompt | null> {
   return readPrompt(new URLSearchParams(search), describe)
-}
-
-export function buildNewThreadLink(input: {
-  readonly prompt: string
-  readonly repository?: PromptLinkRepository | null
-  readonly provider?: string | null
-  readonly model?: string | null
-  readonly origin?: string
-}): string {
-  const url = new URL('/new', input.origin ?? DEFAULT_HOSTED_APP_URL)
-  url.searchParams.set('prompt', input.prompt)
-  if (input.repository) {
-    url.searchParams.set('repo', `${input.repository.owner}/${input.repository.name}`)
-  }
-  if (input.provider) url.searchParams.set('provider', input.provider)
-  if (input.provider && input.model) url.searchParams.set('model', input.model)
-  return url.toString()
 }

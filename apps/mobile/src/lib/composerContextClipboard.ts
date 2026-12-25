@@ -22,7 +22,7 @@ import {
   threadContextRecord,
   threadContextsOutsideHost,
 } from "@solus-mobile/features/composer/context-references";
-import { replaceThreadLinks, threadLinkCandidates } from "@solus-mobile/lib/shared/threadLinks";
+import { replaceThreadLinks } from "@solus-mobile/lib/shared/threadLinks";
 import { threadKey } from "@solus-mobile/features/threads/thread-directory";
 import { solus } from "../runtime";
 import { readUploadAttachmentId } from "@solus-mobile/features/files/lib/upload-attachment-id";
@@ -261,26 +261,19 @@ function threadLinkContextReferences(
 ): { readonly text: string; readonly records: readonly ThreadContextRecord[] } {
   const records = new Map<string, ThreadContextRecord>();
   const rewritten = replaceThreadLinks(text, (link, label) => {
-    if (link.environmentId === null) return undefined;
-    const candidates = threadLinkCandidates(link, link.environmentId);
+    const { environmentId, threadId } = link;
+    if (environmentId === null) return undefined;
     const record =
       copied.find(
         (candidate): candidate is ThreadContextRecord =>
           candidate.kind === "thread" &&
           "threadId" in candidate &&
-          candidates.some(
-            (ref) => ref.environmentId === candidate.environmentId && ref.threadId === candidate.threadId,
-          ),
+          environmentId === candidate.environmentId &&
+          threadId === candidate.threadId,
       ) ??
-      candidates.flatMap((ref) => {
-        const known = title(ref);
-        return known === undefined
-          ? []
-          : [threadContextRecord({ hostId: ref.environmentId, sessionId: ref.threadId }, known)];
-      })[0] ??
       threadContextRecord(
-        { hostId: candidates[0]!.environmentId, sessionId: candidates[0]!.threadId },
-        label?.trim() || "Thread",
+        { hostId: environmentId, sessionId: threadId },
+        title({ environmentId, threadId }) ?? (label?.trim() || "Thread"),
       );
     const contextId = accept(record);
     if (contextId === undefined) return undefined;

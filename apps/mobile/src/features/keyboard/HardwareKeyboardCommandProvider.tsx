@@ -71,13 +71,10 @@ export function HardwareKeyboardCommandProvider({
     solus.sessionList,
     activeThreadRef === null ? "" : threadKey(activeThreadRef.environmentId, activeThreadRef.threadId),
   );
-  const activeTitle = activeRow?.title ?? "";
-  const activePullRequests = activeRow?.pullRequests;
   const copyTarget = useMemo(() => {
-    if (activeThreadRef === null) return null;
-    const pullRequestUrl = activePullRequests
-      ? (presentSessionPullRequests(activePullRequests, messages)?.url ?? null)
-      : null;
+    if (activeRow === undefined) return null;
+    const pullRequestUrl =
+      presentSessionPullRequests(activeRow.pullRequests, messages)?.url ?? null;
     return pullRequestUrl
       ? {
           value: pullRequestUrl,
@@ -86,12 +83,9 @@ export function HardwareKeyboardCommandProvider({
           successTitle: messages(msg("PR link copied")),
           failureTitle: messages(msg("Failed to copy PR link")),
         }
-      : threadChipCopyTarget(
-          { hostId: activeThreadRef.environmentId, sessionId: activeThreadRef.threadId },
-          activeTitle,
-          messages,
-        );
-  }, [activePullRequests, activeThreadRef, activeTitle, messages]);
+      : threadChipCopyTarget(activeRow, messages);
+  }, [activeRow, messages]);
+  const hasCopyTarget = copyTarget !== null;
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback>(EMPTY_COPY_FEEDBACK);
   const copyRequestIdRef = useRef(0);
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -159,11 +153,11 @@ export function HardwareKeyboardCommandProvider({
     if (activeThreadRef !== null) {
       commands.add("files");
       commands.add("review");
-      commands.add("copyThreadReference");
     }
+    if (hasCopyTarget) commands.add("copyThreadReference");
     return [...commands];
     // oxlint-disable-next-line react/memo-dependencies -- registrationVersion invalidates the snapshot of the external keyboard-command registry.
-  }, [activeThreadRef, pathname, registrationVersion, navigation]);
+  }, [activeThreadRef, hasCopyTarget, pathname, registrationVersion, navigation]);
 
   const onCommand = useCallback(
     (command: HardwareKeyboardCommand) => {

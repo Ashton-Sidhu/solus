@@ -5,7 +5,7 @@ export function shouldHandleAppLink(url: string): boolean {
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^(?:solus|t3code)(-dev|-preview)?:\/*$/.test(url) &&
+    !/^solus(-dev|-preview)?:\/*$/.test(url) &&
     !CLOUD_ONLY_LINK_PATH.test(route)
   );
 }

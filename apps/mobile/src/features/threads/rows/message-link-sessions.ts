@@ -11,30 +11,15 @@ interface SessionLinkRef {
   readonly threadId: string;
 }
 
-function linkIds(threadId: string): readonly string[] {
-  try {
-    const decoded = decodeURIComponent(threadId);
-    return decoded === threadId ? [threadId] : [threadId, decoded];
-  } catch {
-    return [threadId];
-  }
-}
-
 export function resolveSessionLink(
   link: { readonly environmentId: string | null; readonly threadId: string },
   messageHostId: string,
   directory: SessionDirectory,
 ): SessionLinkRef {
   const hostId = link.environmentId ?? messageHostId;
-  const ids = linkIds(link.threadId);
-  const known = ids.find((id) => directory.thread(hostId, id) !== null);
-  if (known !== undefined) return { environmentId: hostId, threadId: known };
-  if (link.environmentId === null) {
-    for (const id of ids) {
-      const matches = directory.threads().filter((thread) => thread.record.sessionId === id);
-      if (matches.length === 1) return { environmentId: matches[0]!.hostId, threadId: id };
-      if (matches.length > 1) break;
-    }
+  if (link.environmentId === null && directory.thread(hostId, link.threadId) === null) {
+    const matches = directory.threads().filter((thread) => thread.record.sessionId === link.threadId);
+    if (matches.length === 1) return { environmentId: matches[0]!.hostId, threadId: link.threadId };
   }
   return { environmentId: hostId, threadId: link.threadId };
 }

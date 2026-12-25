@@ -1,7 +1,7 @@
 import { changedFileIndex, linkedChange } from "@solus/client-core/linked-change";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
-import { parseSessionHref } from "@solus/contracts/session-link";
+import { parseSessionHref, sessionReferenceHref } from "@solus/contracts/session-link";
 import { workspaceRelativeImagePath } from "@solus/client-core/viewed-workspace-image";
 import { classifyMarkdownImageSource } from "@solus-mobile/lib/shared/markdownLinks";
 import {
@@ -13,7 +13,7 @@ import {
   workspaceLinkLookupQuery,
 } from "@solus-mobile/lib/client/workspaceBasenameLookup";
 import { resolveMediaSource } from "@solus-mobile/lib/client/mediaSource";
-import { hostedThreadLink, parseThreadLinkHref } from "@solus-mobile/lib/shared/threadLinks";
+import { parseThreadLinkHref } from "@solus-mobile/lib/shared/threadLinks";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -262,14 +262,6 @@ export function useMessageMedia(input: {
       if (target) openThreadLink(target);
       return;
     }
-    const sessionLink = parseSessionHref(href);
-    if (sessionLink) {
-      openThreadLink({
-        environmentId: sessionLink.serverId ?? input.hostId,
-        threadId: sessionLink.sessionId,
-      });
-      return;
-    }
     const media = resolveMarkdownMediaPreview(href, {
       environmentId,
       threadId,
@@ -380,7 +372,19 @@ export function useMessageMedia(input: {
     const thread = resolveLinkedThread(href);
     if (thread) {
       if (actionId === "open-thread") onLinkPress(href);
-      else if (actionId === "copy-thread-link") copyTextWithHaptic(hostedThreadLink(thread));
+      else if (actionId === "copy-thread-link") {
+        const link = parseSessionHref(href);
+        if (link)
+          copyTextWithHaptic(
+            sessionReferenceHref({
+              ...link,
+              sessionId: thread.threadId,
+              serverId: thread.environmentId,
+              title: "",
+              cwd: link.cwd ?? "",
+            }),
+          );
+      }
       return;
     }
     const deviceUrl = deviceLoopbackUrl(href);

@@ -3,7 +3,6 @@ import type { FeedExpansion } from "@solus-mobile/features/conversation/feed/fee
 import { useFeedOpen } from "@solus-mobile/features/conversation/feed/use-feed";
 import type { MessageAttachment } from "@solus-mobile/features/conversation/lib/message-attachments";
 import { composerFileLinksToPlainText } from "@solus-mobile/lib/shared/composerInlineTokens";
-import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@solus-mobile/lib/shared/promptLinks";
 import * as Haptics from "expo-haptics";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useMemo } from "react";
@@ -11,10 +10,8 @@ import { Platform, Pressable, View, type ColorValue } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
-import { Menu } from "../../../components/ui/Menu";
 import { cn } from "../../../lib/cn";
 import { hasWideMarkdownBlock } from "../../../lib/wideMarkdownBlocks";
-import { copyPromptLink } from "../../prompt-links/prompt-link-actions";
 import { CollapsibleUserMessageBody } from "../CollapsibleUserMessageBody";
 import { CopyTextButton } from "../CopyTextButton";
 import { GuestBubbleTint, GuestMessageName } from "../guestMessageStyle";
@@ -45,14 +42,9 @@ const PROMPT_ENTERING = FadeInDown.duration(180)
   .withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })
   .reduceMotion(ReduceMotion.System);
 
-const COPY_MENU_ACTIONS = [
-  { id: "copy-prompt-link", title: msg("Copy prompt link"), image: "link" },
-];
-
 export function PromptCopyButton(props: { readonly text: string; readonly tintColor: ColorValue }) {
   const gt = useGT();
-  const m = useMessages();
-  const button = (
+  return (
     <CopyTextButton
       accessibilityLabel={gt("Copy message")}
       text={props.text}
@@ -60,18 +52,6 @@ export function PromptCopyButton(props: { readonly text: string; readonly tintCo
       buttonSize={28}
       iconSize={13}
     />
-  );
-  if (props.text.length > PROMPT_LINK_MAX_PROMPT_LENGTH) return button;
-  return (
-    <Menu
-      actions={COPY_MENU_ACTIONS.map((action) => ({ ...action, title: m(action.title) }))}
-      onPressAction={({ nativeEvent }) => {
-        if (nativeEvent.event === "copy-prompt-link") void copyPromptLink(props.text);
-      }}
-      shouldOpenOnLongPress
-    >
-      {button}
-    </Menu>
   );
 }
 
