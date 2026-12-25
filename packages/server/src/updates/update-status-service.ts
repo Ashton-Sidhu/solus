@@ -7,7 +7,7 @@ import { AgentSoftware, type AgentSoftwareOptions } from './agent-software'
 import { ClaudeSoftwareAdapter } from './claude-software-adapter'
 import { CodexSoftwareAdapter } from './codex-software-adapter'
 import { AntigravitySoftwareAdapter, antigravityVersion, verifyAntigravityPackage } from './antigravity-software-adapter'
-import { reduceCheckState } from './check-state'
+import { checkResult } from './check-state'
 import type { LatestRelease } from './release-sources'
 
 const log = createLogger('updates', 'update-status-service.ts')
@@ -147,7 +147,7 @@ export class UpdateStatusService {
       this.status.remediation = this.status.install === 'managed'
         ? 'Run solus update on this host, or use Update Solus from a connected client.'
         : `Install Solus ${latest.version} on this host.`
-      this.status.check = reduceCheckState(this.status.check, { kind: 'result', current: this.status.currentVersion, latest: latest.version, now: this.now() })
+      this.status.check = checkResult(this.status.currentVersion, latest.version, this.now())
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('host_update_check_failed', { target: 'solus', error: message })

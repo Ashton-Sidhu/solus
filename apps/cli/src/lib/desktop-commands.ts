@@ -1,4 +1,4 @@
-const DESKTOP_COMMANDS = new Set(['pair', 'connect', 'policy', 'host'])
+const DESKTOP_COMMANDS = new Set(['pair', 'policy', 'host'])
 
 export function isDesktopCli(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.SOLUS_DESKTOP_CLI === '1'
@@ -6,7 +6,7 @@ export function isDesktopCli(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export function desktopRefusal(command: string): string | null {
   if (DESKTOP_COMMANDS.has(command)) return null
-  return `\`solus ${command}\` manages a standalone Solus server. This \`solus\` comes with the desktop app, whose server is the app itself; it runs \`solus pair\` and \`solus policy\`. To run a standalone server, install it with the install script in the README: https://github.com/Ashton-Sidhu/solus#readme`
+  return `\`solus ${command}\` manages a standalone Solus server. This \`solus\` comes with the desktop app, whose server is the app itself; it runs \`solus pair\`, \`solus policy\` and \`solus host\`. To run a standalone server, install it with the install script in the README: https://github.com/Ashton-Sidhu/solus#readme`
 }
 
 export const DESKTOP_USAGE = `Usage (the solus command of the desktop app):

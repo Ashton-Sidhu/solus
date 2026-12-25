@@ -133,7 +133,7 @@ export function restoreUpdateData(runtimeDir: string, dataDir: string): void {
   const restored = `${dataDir}.solus-restore`
   rmSync(restored, { recursive: true, force: true })
   cpSync(backup, restored, { recursive: true, dereference: false, verbatimSymlinks: true })
-  for (const name of ['server.lock', 'server.pid']) rmSync(join(restored, name), { force: true })
+  rmSync(join(restored, 'server.lock'), { force: true })
   syncTree(restored)
   for (const path of skippedPaths(dataDir)) {
     if (existsSync(join(restored, path))) continue

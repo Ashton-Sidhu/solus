@@ -12,7 +12,7 @@ import { asyncEntryScript, bootSplash, nonBlockingStylesheets } from '../../scri
 const require = createRequire(import.meta.url)
 const geistFontsDir = resolve(dirname(require.resolve('geist/font/sans')), 'fonts')
 
-const HOST_PATHS = ['/ws', '/v1', '/health', '/api', '/artifact', '/auth', '/hooks', '/mcp', '/oauth', '/pair', '/runner', '/upload', '/voice', '/.well-known', '/apps/service']
+const HOST_PATHS = ['/ws', '/v1', '/health', '/api', '/auth', '/hooks', '/mcp', '/oauth', '/pair', '/runner', '/voice', '/.well-known', '/apps/service']
 
 // With SOLUS_DEV_HOST, the dev client serves the host from its own origin, as a built client
 // does, so the host's loopback trust and the page's same-origin probe both hold.

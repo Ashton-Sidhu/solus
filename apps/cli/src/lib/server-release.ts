@@ -54,8 +54,6 @@ export async function runReleaseCommand(command: string, args: string[]): Promis
   })
 }
 
-export { serverArchiveName }
-
 export function extractCommand(archive: string, destination: string, platform: NodeJS.Platform): [string, string[]] {
   if (platform === 'win32') return [windowsSystemTool('tar.exe'), ['-xf', archive, '-C', destination]]
   return ['tar', ['-xzf', archive, '-C', destination]]

@@ -10,7 +10,7 @@ import type { ProviderInstallation, ProviderUpdateOperation, ProviderUpdateStatu
 import { AgentExecutable, agentExecutables, findOnPath, getCliPath, hostCliEnv, startableCommand, warmCliPath, type AgentSelection } from '../cli-env'
 import type { CodexReleaseUpdate } from '../execution/agents/codex/codex-process-update'
 import { createLogger } from '../logger'
-import { reduceCheckState } from './check-state'
+import { checkResult } from './check-state'
 import { downloadProviderFile } from './provider-download'
 import { softwareVersionSchema, type AgentSoftwareAdapter } from './software-adapter'
 import { compareVersions } from '@solus/contracts/version'
@@ -147,7 +147,7 @@ export class AgentSoftware extends EventEmitter {
       else {
         const latest = installation.method === 'npm' ? await this.npmVersion() : (await this.adapter.release()).version
         if (revision !== this.revision) return
-        this.status.check = reduceCheckState(this.status.check, { kind: 'result', current, latest, now: this.now })
+        this.status.check = checkResult(current, latest, this.now)
       }
     } catch (error) {
       if (revision !== this.revision) return
@@ -288,7 +288,7 @@ export class AgentSoftware extends EventEmitter {
     if (phase === 'succeeded' && version) {
       this.status.installedVersion = version
       const latest = 'latestVersion' in this.status.check ? this.status.check.latestVersion : null
-      this.status.check = reduceCheckState(this.status.check, { kind: 'result', current: version, latest: latest ?? version, now: this.now })
+      this.status.check = checkResult(version, latest ?? version, this.now)
     }
     this.publishInstallation()
   }

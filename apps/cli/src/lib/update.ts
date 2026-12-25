@@ -9,5 +9,3 @@ export function verifyArchiveSha256(file: string, sums: string, artifactName: st
   const actual = createHash('sha256').update(readFileSync(file)).digest('hex')
   if (actual !== expected) throw new Error(`Checksum mismatch for ${artifactName}`)
 }
-
-export { normalizeVersion, compareVersions } from '@solus/contracts/version'

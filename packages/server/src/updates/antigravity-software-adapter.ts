@@ -27,7 +27,6 @@ import { assertNativePlatform, softwareVersionSchema, type AgentSoftwareAdapter,
 export const ANTIGRAVITY_MANIFEST_BASE = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests'
 const PACKAGE_PREFIX = 'https://storage.googleapis.com/antigravity-public/antigravity-cli/'
 const EXTERNAL_VERSION_TIMEOUT_MS = 60_000
-export { ANTIGRAVITY_MINIMUM_VERSION } from './antigravity-path'
 const RUNTIME_VERSION = /^(?:v|agy_acp_server_)?(\d+\.\d+\.\d+)(?![\d.])/
 
 const manifestSchema = z.object({
