@@ -17,7 +17,6 @@ import type {
   NormalizedEvent,
   PlanDescriptor,
   PluginCommandsResult,
-  UsageData,
 } from '@solus/contracts/types'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
 import type { AgentRunRequest } from '@solus/server/execution/agents/agent-runner'
@@ -93,21 +92,6 @@ function appendTranscript(sessionId: string, message: SessionLoadMessage): void 
   const rows = readTranscript(sessionId)
   rows.push(message)
   writeFileSync(transcriptFile(sessionId), JSON.stringify(rows))
-}
-
-function refreshCredentialFile(request: AgentRunRequest): void {
-  const seat = request.seat
-  if (!seat || seat.seat.kind === 'host-login') return
-  const file = join(seat.home, '.credentials.json')
-  if (!existsSync(file)) return
-  try {
-    const parsed = JSON.parse(readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: string; refreshCount?: number } }
-    const oauth = parsed.claudeAiOauth ?? {}
-    const count = (oauth.refreshCount ?? 0) + 1
-    parsed.claudeAiOauth = { ...oauth, accessToken: `refreshed-${count}`, refreshCount: count, expiresAt: Date.now() + 60 * 60_000 }
-    writeFileSync(file, JSON.stringify(parsed), { mode: 0o600 })
-  } catch {
-  }
 }
 
 const MOCK_PLAN_CONTENT = `# Implementation Plan
@@ -377,25 +361,6 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       return
     }
 
-    if (prompt.includes('__MOCK_USAGE__')) {
-      this.emit('normalized', MOCK_SESSION_ID, {
-        type: 'usage',
-        context: {
-          usedTokens: 60_000,
-          windowTokens: 200_000,
-          inputTokens: 50_000,
-          cacheReadTokens: 10_000,
-        },
-      } satisfies NormalizedEvent)
-      this._completeRun(handle, responseText, [], {
-        inputTokens: 50_000,
-        outputTokens: 1_200,
-        cacheReadTokens: 10_000,
-        cacheCreationTokens: 0,
-      })
-      return
-    }
-
     this._completeRun(handle, responseText)
   }
 
@@ -528,25 +493,23 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
     handle: RunHandle & { request?: AgentRunRequest },
     responseText: string,
     permissionDenials: Array<{ toolName: string; toolUseId: string }> = [],
-    usage: UsageData = {},
   ) {
     if (handle.abortController.signal.aborted) return
     const checkpoint = this.checkpoints.get(handle)
     this.checkpoints.delete(handle)
     if (!checkpoint) {
-      this._emitCompletion(handle, responseText, permissionDenials, usage)
+      this._emitCompletion(handle, responseText, permissionDenials)
       return
     }
     void endTurnCheckpoint(checkpoint, { userMessagePreview: handle.request?.prompt.slice(0, 200) })
       .catch(() => null)
-      .then(() => this._emitCompletion(handle, responseText, permissionDenials, usage))
+      .then(() => this._emitCompletion(handle, responseText, permissionDenials))
   }
 
   private _emitCompletion(
     handle: RunHandle & { request?: AgentRunRequest },
     responseText: string,
     permissionDenials: Array<{ toolName: string; toolUseId: string }>,
-    usage: UsageData,
   ) {
     if (handle.abortController.signal.aborted) return
 
@@ -567,13 +530,12 @@ export class MockAgentBackend extends BaseAgentBackend implements AgentBackend {
       costUsd: 0,
       durationMs: 10,
       numTurns: 1,
-      usage,
+      usage: {},
       sessionId,
       permissionDenials,
     } satisfies NormalizedEvent)
 
     if (existsSync(transcriptFile(sessionId))) appendTranscript(sessionId, { role: 'assistant', content: responseText, timestamp: Date.now() })
-    if (handle.request?.prompt.includes('__MOCK_REFRESH__')) refreshCredentialFile(handle.request)
 
     handle._resolveRun()
     this.emit('exit', sessionId, 0, null)

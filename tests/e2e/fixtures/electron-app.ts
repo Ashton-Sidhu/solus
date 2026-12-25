@@ -32,7 +32,6 @@ export const test = base.extend<Fixtures>({
           DATABASE_URL: '',
           SOLUS_TEST_DATABASE_URL: '',
           ANTHROPIC_API_KEY: 'test-key',
-          SOLUS_NO_UPDATE_CHECK: '1',
           ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
           ELECTRON_ENABLE_LOGGING: '1',
         },

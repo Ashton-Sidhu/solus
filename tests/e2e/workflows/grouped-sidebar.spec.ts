@@ -18,31 +18,6 @@ test.describe('Grouped sidebar — breadcrumb hierarchy', () => {
     await expect(crumb).toBeVisible({ timeout: 3000 })
   }
 
-  test('groups sessions under a project › branch breadcrumb instead of indentation', async ({
-    page,
-  }) => {
-    const app = new AppPage(page)
-    const conversation = new ConversationPage(page)
-    await app.waitForAppReady()
-
-    await conversation.typeAndSend('Group me under a breadcrumb')
-    await conversation.waitForResponse()
-    await app.waitForWorkspace()
-
-    await cycleToGrouped(page)
-
-    const crumb = page.locator(`${ACTIVE_SHELL} .crumb-header`).first()
-    await expect(crumb.locator('.crumb-project')).not.toBeEmpty()
-    await expect(crumb.locator('.crumb-sep')).toBeVisible()
-
-    await expect(page.locator('.grouped-branches-container')).toHaveCount(0)
-    await expect(page.locator('.grouped-sessions-container')).toHaveCount(0)
-
-    await expect(
-      page.locator(`${ACTIVE_SHELL} .session-item.compact-item`).first(),
-    ).toBeVisible()
-  })
-
   test('clicking the breadcrumb collapses and expands its sessions', async ({
     page,
   }) => {

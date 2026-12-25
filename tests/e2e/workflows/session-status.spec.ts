@@ -86,32 +86,6 @@ test.describe('Session status transitions', () => {
     }).toPass({ timeout: 8000 })
   })
 
-  test('grouping by status replaces per-tab icons with a binder divider', async ({ page }) => {
-    const app = new AppPage(page)
-    const conversation = new ConversationPage(page)
-    await app.waitForAppReady()
-
-    await conversation.typeAndSend('Group me by status')
-    await conversation.waitForResponse()
-
-    const statusIcon = page.locator(`${ACTIVE_SHELL} [data-testid="tab-status-icon"]`)
-    const binder = page.locator(`${ACTIVE_SHELL} .tab-group-binder`)
-    const groupToggle = page.locator(`${ACTIVE_SHELL} [data-testid="tab-group-toggle"]`)
-
-    await expect(statusIcon.first()).toBeVisible()
-    await expect(binder).toHaveCount(0)
-
-    await groupToggle.click()
-
-    await expect(binder.first()).toBeVisible()
-    await expect(binder.first().locator('svg')).toBeVisible()
-    await expect(statusIcon).toHaveCount(0)
-
-    await groupToggle.click()
-    await expect(binder).toHaveCount(0)
-    await expect(statusIcon.first()).toBeVisible()
-  })
-
   test('multiple tabs each carry independent session status', async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)

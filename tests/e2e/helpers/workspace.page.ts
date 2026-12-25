@@ -29,10 +29,6 @@ export class WorkspacePage {
     return this.dialog.isVisible()
   }
 
-  searchInput(): Locator {
-    return this.dialog.locator('input[placeholder^="Search"]')
-  }
-
   emptyTitle(): Locator {
     return this.dialog.locator('[data-slot="empty-title"]')
   }
@@ -51,10 +47,6 @@ export class WorkspacePage {
 
   undoToastAction(): Locator {
     return this.undoToast().getByRole('button', { name: 'Undo' })
-  }
-
-  newButton(): Locator {
-    return this.dialog.getByTestId('workspace-new')
   }
 
   filtersMenu(): Locator {

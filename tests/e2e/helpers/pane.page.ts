@@ -30,10 +30,6 @@ export class PanePage {
     return this.page.locator(`${ACTIVE_SHELL} .input-dock:not(.mode-hidden)`).isVisible()
   }
 
-  async toggleLabel(): Promise<string> {
-    return (await this.page.getByTestId('open-in-split').getAttribute('aria-label')) ?? ''
-  }
-
   async triggerFilePreview(path = 'README.md') {
     await this.page.evaluate((p) => {
       window.dispatchEvent(new CustomEvent('solus:preview-file', { detail: { path: p } }))
@@ -42,7 +38,7 @@ export class PanePage {
 
   async closeFilesPane() {
     await this.page
-      .locator(`${ACTIVE_SHELL} button[aria-label="Close files"], ${ACTIVE_SHELL} button[aria-label="Close file editor"]`)
+      .locator(`${ACTIVE_SHELL} button[aria-label="Close files"]`)
       .click()
   }
 }

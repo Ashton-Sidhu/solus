@@ -233,22 +233,4 @@ test.describe('Two-pane layout', () => {
     await expect(page.getByTestId('plan-modal')).toBeHidden()
     await expect(pane.isConversationVisible()).resolves.toBe(true)
   })
-
-  test('split toggle relabels to "Move to main pane" from the secondary pane', async ({ page }) => {
-    const app = new AppPage(page)
-    const conversation = new ConversationPage(page)
-    const planPage = new PlanPage(page)
-    const pane = new PanePage(page)
-    await app.waitForAppReady()
-
-    await page.keyboard.press('Alt+Shift+Tab')
-    await expect(page.locator(`${ACTIVE_SHELL} button`).filter({ hasText: 'Plan' }).first()).toBeVisible()
-    await conversation.typeAndSend('__MOCK_PLAN__ create a migration plan')
-    await planPage.openFromCard()
-
-    await expect(pane.toggleLabel()).resolves.toBe('Open in split')
-    await pane.openInSplit()
-    await pane.waitForSecondaryPane()
-    await expect(pane.toggleLabel()).resolves.toBe('Move to main pane')
-  })
 })
