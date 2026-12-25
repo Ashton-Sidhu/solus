@@ -642,7 +642,6 @@ export class ChromiumBrowserDriver implements BrowserSurfaceDriver {
     this.contents.off('did-create-window', this.onPopupWindow)
     try {
       await this.ownership.releaseGuest()
-      this.appliedEmulation = null
     } catch {
     }
     if (!this.contents.isDestroyed() && this.cdp.isAttached()) this.cdp.detach()

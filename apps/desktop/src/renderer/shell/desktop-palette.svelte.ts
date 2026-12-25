@@ -676,8 +676,7 @@ export function createDesktopPalette(
           run: () => void session.opening.continueInWorktree(activeTabId, "palette"),
         });
       }
-      const newTabIdx = commands.findIndex((c) => c.id === "new-tab");
-      commands.splice(newTabIdx + 1, 0, ...worktreeCommands);
+      commands.unshift(...worktreeCommands);
     }
 
     return commands;

@@ -2,7 +2,6 @@ import { onDestroy } from 'svelte'
 import { localApi } from '@solus/client-core/local-api'
 import type { ClientShellContext } from '@solus/workspace-ui/contexts/app/client-shell.svelte'
 import { ClientViewport } from '@solus/workspace-ui/contexts/app/client-viewport.svelte'
-import { runtime } from '@solus/workspace-ui/contexts/app/runtime.svelte'
 import {
   openResourceInWorkspace,
   WORKSPACE_RESOURCE_KINDS,

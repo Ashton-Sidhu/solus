@@ -44,10 +44,8 @@ export function requestLinuxScreenshot(signal?: AbortSignal, createBus = () => d
       bus.connection.removeListener('message', response)
       bus.connection.removeListener('error', failed)
       bus.connection.on('error', () => {})
-      if (requestPath) {
-        bus.invoke({ destination: PORTAL, path: requestPath, interface: 'org.freedesktop.portal.Request', member: 'Close' }, () => bus.connection.stream.end())
-        bus.connection.stream.end()
-      } else bus.connection.stream.end()
+      if (requestPath) bus.invoke({ destination: PORTAL, path: requestPath, interface: 'org.freedesktop.portal.Request', member: 'Close' }, () => {})
+      bus.connection.stream.end()
       if (error) reject(error)
       else resolve(uri)
     }
