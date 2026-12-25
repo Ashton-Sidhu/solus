@@ -123,17 +123,11 @@
     }
   }
   @container (max-width: 45rem) {
-    .doc-skeleton-column {
-      --solus-doc-size: var(--text-body);
-    }
     .doc-skeleton-prose {
       --doc-pad-x: 1.375rem;
     }
   }
   @media (max-width: 767px) {
-    .doc-skeleton-column {
-      --solus-doc-size: var(--text-body);
-    }
     .doc-skeleton-prose {
       padding-top: 1.25rem;
     }

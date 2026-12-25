@@ -194,7 +194,6 @@
       ariaLabel: string;
       icon?: ActionRowIcon;
       menu?: MenuKey;
-      danger?: boolean;
       disabled?: boolean;
       run?: () => void;
     };
@@ -749,7 +748,6 @@
                   type="button"
                   class="split-caret"
                   class:is-open={menuOpen}
-                  class:is-danger={caret.danger}
                   aria-label={caret.ariaLabel}
                   title={caret.ariaLabel}
                   aria-haspopup={caret.menu ? "menu" : undefined}
@@ -948,17 +946,9 @@
       color 0.15s ease;
   }
   .split-caret:hover,
-  .split-caret[aria-expanded="true"],
   .split-caret.is-open {
     background: var(--solus-surface-hover);
     color: var(--solus-text-primary);
-  }
-  .split-caret.is-danger {
-    color: var(--solus-status-error);
-  }
-  .split-caret.is-danger:hover {
-    background: var(--solus-status-error-bg);
-    color: var(--solus-status-error);
   }
   .split-caret:focus-visible {
     outline: none;

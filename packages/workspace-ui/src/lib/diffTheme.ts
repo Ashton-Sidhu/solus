@@ -365,10 +365,6 @@ export const DIFFS_THEME_CSS = `
       min-height: 36px;
       height: 36px;
       padding-inline: 11px;
-      font-size: 0.75rem;
-    }
-    [data-diffs-header='default'] [data-metadata] {
-      font-size: 0.75rem;
     }
   }
   /* A stacked pane: tightest tier so the filename + stats still fit. Height
@@ -379,10 +375,6 @@ export const DIFFS_THEME_CSS = `
       min-height: 32px;
       height: 32px;
       padding-inline: 10px;
-      font-size: 0.75rem;
-    }
-    [data-diffs-header='default'] [data-metadata] {
-      font-size: 0.75rem;
     }
   }
 `

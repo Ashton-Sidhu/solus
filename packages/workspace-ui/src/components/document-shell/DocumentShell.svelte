@@ -890,10 +890,6 @@
     right: max(1.25rem, var(--solus-pane-chrome-inset, 0px));
     z-index: 30;
   }
-  .doc-shell-toolbar-text {
-    font-size: var(--text-sm);
-    font-weight: 500;
-  }
   .doc-shell-toolbar-text sub {
     font-size: var(--text-xs);
     vertical-align: baseline;
@@ -912,8 +908,6 @@
   }
 
   .doc-shell-toolbar--compact {
-    display: flex;
-    height: var(--solus-chrome-row-h, 2.5rem);
     padding-left: 0;
   }
   .doc-shell-toolbar-row {
@@ -965,9 +959,6 @@
     .doc-shell-toolbar-btn :global(svg) {
       width: 1.1875rem;
       height: 1.1875rem;
-    }
-    .doc-shell-toolbar-text {
-      font-size: var(--text-sm);
     }
     .doc-shell-overflow-menu {
       grid-template-columns: repeat(5, 2.5rem);
