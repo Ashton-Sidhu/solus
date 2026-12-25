@@ -4,7 +4,6 @@ import * as NodeURL from "node:url";
 import * as NodeModule from "node:module";
 
 const SPDX_LICENSE_LIST_VERSION = "v3.28.0";
-const SPDX_LICENSE_LIST_REVISION = "c4a7237ec8f4654e867546f9f409749300f1bf4c";
 const SPDX_TEMPLATE_DIRECTORY = "third-party-licenses/spdx";
 
 export interface ThirdPartyLicenseEntry {
@@ -337,20 +336,6 @@ async function readSpdxLicense(
   }
 }
 
-async function downloadSpdxLicense(configDirectory: string, licenseId: string): Promise<void> {
-  const url = `https://raw.githubusercontent.com/spdx/license-list-data/${SPDX_LICENSE_LIST_REVISION}/json/details/${encodeURIComponent(licenseId)}.json`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(
-      `Could not download SPDX license ${licenseId}: HTTP ${String(response.status)}.`,
-    );
-  }
-  const details = decodeSpdxLicenseDetails((await response.json()) as unknown, licenseId);
-  const templatePath = spdxTemplatePath(configDirectory, licenseId);
-  await NodeFSP.mkdir(NodePath.dirname(templatePath), { recursive: true });
-  await NodeFSP.writeFile(templatePath, `${JSON.stringify(details, null, 2)}\n`, "utf8");
-}
-
 function renderGeneratedNotice(config: GeneratedNoticeConfigEntry, licenseText: string): string {
   const copyrights = config.copyrights ?? [];
   let renderedLicense = licenseText;
@@ -379,43 +364,13 @@ async function generatedNoticeText(
       const details = await readSpdxLicense(configDirectory, config.licenseId);
       if (!details) {
         throw new Error(
-          `SPDX license template ${config.licenseId} is missing. Run \`vp run licenses:sync\` and commit ${SPDX_TEMPLATE_DIRECTORY}.`,
+          `SPDX license template ${config.licenseId} is missing. Add ${spdxTemplatePath(configDirectory, config.licenseId)}.`,
         );
       }
       return renderGeneratedNotice(config, details.licenseText);
     }),
   );
   return sections.join("\n\n---\n\n");
-}
-
-function configuredGeneratedNotices(
-  config: ThirdPartyLicensesConfig,
-): ReadonlyArray<GeneratedNoticeConfigEntry> {
-  return [
-    ...config.customNotices.flatMap((notice) => notice.generatedNotices ?? []),
-    ...config.packageOverrides.flatMap((override) => override.generatedNotices ?? []),
-  ];
-}
-
-async function syncConfiguredGeneratedNotices(
-  config: ThirdPartyLicensesConfig,
-  directory: string,
-): Promise<void> {
-  const licenseIds = [
-    ...new Set(configuredGeneratedNotices(config).map((notice) => notice.licenseId)),
-  ].sort((left, right) => left.localeCompare(right));
-  await Promise.all(
-    licenseIds.map(async (licenseId) => {
-      if (!(await readSpdxLicense(directory, licenseId))) {
-        await downloadSpdxLicense(directory, licenseId);
-      }
-    }),
-  );
-}
-
-export async function syncThirdPartyLicenseNotices(configFile: string | URL): Promise<void> {
-  const { config, directory } = await readConfig(configFile);
-  await syncConfiguredGeneratedNotices(config, directory);
 }
 
 async function readPackageJson(packageJsonPath: string): Promise<PackageJson> {

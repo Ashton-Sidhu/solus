@@ -40,12 +40,10 @@
     "config:preview": "APP_VARIANT=preview expo config",
     "config:prod": "APP_VARIANT=production expo config",
     "profile:android:hermes": "mkdir -p profiles/review && react-native profile-hermes profiles/review",
-    "sync:chip-icons": "node scripts/sync-context-chip-icons.mjs",
-    "sync:pierre-icons": "node scripts/sync-pierre-file-icons.mjs",
     "generate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/generate-uniwind-themes.mts",
     "generate:highlights": "node scripts/generate-highlights.mts",
     "generate:nitro": "cd modules/t3-highlights && nitrogen",
-    "eas-build-on-success": "node scripts/upload-sourcemaps.mts build",
+    "eas-build-on-success": "node scripts/upload-sourcemaps.mts",
     "typecheck": "../../node_modules/.bin/tsc --noEmit -p tsconfig.json",
     "check": "../../node_modules/.bin/tsc --noEmit -p tsconfig.json"
   },

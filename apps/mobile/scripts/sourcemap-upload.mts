@@ -4,8 +4,8 @@ import { AwsClient } from "aws4fetch";
 
 type MobilePlatform = "ios" | "android";
 
-const mobileSourceMapKey = (platform: MobilePlatform, kind: "ota" | "build", id: string) =>
-  `${platform}/${kind}/${id}.map`;
+const mobileSourceMapKey = (platform: MobilePlatform, buildId: string) =>
+  `${platform}/build/${buildId}.map`;
 
 export interface SourceMapUpload {
   readonly key: string;
@@ -21,8 +21,6 @@ interface UploadCredentials {
 
 const isPlatform = (value: unknown): value is MobilePlatform =>
   value === "ios" || value === "android";
-
-const readJson = (path: string): unknown => JSON.parse(NodeFS.readFileSync(path, "utf8"));
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -50,30 +48,6 @@ export function parseCredentials(value: string | undefined): UploadCredentials |
   return { endpoint, bucketName, accessKeyId, secretAccessKey };
 }
 
-export function otaSourceMapUploads(distDir: string): ReadonlyArray<SourceMapUpload> {
-  const metadata = readJson(NodePath.join(distDir, "metadata.json"));
-  const easMetadata = readJson(NodePath.join(distDir, "eas-update-metadata.json"));
-  const fileMetadata = isRecord(metadata) ? metadata.fileMetadata : undefined;
-  const updates = isRecord(easMetadata) ? easMetadata.updates : undefined;
-  if (!isRecord(fileMetadata) || !Array.isArray(updates)) {
-    throw new Error(`${distDir} is missing Expo export or EAS update metadata.`);
-  }
-  return updates.flatMap((update): Array<SourceMapUpload> => {
-    if (!isRecord(update) || !isPlatform(update.platform) || typeof update.id !== "string") {
-      return [];
-    }
-    const platformFiles = fileMetadata[update.platform];
-    const bundle = isRecord(platformFiles) ? platformFiles.bundle : undefined;
-    if (typeof bundle !== "string") return [];
-    return [
-      {
-        key: mobileSourceMapKey(update.platform, "ota", update.id),
-        path: NodePath.join(distDir, `${bundle}.map`),
-      },
-    ];
-  });
-}
-
 export function buildSourceMapUpload(
   env: Readonly<Record<string, string | undefined>>,
   projectDir: string,
@@ -85,7 +59,7 @@ export function buildSourceMapUpload(
   }
   if (platform === "ios") {
     if (!env.SOURCEMAP_FILE) throw new Error("SOURCEMAP_FILE is not set for this iOS build.");
-    return { key: mobileSourceMapKey("ios", "build", buildId), path: env.SOURCEMAP_FILE };
+    return { key: mobileSourceMapKey("ios", buildId), path: env.SOURCEMAP_FILE };
   }
   const variantsDir = NodePath.join(projectDir, "android/app/build/generated/sourcemaps/react");
   const variant = NodeFS.existsSync(variantsDir)
@@ -93,7 +67,7 @@ export function buildSourceMapUpload(
     : undefined;
   if (!variant) throw new Error(`No release source map under ${variantsDir}.`);
   return {
-    key: mobileSourceMapKey("android", "build", buildId),
+    key: mobileSourceMapKey("android", buildId),
     path: NodePath.join(variantsDir, variant, "index.android.bundle.map"),
   };
 }
