@@ -9,7 +9,6 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "declaration": true,
     "baseUrl": ".",
     "paths": {
       "@solus/contracts/*": [

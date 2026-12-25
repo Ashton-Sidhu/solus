@@ -55,11 +55,6 @@ export default defineConfig(({ command, mode }) => {
         { find: '@solus/workspace-ui', replacement: resolve(__dirname, 'packages/workspace-ui/src') },
       ]
     },
-    server: {
-      watch: {
-        ignored: ['**/apps/client/**', '**/tests/**']
-      }
-    },
     build: {
       outDir: 'dist/main',
       rollupOptions: {
@@ -88,11 +83,6 @@ export default defineConfig(({ command, mode }) => {
     }
   },
   preload: {
-    server: {
-      watch: {
-        ignored: ['**/apps/client/**', '**/tests/**']
-      }
-    },
     build: {
       outDir: 'dist/preload',
       rollupOptions: {
