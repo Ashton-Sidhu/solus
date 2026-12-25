@@ -7,7 +7,6 @@ import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,
 } from "@solus-mobile/lib/shared/imageDimensions";
-import { estimateBase64ByteSize } from "./base64";
 
 let devicePreferences: DevicePreferences | undefined;
 
@@ -129,68 +128,6 @@ export async function fitComposerImageFile(image: {
     if (!dimensions || dimensions.width * dimensions.height > MAX_IMAGE_SOURCE_PIXELS) return null;
     if (!fitImageAttachmentSize(dimensions, resizeImagesEnabled()) && (image.sizeBytes ?? 0) <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) return null;
     return await renderPhotoFile(image.uri, mimeType === "image/png" ? "png" : "jpeg");
-  } catch (error) {
-    console.warn("[composer-images] could not scale an oversized image", error);
-    return null;
-  }
-}
-
-export async function renderPhoto(
-  uri: string,
-  format: "jpeg" | "png" = "jpeg",
-): Promise<{ base64: string; uri: string }> {
-  const { ImageManipulator, SaveFormat } = await import("expo-image-manipulator");
-  let image = await ImageManipulator.manipulate(uri).renderAsync();
-  try {
-    if (image.width * image.height > MAX_IMAGE_SOURCE_PIXELS) throw new Error("The image is too large to process.");
-    let size = fitImageAttachmentSize(image, resizeImagesEnabled());
-    for (let shrinks = 0; ; shrinks += 1) {
-      if (size !== null) {
-        const resized = await ImageManipulator.manipulate(image).resize(size).renderAsync();
-        image.release();
-        image = resized;
-      }
-      const saved = await image.saveAsync({
-        format: format === "png" ? SaveFormat.PNG : SaveFormat.JPEG,
-        compress: PHOTO_JPEG_QUALITY,
-        base64: true,
-      });
-      if (!saved.base64) {
-        throw new Error("The rendered photo has no bytes.");
-      }
-      size =
-        shrinks < MAX_BYTE_LIMIT_SHRINKS
-          ? shrinkToByteLimit(image, estimateBase64ByteSize(saved.base64))
-          : null;
-      if (size === null) return { base64: saved.base64, uri: saved.uri };
-      try {
-        const { File } = await import("expo-file-system");
-        const discarded = new File(saved.uri);
-        if (discarded.exists) discarded.delete();
-      } catch (error) {
-        console.warn("[composer-images] could not remove discarded render", error);
-      }
-    }
-  } finally {
-    image.release();
-  }
-}
-
-export async function fitComposerImage(image: {
-  readonly uri: string;
-  readonly mimeType: string;
-  readonly base64: string;
-}): Promise<{ base64: string; uri: string } | null> {
-  const mimeType = downscalableImageMimeType(image.mimeType);
-  if (mimeType === null) return null;
-  try {
-    const header = atob(image.base64.slice(0, Math.ceil(IMAGE_DIMENSIONS_HEADER_BYTES / 3) * 4));
-    const bytes = new Uint8Array(header.length);
-    for (let index = 0; index < header.length; index += 1) bytes[index] = header.charCodeAt(index);
-    const dimensions = readImageDimensions(bytes);
-    if (!dimensions || dimensions.width * dimensions.height > MAX_IMAGE_SOURCE_PIXELS) return null;
-    if (!fitImageAttachmentSize(dimensions, resizeImagesEnabled()) && estimateBase64ByteSize(image.base64) <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) return null;
-    return await renderPhoto(image.uri, mimeType === "image/png" ? "png" : "jpeg");
   } catch (error) {
     console.warn("[composer-images] could not scale an oversized image", error);
     return null;

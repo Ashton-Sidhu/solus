@@ -8,9 +8,8 @@ import { z } from "zod";
 import { m } from "../../i18n/messages";
 
 import { MAX_IMAGE_SOURCE_BYTES } from "@solus/client-core/image-attachments";
-import { fitComposerImage, fitComposerImageFile } from "../../lib/composerImageFit";
+import { fitComposerImageFile } from "../../lib/composerImageFit";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
-import { estimateBase64ByteSize } from "../../lib/base64";
 
 const MAX_SHARED_ATTACHMENTS = 100;
 const MAX_SHARED_IMAGE_BYTES = MAX_ATTACHMENT_UPLOAD_BYTES;
@@ -134,10 +133,9 @@ export function isOwnedShareFileUri(
 }
 
 export interface IncomingShareFileReader {
-  readonly readBase64: (uri: string) => Promise<string>;
   readonly removeOwnedFile: (uri: string) => Promise<void> | void;
-  readonly persistFile?: (uri: string, name: string) => Promise<string>;
-  readonly readSize?: (uri: string) => Promise<number | null>;
+  readonly persistFile: (uri: string, name: string) => Promise<string>;
+  readonly readSize: (uri: string) => Promise<number | null>;
 }
 
 export function selectIncomingShareAttachmentsForServer(input: {
@@ -304,13 +302,10 @@ export async function buildIncomingShareDraft(input: {
       let persistedFileUri: string | undefined;
       let retainedFileUri: string | undefined;
       try {
-        let sizeBytes = resolved?.contentSize ?? (await input.fileReader.readSize?.(uri)) ?? null;
-        if (
-          (sizeBytes === null || (sizeBytes === 0 && uri.startsWith("content:"))) &&
-          input.fileReader.persistFile
-        ) {
+        let sizeBytes = resolved?.contentSize ?? (await input.fileReader.readSize(uri)) ?? null;
+        if (sizeBytes === null || (sizeBytes === 0 && uri.startsWith("content:"))) {
           persistedFileUri = await input.fileReader.persistFile(uri, name);
-          sizeBytes = (await input.fileReader.readSize?.(persistedFileUri)) ?? null;
+          sizeBytes = await input.fileReader.readSize(persistedFileUri);
         }
         if (sizeBytes === null) {
           warnings.push(m(msg("The size of ''{name}'' could not be determined.", { name })));
@@ -333,9 +328,9 @@ export async function buildIncomingShareDraft(input: {
           }
           continue;
         }
-        if (persistedFileUri === undefined && input.fileReader.persistFile) {
+        if (persistedFileUri === undefined) {
           persistedFileUri = await input.fileReader.persistFile(uri, name);
-          const storedSize = (await input.fileReader.readSize?.(persistedFileUri)) ?? null;
+          const storedSize = await input.fileReader.readSize(persistedFileUri);
           if (storedSize !== null) {
             sizeBytes = storedSize;
           }
@@ -356,9 +351,9 @@ export async function buildIncomingShareDraft(input: {
           name,
           mimeType,
           sizeBytes,
-          fileUri: persistedFileUri ?? uri,
+          fileUri: persistedFileUri,
         });
-        retainedFileUri = persistedFileUri ?? uri;
+        retainedFileUri = persistedFileUri;
       } catch (error) {
         warnings.push(
           error instanceof Error
@@ -389,65 +384,40 @@ export async function buildIncomingShareDraft(input: {
     let persistedImageUri: string | undefined;
     let retainedImageUri: string | undefined;
     try {
-      const sourceSize = (await input.fileReader.readSize?.(uri)) ?? resolved?.contentSize;
+      const sourceSize = (await input.fileReader.readSize(uri)) ?? resolved?.contentSize;
       if (sourceSize != null && sourceSize > MAX_IMAGE_SOURCE_BYTES) {
         warnings.push(tooLargeWarning(name, MAX_IMAGE_SOURCE_BYTES));
         continue;
       }
-      if (input.fileReader.persistFile) {
-        const fitted = await fitComposerImageFile({ uri, mimeType, sizeBytes: sourceSize ?? undefined });
-        try {
-          persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
-        } finally {
-          if (fitted) {
-            const { File } = await import("expo-file-system");
-            const temporary = new File(fitted.uri);
-            if (temporary.exists) temporary.delete();
-          }
+      const fitted = await fitComposerImageFile({ uri, mimeType, sizeBytes: sourceSize ?? undefined });
+      try {
+        persistedImageUri = await input.fileReader.persistFile(fitted?.uri ?? uri, name);
+      } finally {
+        if (fitted) {
+          const { File } = await import("expo-file-system");
+          const temporary = new File(fitted.uri);
+          if (temporary.exists) temporary.delete();
         }
-        const sizeBytes = (await input.fileReader.readSize?.(persistedImageUri)) ?? null;
-        if (sizeBytes === null || sizeBytes <= 0) {
-          warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
-          continue;
-        }
-        if (sizeBytes > MAX_SHARED_IMAGE_BYTES) {
-          warnings.push(tooLargeWarning(name, MAX_SHARED_IMAGE_BYTES));
-          continue;
-        }
-        attachments.push({
-          id: `${input.id}-image-${index}`,
-          type: "image",
-          name,
-          mimeType,
-          sizeBytes,
-          fileUri: persistedImageUri,
-          previewUri: persistedImageUri,
-        });
-        retainedImageUri = persistedImageUri;
+      }
+      const sizeBytes = await input.fileReader.readSize(persistedImageUri);
+      if (sizeBytes === null || sizeBytes <= 0) {
+        warnings.push(m(msg("''{name}'' is empty or could not be read.", { name })));
         continue;
       }
-      const sharedBase64 = await input.fileReader.readBase64(uri);
-      const fitted = await fitComposerImage({
-        uri: `data:${mimeType};base64,${sharedBase64}`,
-        mimeType,
-        base64: sharedBase64,
-      });
-      const base64 = fitted?.base64 ?? sharedBase64;
-      const decodedSize = estimateBase64ByteSize(base64);
-      if (decodedSize <= 0 || decodedSize > MAX_SHARED_IMAGE_BYTES) {
-        warnings.push(m(msg("''{name}'' exceeds the 10 MB attachment limit.", { name })));
+      if (sizeBytes > MAX_SHARED_IMAGE_BYTES) {
+        warnings.push(tooLargeWarning(name, MAX_SHARED_IMAGE_BYTES));
         continue;
       }
-      const dataUrl = `data:${mimeType};base64,${base64}`;
       attachments.push({
         id: `${input.id}-image-${index}`,
         type: "image",
         name,
         mimeType,
-        sizeBytes: decodedSize,
-        dataUrl,
-        previewUri: dataUrl,
+        sizeBytes,
+        fileUri: persistedImageUri,
+        previewUri: persistedImageUri,
       });
+      retainedImageUri = persistedImageUri;
     } catch {
       warnings.push(m(msg("Could not read ''{name}''.", { name })));
     } finally {

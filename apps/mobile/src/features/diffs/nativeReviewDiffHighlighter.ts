@@ -1,7 +1,6 @@
 import { tokenizeCode, type HighlightScheme, type TokenizedCode } from "../../lib/highlights";
 import type { NativeReviewDiffFile, NativeReviewDiffSource } from "./nativeReviewDiffTypes";
 import type { NativeReviewDiffRow, NativeReviewDiffToken } from "./nativeReviewDiffSurface";
-import { diffHighlightTraceId, traceDiffHighlight } from "./nativeReviewDiffTrace";
 
 interface NativeReviewDiffLineRow extends NativeReviewDiffRow {
   readonly kind: "line";
@@ -247,13 +246,6 @@ export async function highlightNativeReviewDiffVisibleRows(
   readonly rowCount: number;
   readonly durationMs: number;
 }> {
-  const request = diffHighlightTraceId(input);
-  traceDiffHighlight("highlight-start", {
-    request,
-    first: input.firstRowIndex,
-    last: input.lastRowIndex,
-    overscan: input.overscanRows ?? NATIVE_REVIEW_DIFF_VISIBLE_OVERSCAN_ROWS,
-  });
   if (input.signal?.aborted) {
     return {
       tokensByRowId: {},
@@ -299,20 +291,6 @@ export async function highlightNativeReviewDiffVisibleRows(
   const tokensByRowId: Record<string, ReadonlyArray<NativeReviewDiffToken>> = {};
   const retryableRowIds: string[] = [];
   const selectedRowIds = new Set(selectedRows.map((row) => row.id));
-  const tokenize = (context: object, contents: string | (() => string), language: string) => {
-    const cacheKey = getTokenCacheKey(context);
-    const cacheHit = tokenCache.get(cacheKey)?.language === language;
-    const cached = getCachedTokens(cacheKey, contents, language);
-    traceDiffHighlight("tokenized", {
-      request,
-      characters: typeof contents === "string" ? contents.length : undefined,
-      cacheHit,
-      retainedBytes: cached.byteLength,
-      lines: cached.lineCount,
-      aborted: input.signal?.aborted ?? false,
-    });
-    return cached;
-  };
 
   const highlightSegmentRows = (
     rowIds: ReadonlySet<string>,
@@ -339,8 +317,8 @@ export async function highlightNativeReviewDiffVisibleRows(
       if (input.signal?.aborted) return;
       const file = fileMap.get(segment.fileId);
       if (!file) continue;
-      const tokens = tokenize(
-        segment,
+      const tokens = getCachedTokens(
+        getTokenCacheKey(segment),
         () => segment.rows.map((row) => row.content).join("\n"),
         file.language,
       );
@@ -377,7 +355,6 @@ export async function highlightNativeReviewDiffVisibleRows(
     if (!input.onChunk) return;
     const provisional: Record<string, ReadonlyArray<NativeReviewDiffToken>> = {};
     highlightSegmentRows(new Set(rows.map((row) => row.id)), provisional);
-    traceDiffHighlight("highlight-provisional", { request, rows: rows.length });
     emitChunk(provisional, Object.keys(provisional));
   };
   const sourceEntries = [...sourceFiles].sort((a, b) => b[1].length - a[1].length);
@@ -385,8 +362,6 @@ export async function highlightNativeReviewDiffVisibleRows(
   for (const [entryIndex, [fileId, fileRows]] of sourceEntries.entries()) {
     if (input.signal?.aborted) break;
     const file = fileMap.get(fileId)!;
-    const fileTraceId = diffHighlightTraceId(fileId);
-    traceDiffHighlight("highlight-source", { request, file: fileTraceId, rows: fileRows.length });
     const loading = file.loadContents!(input.signal);
     if (entryIndex < provisionalFrom && !(await settlesWithinTask(loading))) {
       if (input.signal?.aborted) break;
@@ -397,7 +372,6 @@ export async function highlightNativeReviewDiffVisibleRows(
     try {
       source = await loading;
     } catch {
-      traceDiffHighlight("highlight-source-error", { request, file: fileTraceId });
       for (const row of fileRows) retryableRowIds.push(row.id);
       continue;
     }
@@ -412,14 +386,6 @@ export async function highlightNativeReviewDiffVisibleRows(
         matchesSourceSide(candidate, getSourceRowsByFile(input.rows).get(fileId)!, side)
           ? candidate
           : null;
-      traceDiffHighlight("source-validation", {
-        request,
-        file: fileTraceId,
-        side,
-        present: !!candidate,
-        matches: !!context,
-        knownLines: context?.comparisonLines.length,
-      });
       if (!context) continue;
       const matchingRows: { row: NativeReviewDiffLineRow; lineIndex: number }[] = [];
       for (const row of fileRows) {
@@ -435,7 +401,7 @@ export async function highlightNativeReviewDiffVisibleRows(
         }
       }
       if (matchingRows.length === 0) continue;
-      const tokens = tokenize(context, context.contents, file.language);
+      const tokens = getCachedTokens(getTokenCacheKey(context), context.contents, file.language);
       for (const { row, lineIndex } of matchingRows) {
         selectedRowIds.delete(row.id);
         fileTokens[row.id] = tokensByRowId[row.id] =
@@ -451,7 +417,6 @@ export async function highlightNativeReviewDiffVisibleRows(
   }
 
   if (input.signal?.aborted) {
-    traceDiffHighlight("highlight-aborted", { request });
     return {
       tokensByRowId: {},
       retryableRowIds: [],
@@ -460,15 +425,6 @@ export async function highlightNativeReviewDiffVisibleRows(
     };
   }
 
-  traceDiffHighlight("highlight-result", {
-    request,
-    selected: selectedRows.length,
-    delivered: Object.keys(tokensByRowId).length,
-    retryable: retryableRowIds.length,
-    colored: Object.values(tokensByRowId).filter((tokens) =>
-      tokens.some((token) => token.color !== null),
-    ).length,
-  });
   return {
     tokensByRowId,
     retryableRowIds,

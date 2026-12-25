@@ -25,7 +25,6 @@ import { readImageDimensions } from "@solus-mobile/lib/shared/imageDimensions";
 import { rememberDraftImage } from "./sentImageHandoff";
 import { openComposerMediaPicker, type ComposerMediaSource } from "./composerMediaLibrary";
 import { uuidv4 } from "./uuid";
-import { writeFileAtomically } from "./atomic-file";
 
 export interface DraftComposerImageAttachment {
   readonly uploadFailure?: string;
@@ -54,38 +53,8 @@ export interface DraftComposerFileAttachment {
   readonly sizeBytes: number;
   readonly fileUri: string;
   readonly uploading?: boolean;
-  readonly source?: { readonly _tag: "pasted-text" };
   readonly uploadedAttachmentId?: string;
   readonly uploadEnvironmentId?: string;
-}
-
-export async function createPastedTextComposerAttachment(input: {
-  readonly text: string;
-  readonly name: string;
-  readonly maxBytes: number;
-}): Promise<DraftComposerFileAttachment> {
-  const bytes = new TextEncoder().encode(input.text).byteLength;
-  if (bytes <= 0) {
-    throw new Error(m(msg("Clipboard is empty.")));
-  }
-  if (bytes > input.maxBytes) {
-    throw new Error(fileAttachmentTooLargeMessage(input.name, input.maxBytes, m));
-  }
-
-  const { Directory, File, Paths } = await import("expo-file-system");
-  const directory = new Directory(Paths.document, COMPOSER_ATTACHMENT_DIRECTORY);
-  directory.create({ idempotent: true, intermediates: true });
-  const file = new File(directory, `${uuidv4()}-${input.name}`);
-  await writeFileAtomically(file, input.text);
-  return {
-    id: uuidv4(),
-    type: "file",
-    name: input.name,
-    mimeType: "text/plain;charset=utf-8",
-    sizeBytes: bytes,
-    fileUri: file.uri,
-    source: { _tag: "pasted-text" },
-  };
 }
 
 export type DraftComposerAttachment = DraftComposerImageAttachment | DraftComposerFileAttachment;
@@ -100,16 +69,6 @@ export function composerStripAttachments(
       attachment.type === "image" ||
       imageMimeType(attachment) !== null ||
       videoMimeType(attachment) !== null,
-  );
-}
-
-export function isComposerImageAttachment(
-  attachment: DraftComposerAttachment,
-): attachment is DraftComposerImageAttachment {
-  return (
-    attachment.type === "image" ||
-    (attachment.sizeBytes <= PROVIDER_SEND_TURN_MAX_IMAGE_BYTES &&
-      imageMimeType(attachment) !== null)
   );
 }
 

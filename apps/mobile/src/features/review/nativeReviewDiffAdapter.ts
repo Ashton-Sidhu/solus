@@ -6,7 +6,7 @@ import { resolveHighlightLanguage } from "../../lib/highlightLanguage";
 import type { MobileThemeAppearance, MobileThemeVariables } from "../../lib/mobileTheme";
 import { computeWordAltDiffRanges } from "./reviewWordDiffs";
 import {
-  getReviewFilePreviewState,
+  isNonTextFile,
   type ReviewParsedDiff,
   type ReviewRenderableFile,
   type ReviewRenderableLineRow,
@@ -287,8 +287,7 @@ function noticeRowsForFile(file: ReviewRenderableFile): ReadonlyArray<NativeRevi
     return [];
   }
 
-  const previewState = getReviewFilePreviewState(file);
-  if (previewState.kind === "suppressed" && previewState.reason === "non-text") {
+  if (isNonTextFile(file.path)) {
     return [
       createNoticeRow(
         file.id,

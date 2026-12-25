@@ -296,12 +296,11 @@ function ComposerAttachmentContent(
     );
   }
   if (imageMimeType(attachment) !== null) {
-    const { source: _droppedSource, ...rest } = attachment;
     return (
       <ComposerImageAttachment
         {...props}
         originalAttachment={attachment}
-        attachment={{ ...rest, type: "image", previewUri: attachment.fileUri }}
+        attachment={{ ...attachment, type: "image", previewUri: attachment.fileUri }}
       />
     );
   }

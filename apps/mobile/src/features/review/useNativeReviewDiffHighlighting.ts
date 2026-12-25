@@ -9,7 +9,6 @@ import {
 } from "../diffs/nativeReviewDiffHighlighter";
 import type { NativeReviewDiffRow } from "../diffs/nativeReviewDiffSurface";
 import type { NativeReviewDiffFile } from "../diffs/nativeReviewDiffTypes";
-import { diffHighlightTraceId, traceDiffHighlight } from "../diffs/nativeReviewDiffTrace";
 
 import {
   createReviewDiffHighlightScheduler,
@@ -47,11 +46,6 @@ export function useNativeReviewDiffHighlighting(input: {
   );
 
   useEffect(() => {
-    traceDiffHighlight("viewport-reset", {
-      reset: diffHighlightTraceId(resetKey),
-      enabled,
-      rows: rows.length,
-    });
     const previousRange = scheduler.reset();
     highlightedRowIdsRef.current = new Set();
     pendingPatchesRef.current = [];
@@ -69,15 +63,6 @@ export function useNativeReviewDiffHighlighting(input: {
 
     const abortController = new AbortController();
     const requestRange = viewport.range;
-    const generation = diffHighlightTraceId(abortController);
-    const reset = diffHighlightTraceId(resetKey);
-    traceDiffHighlight("viewport-start", {
-      generation,
-      reset,
-      first: requestRange.firstRowIndex,
-      last: requestRange.lastRowIndex,
-      pending: pendingPatchesRef.current.length,
-    });
 
     const enqueueChunk = (result: NativeReviewDiffHighlightChunk) => {
       if (abortController.signal.aborted || result.rowCount === 0) return;
@@ -98,13 +83,6 @@ export function useNativeReviewDiffHighlighting(input: {
         tokensByRowId: result.tokensByRowId,
       });
       pendingPatchesRef.current.push({ resetKey, chunkIndex, json, rowIds });
-      traceDiffHighlight("patch-queued", {
-        generation,
-        reset,
-        chunk: chunkIndex,
-        rows: rowIds.length,
-        pending: pendingPatchesRef.current.length,
-      });
       if (pendingPatchesRef.current.length === 1) setTokensPatchJson(json);
     };
 
@@ -148,13 +126,6 @@ export function useNativeReviewDiffHighlighting(input: {
           return;
         }
         const result = settled.value;
-        traceDiffHighlight("viewport-result", {
-          generation,
-          reset,
-          overscan: overscanRows ?? 160,
-          rows: result.rowCount,
-          retryable: result.retryableRowIds.length,
-        });
         if (result.rowCount === 0) continue;
         retryableViewportRowIds = result.retryableRowIds;
 
@@ -169,22 +140,12 @@ export function useNativeReviewDiffHighlighting(input: {
       }
     })();
 
-    return () => {
-      traceDiffHighlight("viewport-abort", { generation, reset });
-      abortController.abort();
-    };
+    return () => abortController.abort();
   }, [collapsedFileIds, enabled, files, resetKey, rows, scheme, viewport, viewportScope]);
 
   const acknowledgeTokenPatch = (payload: Readonly<Record<string, unknown>>) => {
     const pending = pendingPatchesRef.current;
     const head = pending[0];
-    traceDiffHighlight("patch-ack", {
-      reset: diffHighlightTraceId(payload.resetKey),
-      chunk: typeof payload.chunkIndex === "number" ? payload.chunkIndex : -1,
-      matches:
-        !!head && payload.resetKey === head.resetKey && payload.chunkIndex === head.chunkIndex,
-      pending: pending.length,
-    });
     if (!head || payload.resetKey !== head.resetKey || payload.chunkIndex !== head.chunkIndex)
       return;
     pending.shift();
@@ -193,12 +154,6 @@ export function useNativeReviewDiffHighlighting(input: {
 
   const rejectTokenPatch = (payload: Readonly<Record<string, unknown>>) => {
     const head = pendingPatchesRef.current[0];
-    traceDiffHighlight("patch-rejected", {
-      reset: diffHighlightTraceId(payload.resetKey),
-      chunk: typeof payload.chunkIndex === "number" ? payload.chunkIndex : -1,
-      matches:
-        !!head && payload.resetKey === head.resetKey && payload.chunkIndex === head.chunkIndex,
-    });
     if (!head || payload.resetKey !== head.resetKey || payload.chunkIndex !== head.chunkIndex)
       return;
     for (const rowId of head.rowIds) highlightedRowIdsRef.current.delete(rowId);

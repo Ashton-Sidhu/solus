@@ -106,7 +106,6 @@ const storedAttachment = z.union([
     mimeType: z.string(),
     sizeBytes: z.number(),
     fileUri: z.string(),
-    source: z.object({ _tag: z.literal("pasted-text") }).optional(),
     ...uploadReference,
   }),
 ]);

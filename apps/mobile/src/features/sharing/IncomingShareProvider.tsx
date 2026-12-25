@@ -88,11 +88,6 @@ async function incomingShareIdForPayloads(payloads: ReadonlyArray<SharePayload>)
   return `share-${digest}`;
 }
 
-async function readBase64(uri: string): Promise<string> {
-  const { File } = await import("expo-file-system");
-  return new File(uri).base64();
-}
-
 async function readFileSize(uri: string): Promise<number | null> {
   const { File } = await import("expo-file-system");
   return new File(uri).size ?? null;
@@ -169,7 +164,6 @@ const incomingShareInbox = new IncomingShareInbox({
       payloads,
       resolvedPayloads,
       fileReader: {
-        readBase64,
         persistFile: async (uri, name) => {
           const persistedUri = await persistComposerAttachmentFile(
             uri,
