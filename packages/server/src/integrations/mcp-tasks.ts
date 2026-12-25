@@ -116,7 +116,7 @@ export class McpTasks implements McpTaskCalls {
     }
     const now = this.clock.now()
     const row: McpTaskRow = {
-      id: randomUUID(), organizationId: integration.organizationId, sessionId, integrationId: integration.id, personKey,
+      id: randomUUID(), sessionId, integrationId: integration.id, personKey,
       tool, upstreamTaskId: handle.taskId, status: handle.status, statusMessage: statusLine(handle.statusMessage),
       traceparent: call.traceparent, createdAt: now, updatedAt: now, expiresAt: expiryOf(now, handle.ttlMs), deliveredAt: null,
     }

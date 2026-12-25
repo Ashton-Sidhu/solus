@@ -729,7 +729,7 @@ export class IntegrationGateway {
     const saved: SavedServerFacts = { tools, era, instructions, capabilities }
     const prompts = facts.prompts?.prompts ?? this.options.savedFacts?.get(factsKey)?.facts?.prompts
     if (prompts) saved.prompts = prompts
-    this.options.savedFacts?.saveFacts(factsKey, saved, this.clock.now())
+    this.options.savedFacts?.saveFacts(factsKey, saved)
   }
 
   private factsChanged(integrationId: string): void {

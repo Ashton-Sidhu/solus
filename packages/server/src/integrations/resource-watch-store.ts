@@ -5,7 +5,6 @@ import { rows, runSql } from '../db/sql'
 
 export interface ResourceWatchRow {
   id: string
-  organizationId: string
   sessionId: string
   integrationId: string
   personKey: string
@@ -23,7 +22,6 @@ export interface ResourceWatchRow {
 
 const rowSchema = z.object({
   id: z.string(),
-  organization_id: z.string(),
   session_id: z.string(),
   integration_id: z.string(),
   user_id: z.string(),
@@ -39,7 +37,6 @@ const rowSchema = z.object({
   expires_at: z.number(),
 }).transform((row): ResourceWatchRow => ({
   id: row.id,
-  organizationId: row.organization_id,
   sessionId: row.session_id,
   integrationId: row.integration_id,
   personKey: row.user_id,
@@ -58,9 +55,9 @@ const rowSchema = z.object({
 export class ResourceWatchStore {
   insert(row: ResourceWatchRow): void {
     runSql(sql`
-      INSERT INTO integration_resource_watch (id, organization_id, session_id, integration_id, user_id, uri, name,
+      INSERT INTO integration_resource_watch (id, session_id, integration_id, user_id, uri, name,
         status, end_reason, status_message, wakes, last_wake_at, created_at, updated_at, expires_at)
-      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.uri}, ${row.name},
+      VALUES (${row.id}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.uri}, ${row.name},
         ${row.status}, ${row.endReason}, ${row.statusMessage}, ${row.wakes}, ${row.lastWakeAt}, ${row.createdAt}, ${row.updatedAt}, ${row.expiresAt})
     `)
   }

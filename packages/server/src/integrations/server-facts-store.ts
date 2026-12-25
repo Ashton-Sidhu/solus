@@ -82,16 +82,16 @@ export class ServerFactsStore {
 
   saveVerdict(key: ServerFactsKey, prior: PriorDiscovery, checkedAt: number): void {
     const verdict = JSON.stringify(prior)
-    this.upsert(key, sql`verdict = ${verdict}, verdict_at = ${checkedAt}`, sql`${verdict}, ${checkedAt}, NULL`, checkedAt)
+    this.upsert(key, sql`verdict = ${verdict}, verdict_at = ${checkedAt}`, sql`${verdict}, ${checkedAt}, NULL`)
   }
 
-  saveFacts(key: ServerFactsKey, facts: SavedServerFacts, storedAt: number): boolean {
+  saveFacts(key: ServerFactsKey, facts: SavedServerFacts): boolean {
     const text = JSON.stringify(facts)
     if (Buffer.byteLength(text) > FACTS_MAX_BYTES) {
       log.warn('integration_server_facts_too_large', { integrationId: key.integrationId, bytes: Buffer.byteLength(text) })
       return false
     }
-    this.upsert(key, sql`facts = ${text}`, sql`NULL, NULL, ${text}`, storedAt)
+    this.upsert(key, sql`facts = ${text}`, sql`NULL, NULL, ${text}`)
     return true
   }
 
@@ -110,11 +110,11 @@ export class ServerFactsStore {
     runSql(sql`DELETE FROM integration_server_facts WHERE integration_id = ${integrationId}`)
   }
 
-  private upsert(key: ServerFactsKey, update: SQL, values: SQL, storedAt: number): void {
+  private upsert(key: ServerFactsKey, update: SQL, values: SQL): void {
     runSql(sql`
-      INSERT INTO integration_server_facts (integration_id, user_id, verdict, verdict_at, facts, stored_at)
-      VALUES (${key.integrationId}, ${key.personKey}, ${values}, ${storedAt})
-      ON CONFLICT (integration_id, user_id) DO UPDATE SET ${update}, stored_at = ${storedAt}
+      INSERT INTO integration_server_facts (integration_id, user_id, verdict, verdict_at, facts)
+      VALUES (${key.integrationId}, ${key.personKey}, ${values})
+      ON CONFLICT (integration_id, user_id) DO UPDATE SET ${update}
     `)
   }
 }

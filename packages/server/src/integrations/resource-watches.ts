@@ -102,7 +102,7 @@ export class ResourceWatches implements ResourceWatchCalls {
     if (refusal) return { ok: false, text: refusal }
     const now = this.clock.now()
     const row: ResourceWatchRow = {
-      id: randomUUID(), organizationId: integration.organizationId, sessionId, integrationId: integration.id, personKey,
+      id: randomUUID(), sessionId, integrationId: integration.id, personKey,
       uri, name: name ?? uri, status: 'live', endReason: null, statusMessage: null, wakes: 0, lastWakeAt: null,
       createdAt: now, updatedAt: now, expiresAt: now + RESOURCE_WATCH_LIFETIME_MS,
     }

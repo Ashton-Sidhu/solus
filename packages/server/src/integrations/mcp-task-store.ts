@@ -5,7 +5,6 @@ import { rows, runSql } from '../db/sql'
 
 export interface McpTaskRow {
   id: string
-  organizationId: string
   sessionId: string
   integrationId: string
   personKey: string
@@ -22,7 +21,6 @@ export interface McpTaskRow {
 
 const rowSchema = z.object({
   id: z.string(),
-  organization_id: z.string(),
   session_id: z.string(),
   integration_id: z.string(),
   user_id: z.string(),
@@ -37,7 +35,6 @@ const rowSchema = z.object({
   delivered_at: z.number().nullable(),
 }).transform((row): McpTaskRow => ({
   id: row.id,
-  organizationId: row.organization_id,
   sessionId: row.session_id,
   integrationId: row.integration_id,
   personKey: row.user_id,
@@ -55,9 +52,9 @@ const rowSchema = z.object({
 export class McpTaskStore {
   insert(row: McpTaskRow): void {
     runSql(sql`
-      INSERT INTO mcp_task (id, organization_id, session_id, integration_id, user_id, tool, upstream_task_id,
+      INSERT INTO mcp_task (id, session_id, integration_id, user_id, tool, upstream_task_id,
         status, status_message, traceparent, created_at, updated_at, expires_at, delivered_at)
-      VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.tool}, ${row.upstreamTaskId},
+      VALUES (${row.id}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.tool}, ${row.upstreamTaskId},
         ${row.status}, ${row.statusMessage}, ${row.traceparent}, ${row.createdAt}, ${row.updatedAt}, ${row.expiresAt}, ${row.deliveredAt})
     `)
   }

@@ -89,7 +89,6 @@ export const runQueue = defineTable('run_queue', {
   session_id: text({ notNull: true }),
   position: integer({ notNull: true }),
   payload: json({ notNull: true }),
-  updated_at: bigint({ notNull: true }),
 }, {
   indexes: [{ name: 'run_queue_by_session', columns: ['session_id', 'position'] }],
 })
@@ -98,7 +97,6 @@ export const runExchanges = defineTable('run_exchanges', {
   exchange_id: text({ primaryKey: true }),
   sender_session_id: text({ notNull: true }),
   target_session_id: text({ notNull: true }),
-  run_id: text(),
   state: text({ notNull: true }),
   delivery_state: text(),
   delivery_queue_id: text(),
@@ -233,7 +231,6 @@ export const memberProjects = defineTable('member_projects', {
 
 export const vaultItems = defineTable('vault_items', {
   id: text({ primaryKey: true }),
-  organization_id: text({ notNull: true, default: 'local' }),
   name: text({ notNull: true }),
   kind: text({ notNull: true }),
   reference: text(),
@@ -335,7 +332,6 @@ export const integrationServerFacts = defineTable('integration_server_facts', {
   verdict: json(),
   verdict_at: bigint(),
   facts: json(),
-  stored_at: bigint({ notNull: true }),
 }, { primaryKey: ['integration_id', 'user_id'] })
 
 export const integrationIcon = defineTable('integration_icon', {
@@ -347,7 +343,6 @@ export const integrationIcon = defineTable('integration_icon', {
 
 export const mcpTask = defineTable('mcp_task', {
   id: text({ primaryKey: true }),
-  organization_id: text({ notNull: true }),
   session_id: text({ notNull: true }),
   integration_id: text({ notNull: true }),
   user_id: text({ notNull: true }),
@@ -366,7 +361,6 @@ export const mcpTask = defineTable('mcp_task', {
 
 export const integrationResourceWatch = defineTable('integration_resource_watch', {
   id: text({ primaryKey: true }),
-  organization_id: text({ notNull: true }),
   session_id: text({ notNull: true }),
   integration_id: text({ notNull: true }),
   user_id: text({ notNull: true }),
@@ -457,7 +451,6 @@ export const sessionContinuations = defineTable('session_continuations', {
   continuation: json({ notNull: true }),
   actor: json({ notNull: true }),
   next_prompt: text(),
-  updated_at: bigint({ notNull: true }),
 })
 
 export const serviceSession = defineTable('service_session', {

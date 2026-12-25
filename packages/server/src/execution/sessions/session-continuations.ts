@@ -254,9 +254,9 @@ export class SessionContinuations {
   }
 
   private write(sessionId: string, row: Row): void {
-    this.database().prepare(`INSERT INTO session_continuations (session_id, continuation, actor, next_prompt, updated_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(session_id) DO UPDATE SET continuation = excluded.continuation, actor = excluded.actor, next_prompt = excluded.next_prompt, updated_at = excluded.updated_at`)
-      .run(sessionId, JSON.stringify(row.continuation), JSON.stringify(row.actor), row.nextPrompt ?? null, this.now())
+    this.database().prepare(`INSERT INTO session_continuations (session_id, continuation, actor, next_prompt) VALUES (?, ?, ?, ?)
+      ON CONFLICT(session_id) DO UPDATE SET continuation = excluded.continuation, actor = excluded.actor, next_prompt = excluded.next_prompt`)
+      .run(sessionId, JSON.stringify(row.continuation), JSON.stringify(row.actor), row.nextPrompt ?? null)
     this.deps.publish(sessionId, row.continuation)
   }
 

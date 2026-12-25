@@ -129,8 +129,8 @@ export class RunLedger {
       const now = Date.now()
       db.prepare('DELETE FROM run_queue WHERE session_id = ?').run(sessionId)
       entries.forEach((entry, position) => {
-        db.prepare('INSERT INTO run_queue(queue_id, session_id, position, payload, updated_at) VALUES (?, ?, ?, ?, ?)')
-          .run(entry.queueId, sessionId, position, JSON.stringify(entry), now)
+        db.prepare('INSERT INTO run_queue(queue_id, session_id, position, payload) VALUES (?, ?, ?, ?)')
+          .run(entry.queueId, sessionId, position, JSON.stringify(entry))
         if (entry.started) return
         const exchangeIds = (entry.reportExchangeIds ?? []).filter((exchangeId) => Number(db.prepare(`UPDATE run_exchanges
           SET delivery_state = 'queued', delivery_queue_id = ?, updated_at = ?
@@ -226,14 +226,14 @@ export class ActiveRuns {
 
 function writeExchange(record: SavedExchange): void {
   const { deliveryState, deliveryQueueId, reportText, reply, ...fields } = record
-  getDb().prepare(`INSERT INTO run_exchanges(exchange_id, sender_session_id, target_session_id, run_id, state,
+  getDb().prepare(`INSERT INTO run_exchanges(exchange_id, sender_session_id, target_session_id, state,
     delivery_state, delivery_queue_id, payload, report, reply, settled_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exchange_id) DO UPDATE SET
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(exchange_id) DO UPDATE SET
     sender_session_id = excluded.sender_session_id, target_session_id = excluded.target_session_id,
-    run_id = excluded.run_id, state = excluded.state, delivery_state = excluded.delivery_state,
+    state = excluded.state, delivery_state = excluded.delivery_state,
     delivery_queue_id = excluded.delivery_queue_id, payload = excluded.payload, report = excluded.report,
     reply = excluded.reply, settled_at = excluded.settled_at, updated_at = excluded.updated_at`)
-    .run(record.exchangeId, record.senderSessionId, record.targetSessionId, record.runId ?? null, record.state,
+    .run(record.exchangeId, record.senderSessionId, record.targetSessionId, record.state,
       deliveryState ?? null, deliveryQueueId ?? null, JSON.stringify(fields), reportText ?? null, reply ?? null,
       record.settledAt ?? null, Date.now())
 }

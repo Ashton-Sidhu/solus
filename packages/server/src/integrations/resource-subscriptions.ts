@@ -19,7 +19,7 @@ export interface ResourceWatchCalls {
   updated(address: UpstreamAddress, uri: string): void
 }
 
-export type WatchedServer = Pick<Integration, 'id' | 'organizationId' | 'kind' | 'name' | 'slug' | 'auth'>
+export type WatchedServer = Pick<Integration, 'id' | 'kind' | 'name' | 'slug' | 'auth'>
 
 export interface WatchRequest {
   integration: WatchedServer
