@@ -102,9 +102,7 @@ export function useSessionComposer(input: {
   const edit = useQueuedRunEdit(threadKey);
   const composerKey = edit ? queuedEditDraftKey(threadKey, edit.runId) : inputKey;
   const connectionScope = useHostReadScope(hostId);
-  const sideChatCommands = useHostCapability(hostId, (capabilities) => capabilities.sessionComposer?.sideChatCommands === true);
   const attachUpload = useHostCapability(hostId, (capabilities) => capabilities.attachUpload === true);
-  const offersSideChat = !showingDraft && controller.mayDrive && sideChatCommands;
   const activeComposer = useRef<string | null>(composerKey);
   const attachingPreview = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -346,7 +344,7 @@ export function useSessionComposer(input: {
         (shareFlowKey && incomingShareImports.isRunning(shareFlowKey))
       ) return null;
       const draft = getComposerDraftSnapshot(composerKey);
-      if (!editKey && !before && parseSideChatCommand(draft.text) && !offersSideChat) {
+      if (!editKey && !before && parseSideChatCommand(draft.text)) {
         Alert.alert("Side chat not started", "This host does not support side chats.");
         return null;
       }
@@ -407,7 +405,6 @@ export function useSessionComposer(input: {
       composerKey,
       edit,
       followUpBehavior,
-      offersSideChat,
       attachRecording: rawAudio && attachUpload ? attachRecording : undefined,
       send,
       changeDraftText(value: string) {
@@ -458,7 +455,7 @@ export function useSessionComposer(input: {
     };
   }, [
     store, controller, hostId, sessionId, inputKey, showingDraft, shareFlowKey, threadKey, edit, composerKey,
-    connectionScope, offersSideChat, attachUpload, rawAudio, followUpBehavior, navigation, replyDestination,
+    connectionScope, attachUpload, rawAudio, followUpBehavior, navigation, replyDestination,
   ]);
 }
 

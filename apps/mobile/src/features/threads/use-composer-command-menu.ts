@@ -68,18 +68,11 @@ export function buildComposerSlashCommandItems(
     readonly atMessageStart: boolean;
     readonly skills?: readonly IntegrationSkill[];
     readonly offersUsageLimits: boolean;
-    readonly offersSideChat: boolean;
   },
   resolve: MessageResolver = m,
 ): ComposerCommandItem[] {
   const query = input.query.toLowerCase();
   const commands: Array<readonly [string, string]> = [["model", resolve(msg("Switch model"))]];
-  if (input.atMessageStart && input.offersSideChat) {
-    commands.push(
-      ["side", resolve(msg("Ask a side question in a new side chat"))],
-      ["btw", resolve(msg("Same as /side"))],
-    );
-  }
   if (input.atMessageStart && input.offersUsageLimits) {
     commands.push([USAGE_LIMITS_COMMAND, resolve(msg("Show this provider's usage limits"))]);
   }
@@ -191,7 +184,6 @@ export function useComposerCommandMenu({
   provider,
   editor,
   offersUsageLimits,
-  offersSideChat,
   enabled = true,
   onChangeDraftMessage,
   onUsageLimits,
@@ -204,7 +196,6 @@ export function useComposerCommandMenu({
   readonly provider: AgentId;
   readonly editor: RefObject<ComposerEditorHandle | null>;
   readonly offersUsageLimits: boolean;
-  readonly offersSideChat: boolean;
   readonly enabled?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits: () => void;
@@ -291,7 +282,6 @@ export function useComposerCommandMenu({
           atMessageStart: trigger.rangeStart === 0,
           skills: skillList.data ?? [],
           offersUsageLimits,
-          offersSideChat,
         },
         messages,
       );

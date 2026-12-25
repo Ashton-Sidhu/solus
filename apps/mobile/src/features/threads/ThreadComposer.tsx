@@ -138,7 +138,6 @@ export interface ThreadComposerProps {
     readonly keepFullHistory: boolean;
     readonly toggleKeepFullHistory: () => void;
   } | null;
-  readonly offersSideChat?: boolean;
   readonly redirectsApproval: boolean;
   readonly canStopThread: boolean;
   readonly sendBlockedReason?: string | null;
@@ -714,7 +713,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
           sessionId={props.isDraft ? null : sessionId}
           store={store}
           offersUsageLimits={usageLimitsOffered && draftAttachments.length === 0}
-          offersSideChat={props.offersSideChat === true}
           onChangeDraftMessage={onChangeDraftMessage}
           onUsageLimits={onShowUsageLimits}
           onOpenModelPicker={settingsSheetPresentation.open}

@@ -150,9 +150,6 @@ export const SessionComposer = memo(function SessionComposer(props: SessionCompo
       compactBeforeSend={null}
       connectToSend={connectToSend}
       hasCompactableConversation={hasCompactablePrompt && !isCompacting}
-      offersSideChat={
-        actions.offersSideChat && !props.isDraft && props.canOperate && edit === null && !props.requestShown
-      }
       redirectsApproval={props.redirectsApproval}
       canStopThread={props.canStop}
       sendBlockedReason={props.sendBlockedReason}

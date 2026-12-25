@@ -532,11 +532,6 @@ export class TranscriptModel {
       case 'plan':
         this.applyPlan(event)
         return true
-      case 'plan_rejected':
-        for (const [id, item] of this.items) {
-          if (item.kind === 'plan' && item.planToolUseId === event.planToolUseId) this.replace({ ...item, decision: 'rejected' }, id)
-        }
-        return true
       default:
         return false
     }
