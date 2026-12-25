@@ -184,12 +184,20 @@ export class SeatConnector {
           const record = acceptedOnExit ? { ...signIn, verifiedAt: Date.now() } : signIn ?? undefined
           await (target ? target.changed('connected') : this.deps.seats.markConnected(seat, provider, 'login', record))
         }
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(String(error))
+        log.warn('seat_connect_finish_failed', { seat: seatKey(seat), provider, instance: !!target, error: failure.message })
+        rejectVerification(failure)
+        await (target ? target.changed('failed', failure.message) : this.deps.seats.markFailed(seat, provider, failure.message))
       } finally {
         entry.settle()
       }
     }
-    child.once('error', (error) => void finish({ error }))
-    child.once('close', (code, signal) => void finish({ code, signal }))
+    const end = (outcome: ConnectOutcome): void => {
+      void finish(outcome).catch((error) => log.error('seat_connect_state_failed', { seat: seatKey(seat), provider, error: error instanceof Error ? error.message : String(error) }))
+    }
+    child.once('error', (error) => end({ error }))
+    child.once('close', (code, signal) => end({ code, signal }))
 
     const startTimeout = new Promise<never>((_, reject) => {
       const waitedMs = this.deps.verificationTimeoutMs ?? VERIFICATION_TIMEOUT_MS

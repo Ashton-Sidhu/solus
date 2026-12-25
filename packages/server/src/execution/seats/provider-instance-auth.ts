@@ -11,6 +11,7 @@ import { type SeatConnector } from './seat-connect'
 import type { SeatStore } from './seat-manager'
 
 const claudeAccountSchema = z.object({ loggedIn: z.boolean(), email: z.string().nullish(), subscriptionType: z.string().nullish() })
+const AUTH_STATUS_UNREADABLE = 'Could not read this instance’s authentication status.'
 interface AuthState { phase: ProviderInstanceStatus['phase']; error: string | null }
 
 export class ProviderInstanceAuth {
@@ -50,7 +51,7 @@ export class ProviderInstanceAuth {
       authenticated = auth.authenticated
       account = auth.account
     } catch {
-      error = version ? 'Could not read this instance’s authentication status.' : 'This instance’s executable could not be started. Check its binary path.'
+      error = version ? AUTH_STATUS_UNREADABLE : 'This instance’s executable could not be started. Check its binary path.'
     }
     const state = this.states.get(key)
     return { instanceId, checkedAt: Date.now(), version, authenticated, account, phase: state?.phase ?? (authenticated ? 'connected' : 'idle'), error: state?.error ?? error }
@@ -71,7 +72,13 @@ export class ProviderInstanceAuth {
         }
         this.deps.changed()
       },
-      verify: async () => (await this.account(instance.provider, runtime)).authenticated,
+      verify: async () => {
+        try {
+          return (await this.account(instance.provider, runtime)).authenticated
+        } catch (cause) {
+          throw new Error(AUTH_STATUS_UNREADABLE, { cause })
+        }
+      },
     }, { browserOnHost })
   }
 
