@@ -7,6 +7,7 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hostKey } from '@solus/client-core/host-key'
 import { SvelteMap } from 'svelte/reactivity'
+import { toasts } from '../../lib/toasts'
 
 function extractPlanTitle(planContent: string): string {
   const match = planContent.match(/^#{1,2}\s+(.+)$/m)
@@ -37,6 +38,7 @@ export class PlanStore {
 
   private _saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private _annotationsReadAt = new Map<string, number>()
+  private unsavedComments = new Set<string>()
   private hostByPlanId = new SvelteMap<string, string>()
 
   hostFor(planId: string): string | null {
@@ -148,13 +150,15 @@ export class PlanStore {
   async loadFromDisk(opts: DiskPlanLoadOptions): Promise<string> {
     const id = planKey(opts.sessionId, opts.planToolUseId)
     if (opts.serverId) this.rememberPlanHost(id, opts.serverId)
+    await this.settleAnnotations(id)
     const existing = this.plans[id]
     const api = this.apiForPlan(id, opts.serverId)
     const [content, ann] = await Promise.all([
       api.loadPlanContent(opts.sessionId, opts.projectPath, opts.planToolUseId, opts.ctx, opts.provider ?? undefined),
       api.loadPlanAnnotations(opts.sessionId, opts.planToolUseId),
     ])
-    this.rememberAnnotationsReadAt(id, ann)
+    const keepsLocal = this.unsavedComments.has(id)
+    if (!keepsLocal) this.rememberAnnotationsReadAt(id, ann)
 
     const next = {
       sessionId: opts.sessionId,
@@ -180,8 +184,10 @@ export class PlanStore {
       existing.content = next.content
       existing.filePath = next.filePath
       existing.title = next.title
-      existing.status = next.status
-      existing.comments.splice(0, existing.comments.length, ...next.comments)
+      if (!keepsLocal) {
+        existing.status = next.status
+        existing.comments.splice(0, existing.comments.length, ...next.comments)
+      }
       existing.bookmarked = next.bookmarked
       existing.bookmarkedAt = next.bookmarkedAt
     } else {
@@ -198,16 +204,12 @@ export class PlanStore {
     if (serverId) this.rememberPlanHost(planId, serverId)
     const plan = this.plans[planId]
     if (!plan) return
-    const pending = this._saveTimers.get(planId)
-    if (pending) {
-      clearTimeout(pending)
-      this._saveTimers.delete(planId)
-      await this.persist(planId)
-    }
+    await this.settleAnnotations(planId)
+    if (this.unsavedComments.has(planId)) return
     try {
       const ann = await this.apiForPlan(planId, serverId).loadPlanAnnotations(plan.sessionId, plan.planToolUseId)
       if (!ann) return
-      if (this._saveTimers.has(planId)) return
+      if (this._saveTimers.has(planId) || this.unsavedComments.has(planId)) return
       const current = this.plans[planId]
       if (!current) return
       current.comments.splice(0, current.comments.length, ...(ann.comments ?? []))
@@ -225,7 +227,7 @@ export class PlanStore {
     const plan = this.plans[planId]
     if (!plan) return
     plan.comments.push(comment)
-    this.scheduleSave(planId)
+    this.scheduleCommentSave(planId)
   }
 
   removeComment(planId: string, commentId: string): void {
@@ -233,7 +235,7 @@ export class PlanStore {
     if (!plan) return
     const idx = plan.comments.findIndex((c) => c.id === commentId)
     if (idx !== -1) plan.comments.splice(idx, 1)
-    this.scheduleSave(planId)
+    this.scheduleCommentSave(planId)
   }
 
   updateComment(planId: string, commentId: string, newText: string): void {
@@ -241,7 +243,7 @@ export class PlanStore {
     if (!plan) return
     const c = plan.comments.find((pc) => pc.id === commentId)
     if (c) c.comment = newText
-    this.scheduleSave(planId)
+    this.scheduleCommentSave(planId)
   }
 
   addReply(planId: string, commentId: string, reply: PlanCommentReply): void {
@@ -249,7 +251,7 @@ export class PlanStore {
     if (!comment) return
     if (comment.replies) comment.replies.push(reply)
     else comment.replies = [reply]
-    this.scheduleSave(planId)
+    this.scheduleCommentSave(planId)
   }
 
   setCommentResolved(planId: string, commentId: string, resolved: boolean): void {
@@ -261,7 +263,7 @@ export class PlanStore {
       delete comment.resolvedAt
       delete comment.resolvedBy
     }
-    this.scheduleSave(planId)
+    this.scheduleCommentSave(planId)
   }
 
   markCommentRead(planId: string, commentId: string): void {
@@ -463,20 +465,47 @@ export class PlanStore {
   scheduleSave(planId: string): void {
     const existing = this._saveTimers.get(planId)
     if (existing) clearTimeout(existing)
-    const timer = setTimeout(() => {
-      this._saveTimers.delete(planId)
-      void this.persist(planId)
-    }, 300)
+    const timer = setTimeout(() => void this.saveAnnotations(planId), 300)
     this._saveTimers.set(planId, timer)
   }
 
+  private scheduleCommentSave(planId: string): void {
+    this.unsavedComments.add(planId)
+    this.scheduleSave(planId)
+  }
+
+  private async settleAnnotations(planId: string): Promise<void> {
+    if (this._saveTimers.has(planId) || this.unsavedComments.has(planId)) await this.saveAnnotations(planId)
+  }
+
+  private async saveAnnotations(planId: string): Promise<void> {
+    clearTimeout(this._saveTimers.get(planId))
+    this._saveTimers.delete(planId)
+    const savesComments = this.unsavedComments.has(planId)
+    const toastId = `plan-comments:${planId}`
+    try {
+      await this.persist(planId)
+    } catch (error) {
+      console.warn('plan annotations save failed', planId, error)
+      if (!savesComments) return
+      this.unsavedComments.add(planId)
+      toasts.error("Couldn't save the plan's comments", {
+        id: toastId,
+        description: 'They stay here until you reload.',
+        action: { label: 'Retry', onAction: () => void this.saveAnnotations(planId) },
+      })
+      return
+    }
+    // An edit made during the save has its own timer.
+    if (!this._saveTimers.has(planId)) this.unsavedComments.delete(planId)
+    toasts.dismiss(toastId)
+  }
 
   async flushContentSave(planId: string): Promise<void> {
     const plan = this.plans[planId]
     if (!plan?.filePath) return
-    try {
-      await this.apiForPlan(planId).writePlanFile(plan.filePath, plan.content)
-    } catch {}
+    const result = await this.apiForPlan(planId).writePlanFile(plan.filePath, plan.content)
+    if (!result.ok) throw new Error(result.error ?? 'The host did not write the plan file.')
   }
 
   private async persist(planId: string): Promise<void> {
@@ -495,7 +524,8 @@ export class PlanStore {
       bookmarkedAt: plan.bookmarkedAt,
       updatedAt: this._annotationsReadAt.get(planId) ?? 0,
     }
-    await this.apiForPlan(planId).savePlanAnnotations($state.snapshot(payload))
+    const result = await this.apiForPlan(planId).savePlanAnnotations($state.snapshot(payload))
+    if (!result.ok) throw new Error('The host did not save the plan comments.')
   }
 }
 

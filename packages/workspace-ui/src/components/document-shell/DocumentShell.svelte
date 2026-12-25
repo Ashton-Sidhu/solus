@@ -416,6 +416,7 @@
     } catch (err) {
       saveFailed = true;
       toasts.error("Couldn't save document", {
+        id: `document-save:${title}`,
         description: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -583,6 +584,7 @@
       {@render documentMeta?.()}
       {:else}
       <button type="button" disabled={readOnly} class="doc-shell-toolbar-btn" class:active={overflowOpen} aria-pressed={overflowOpen} onclick={() => (overflowOpen = !overflowOpen)} title="Formatting" aria-label="Formatting"><TextAaIcon size={14} /></button>
+      {#if saveFailed}{@render saveStatusChip()}{/if}
 
       <div class="min-w-2 flex-auto"></div>
 
