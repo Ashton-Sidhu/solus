@@ -33,9 +33,6 @@
     if (e.key === "Escape") {
       e.preventDefault();
       cancel();
-    } else if (e.key === "Enter") {
-      e.preventDefault();
-      void commit();
     }
   }
 </script>
