@@ -129,9 +129,9 @@ export class SessionRepository extends GitRepository {
   }
 
   async commit(turn: TurnCommit): Promise<string> {
-    await this.init()
     const head = await this.head()
     if (head !== turn.expectedHead) throw new SessionHeadMovedError()
+    if (!head) await this.init()
     let commit = head
     for (const step of [...turn.earlier ?? [], turn]) {
       commit = await this.writeCommit({ parent: commit, message: step.message, entries: step.entries, keepParentFiles: true })
