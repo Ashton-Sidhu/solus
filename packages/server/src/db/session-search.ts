@@ -55,9 +55,11 @@ function messageHits(db: ReturnType<typeof getDb>, term: string, options: Sessio
   if (options.role) { filters.push('m.role = ?'); params.push(options.role) }
   if (options.sinceTs !== undefined) { filters.push('m.ts >= ?'); params.push(options.sinceTs) }
   if (options.untilTs !== undefined) { filters.push('m.ts <= ?'); params.push(options.untilTs) }
+  // SQLite's own choice between this index and the table changes with the message count. INDEXED BY fails if
+  // the index is missing, so a migration that drops or renames it must change this query too.
   const rows = db.prepare(`
         SELECT m.id, m.role${exactQuery ? ', m.text' : ''} FROM session_fts
-        JOIN session_messages m ON m.id = session_fts.rowid
+        JOIN session_messages m INDEXED BY session_messages_role ON m.id = session_fts.rowid
         WHERE session_fts MATCH ?${filters.length ? ` AND ${filters.join(' AND ')}` : ''}
       `).iterate(...params)
   const hits = new Map<number, WordHits>()
