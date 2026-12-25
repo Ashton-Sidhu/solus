@@ -141,8 +141,4 @@
     --diffs-font-size: var(--solus-code-font-size, 0.8125rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.8125rem) * 1.6);
   }
-  .raw-markdown-editor :global(diffs-component) {
-    display: block;
-    min-height: 100%;
-  }
 </style>

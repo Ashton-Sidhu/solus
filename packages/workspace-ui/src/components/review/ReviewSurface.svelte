@@ -56,7 +56,6 @@
     onToggleMaximize = null,
     maximized = false,
     initialSkeletonVisible = false,
-    bordered = false,
   }: {
     sourceTabId: string;
     paneId?: PaneId;
@@ -74,7 +73,6 @@
     onToggleMaximize?: (() => void) | null;
     maximized?: boolean;
     initialSkeletonVisible?: boolean;
-    bordered?: boolean;
   } = $props();
 
   const session = getWorkspaceContext();
@@ -469,7 +467,6 @@
     {mapView}
     guideView={hasGuide ? guideView : undefined}
     lensView={folderCheckout ? undefined : lensView}
-    {bordered}
     {onToggleMaximize}
     {maximized}
     guide={hasGuide ? guideHeaderActions : undefined}

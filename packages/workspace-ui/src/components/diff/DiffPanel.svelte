@@ -33,7 +33,6 @@
   import {
     getWorkspaceContext,
     getSettingsContext,
-    runtime,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
   import {
@@ -117,7 +116,6 @@
     initialFilePath,
     navigationRequestId,
     embedded = false,
-    bordered = true,
     hasHostHeaderRow = false,
     commentingDisabled = false,
     commitSha = null,
@@ -165,7 +163,6 @@
     initialFilePath?: string;
     navigationRequestId?: number;
     embedded?: boolean;
-    bordered?: boolean;
     hasHostHeaderRow?: boolean;
     commentingDisabled?: boolean;
     commitSha?: string | null;
@@ -1040,13 +1037,9 @@
     streamRef?.scrollToFile(fullPath);
   }
 
-  async function handleMobileFileSelect(path: string) {
+  function handleMobileFileSelect(path: string) {
     draft.clear();
     mobileTreeOpen = false;
-    if (view !== "diff") {
-      view = "diff";
-      await tick();
-    }
     streamRef?.scrollToFile(path);
   }
 
@@ -1092,7 +1085,6 @@
 
 <div
   class="relative flex h-full flex-col diff-panel-selectable"
-  class:diff-panel-bordered={bordered && !embedded}
   style="background:var(--solus-container-bg)"
   bind:clientWidth={panelWidth}
   role="region"
@@ -1151,7 +1143,7 @@
     {headerStats}
     changedFiles={reviewChangedFiles}
     {selectedKinds}
-    onSelectKinds={view === "diff" ? selectKinds : undefined}
+    onSelectKinds={selectKinds}
     onOpenFile={(path) => void openFileFromMap(toTreeDisplayPath(path))}
     diffStyle={effectiveDiffStyle}
     onSetStyle={(style) => diffViewPreferences.setDiffStyle(style)}
@@ -1169,17 +1161,9 @@
     commentsOpen={commentsPopoverOpen}
     onToggleComments={() => (commentsPopoverOpen = !commentsPopoverOpen)}
     commentsAnchorRef={(el) => (commentsAnchorEl = el)}
-    turns={patchOverride === null && !embedded ? turns : []}
-    {selectedTurnIndex}
-    onTurnSelect={handleTurnSelect}
-    onStepTurn={cycleTurn}
-    turnRunning={sess?.status === "running" || sess?.status === "connecting"}
-    mode={isWorkingTreeScope ? "working-tree" : "session"}
     {hasHostHeaderRow}
     {commitSha}
     {onClearCommitScope}
-    {view}
-    {viewTabs}
     viewedStatus={viewedFiles ? viewedFilesStatus(viewedFiles, treePaths) : null}
   />
   {/if}
@@ -1360,15 +1344,5 @@
 <style>
   .panel-view-hidden {
     display: none !important;
-  }
-
-  :global(.diff-panel-bordered) {
-    border-left: 0.0625rem solid
-      color-mix(in srgb, var(--solus-container-border) 45%, transparent);
-  }
-  @media (max-width: 767px) {
-    :global(.diff-panel-bordered) {
-      border-left: none;
-    }
   }
 </style>

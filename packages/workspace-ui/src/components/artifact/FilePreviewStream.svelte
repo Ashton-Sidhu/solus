@@ -941,9 +941,6 @@
     user-select: text;
     -webkit-user-select: text;
   }
-  .pierre-file-host :global(diffs-component) {
-    display: block;
-  }
   :global(.solus-inline-draft-portal) {
     display: none;
   }

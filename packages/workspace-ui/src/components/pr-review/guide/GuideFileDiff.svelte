@@ -365,9 +365,6 @@
     --diffs-font-size: var(--solus-code-font-size, 0.75rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.75rem) * 1.6);
   }
-  .pierre-diff-host :global(diffs-component) {
-    display: block;
-  }
 
   :global(.solus-inline-draft-portal) {
     display: none;

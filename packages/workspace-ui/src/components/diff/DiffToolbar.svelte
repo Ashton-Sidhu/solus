@@ -1,5 +1,4 @@
 <script module lang="ts">
-  import { cutText } from "@solus/contracts/text-cut";
   export interface HeaderStats {
     files: number;
     additions: number;
@@ -10,14 +9,9 @@
 <script lang="ts">
   import {
     GitCommitHorizontal as GitCommitIcon,
-    Layers as StackIcon,
     MessageCircle as ChatCircleTextIcon,
     PanelLeft as SidebarSimpleIcon,
     PanelRight as FileTreeIcon,
-    ChevronLeft as CaretLeftIcon,
-    ChevronRight as CaretRightIcon,
-    ChevronDown as CaretDownIcon,
-    ChevronUp as CaretUpIcon,
     Columns3 as ColumnsIcon,
     RotateCw as ArrowClockwiseIcon,
     Shrink as ArrowsInLineVerticalIcon,
@@ -30,10 +24,6 @@
   import DiffLayoutToggle from "./DiffLayoutToggle.svelte";
   import DiffTokenToggle from "./DiffTokenToggle.svelte";
   import { MONO_FONT } from "../../lib/diffTheme";
-  import type { Snippet } from "svelte";
-  import type { TurnSnapshot } from "@solus/contracts/types";
-  import type { ReviewView } from "../../contexts/workspace/routing/route-registry";
-  import * as DropdownMenu from "../ui/dropdown-menu";
   import { PAGE_PILL_GROUP, PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
   import { worktreeDisplayName } from "../../lib/git-context";
@@ -50,7 +40,7 @@
     headerStats: HeaderStats | null;
     changedFiles: ChangedFileSummary[];
     selectedKinds: ChangeKind[] | null;
-    onSelectKinds?: (kinds: ChangeKind[] | null) => void;
+    onSelectKinds: (kinds: ChangeKind[] | null) => void;
     onOpenFile: (path: string) => void;
     diffStyle: "unified" | "split";
     onSetStyle: (style: "unified" | "split") => void;
@@ -68,14 +58,6 @@
     commentsOpen: boolean;
     onToggleComments: () => void;
     commentsAnchorRef?: (el: HTMLButtonElement | null) => void;
-    turns: TurnSnapshot[];
-    selectedTurnIndex: number | null;
-    onTurnSelect: (index: number | null) => void;
-    onStepTurn: (dir: 1 | -1) => void;
-    turnRunning?: boolean;
-    mode?: "session" | "working-tree";
-    view: ReviewView;
-    viewTabs?: Snippet;
     hasHostHeaderRow?: boolean;
     commitSha?: string | null;
     onClearCommitScope?: () => void;
@@ -108,47 +90,17 @@
     commentsOpen,
     onToggleComments,
     commentsAnchorRef,
-    turns,
-    selectedTurnIndex,
-    onTurnSelect,
-    onStepTurn,
-    turnRunning = false,
-    mode = "session",
-    view,
-    viewTabs,
     hasHostHeaderRow = false,
     commitSha = null,
     onClearCommitScope,
     viewedStatus = null,
   }: Props = $props();
 
-  const showTurns = $derived(mode === "session" && turns.length > 0);
-  const COMPACT_TURN_THRESHOLD = 8;
-  const compactTurns = $derived(turns.length > COMPACT_TURN_THRESHOLD);
-  const lastTurnIndex = $derived(
-    turns.length > 0 ? turns[turns.length - 1].index : null,
-  );
-
-  let turnMenuOpen = $state(false);
-  let turnTriggerEl: HTMLButtonElement | null = $state(null);
-
-  const selectedTurnLabel = $derived(
-    selectedTurnIndex === null ? "All" : `Turn ${selectedTurnIndex + 1}`,
-  );
   const branchLabel = $derived(
-    mode === "working-tree"
-      ? "Working tree"
-      : isWorktree
-        ? `${worktreeDisplayName(worktreeBranch)} → ${targetBranch}`
-        : fallbackBranch,
+    isWorktree
+      ? `${worktreeDisplayName(worktreeBranch)} → ${targetBranch}`
+      : fallbackBranch,
   );
-
-  function turnTooltipFor(turn: TurnSnapshot): string {
-    const summary = cutText(turn.userMessagePreview, 60).trim();
-    const label = `Turn ${turn.index + 1}${summary ? `: ${summary}${turn.userMessagePreview.length > 60 ? "…" : ""}` : ""}`;
-    const stats = `${turn.filesChanged} file${turn.filesChanged === 1 ? "" : "s"} • +${turn.additions} −${turn.deletions}`;
-    return `${label}\n${stats}`;
-  }
 
   let commentsBtn: HTMLButtonElement | null = $state(null);
 
@@ -195,7 +147,7 @@
         deletions={headerStats?.deletions ?? 0}
         files={changedFiles}
         baseLabel={targetBranch}
-        scopeLabel={mode === "working-tree" ? "working tree" : selectedTurnLabel}
+        scopeLabel="All"
         {selectedKinds}
         {onSelectKinds}
         {onOpenFile}
@@ -212,160 +164,7 @@
     {/if}
   </div>
 
-  {#if showTurns}
-    <div class="toolbar-section toolbar-center">
-      {#if compactTurns}
-        <div class="turn-stepper">
-          <TooltipUI.Root>
-            <TooltipUI.Trigger>
-              {#snippet child({ props: tooltipProps })}
-                <button {...tooltipProps}
-            type="button"
-            class="turn-btn"
-            class:is-active={selectedTurnIndex === null}
-            onclick={() => onTurnSelect(null)}
-            aria-label="Show all changes"
-            aria-pressed={selectedTurnIndex === null}
-          >
-            <StackIcon size={14} weight="bold" />
-          </button>
-              {/snippet}
-            </TooltipUI.Trigger>
-            <TooltipUI.Content value={"All changes"} />
-          </TooltipUI.Root>
-          <TooltipUI.Root>
-            <TooltipUI.Trigger>
-              {#snippet child({ props: tooltipProps })}
-                <button {...tooltipProps}
-            type="button"
-            class="turn-step-arrow"
-            onclick={() => onStepTurn(-1)}
-            aria-label="Previous turn"
-          >
-            <CaretLeftIcon size={14} weight="bold" />
-          </button>
-              {/snippet}
-            </TooltipUI.Trigger>
-            <TooltipUI.Content value={`Previous turn (${comboHint("diff-panel.prev-turn")})`} />
-          </TooltipUI.Root>
-          <button
-            type="button"
-            bind:this={turnTriggerEl}
-            class="turn-current"
-            class:is-active={selectedTurnIndex !== null}
-            onclick={() => (turnMenuOpen = !turnMenuOpen)}
-            aria-haspopup="menu"
-            aria-expanded={turnMenuOpen}
-          >
-            <span>{selectedTurnLabel}</span>
-            <CaretDownIcon size={14} weight="bold" />
-          </button>
-          <TooltipUI.Root>
-            <TooltipUI.Trigger>
-              {#snippet child({ props: tooltipProps })}
-                <button {...tooltipProps}
-            type="button"
-            class="turn-step-arrow"
-            onclick={() => onStepTurn(1)}
-            aria-label="Next turn"
-          >
-            <CaretRightIcon size={14} weight="bold" />
-          </button>
-              {/snippet}
-            </TooltipUI.Trigger>
-            <TooltipUI.Content value={`Next turn (${comboHint("diff-panel.next-turn")})`} />
-          </TooltipUI.Root>
-
-          <DropdownMenu.Root bind:open={turnMenuOpen}>
-            <DropdownMenu.Content customAnchor={turnTriggerEl} side="top" align="start" sideOffset={6} class="w-[176px]">
-            <div class="turn-menu-scroll">
-              <DropdownMenu.Item
-                class={selectedTurnIndex === null ? "font-medium" : undefined}
-                onSelect={() => {
-                  turnMenuOpen = false;
-                  onTurnSelect(null);
-                }}
-              >
-                <StackIcon size={14} weight="bold" />
-                All changes
-              </DropdownMenu.Item>
-              {#each turns as turn (turn.index)}
-                <DropdownMenu.Item
-                  class={selectedTurnIndex === turn.index ? "font-medium" : undefined}
-                  onSelect={() => {
-                    turnMenuOpen = false;
-                    onTurnSelect(turn.index);
-                  }}
-                >
-                  <GitCommitIcon
-                    size={14}
-                    weight={turnRunning && turn.index === lastTurnIndex
-                      ? "fill"
-                      : "regular"}
-                    color={turn.filesChanged > 0 &&
-                    selectedTurnIndex !== turn.index
-                      ? "var(--solus-status-complete)"
-                      : undefined}
-                  />
-                  <span>Turn {turn.index + 1}</span>
-                  <span class="turn-menu-stats ml-auto">+{turn.additions} −{turn.deletions}</span>
-                </DropdownMenu.Item>
-              {/each}
-            </div>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        </div>
-      {:else}
-        <div class="turn-pills">
-          <TooltipUI.Root>
-            <TooltipUI.Trigger>
-              {#snippet child({ props: tooltipProps })}
-                <button {...tooltipProps}
-            type="button"
-            class="turn-btn"
-            class:is-active={selectedTurnIndex === null}
-            onclick={() => onTurnSelect(null)}
-            aria-label="Show all changes"
-            aria-pressed={selectedTurnIndex === null}
-          >
-            <StackIcon size={14} weight="bold" />
-          </button>
-              {/snippet}
-            </TooltipUI.Trigger>
-            <TooltipUI.Content value={"All changes"} />
-          </TooltipUI.Root>
-          {#each turns as turn (turn.index)}
-            <TooltipUI.Root>
-              <TooltipUI.Trigger>
-                {#snippet child({ props: tooltipProps })}
-                  <button {...tooltipProps}
-              type="button"
-              class="turn-btn"
-              class:is-active={selectedTurnIndex === turn.index}
-              class:has-changes={turn.filesChanged > 0}
-              onclick={() => onTurnSelect(turn.index)}
-              aria-label={`Show turn ${turn.index + 1}`}
-              aria-pressed={selectedTurnIndex === turn.index}
-            >
-              <GitCommitIcon
-                size={14}
-                weight={turnRunning && turn.index === lastTurnIndex
-                  ? "fill"
-                  : "regular"}
-              />
-              <span>{turn.index + 1}</span>
-            </button>
-                {/snippet}
-              </TooltipUI.Trigger>
-              <TooltipUI.Content value={turnTooltipFor(turn)} />
-            </TooltipUI.Root>
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {:else}
-    <div class="flex-1 desktop-only"></div>
-  {/if}
+  <div class="flex-1 desktop-only"></div>
 
   <div class="toolbar-section toolbar-right">
     {#if filesCount > 0}
@@ -381,10 +180,7 @@
     {/if}
 
 
-    {@render viewTabs?.()}
-
     <div role="group" aria-label="Diff actions" class={PAGE_PILL_GROUP}>
-    {#if view === "diff"}
     <span class="desktop-only">
       <DiffLayoutToggle {diffStyle} {onSetStyle} inPill />
     </span>
@@ -403,7 +199,6 @@
         <ColumnsIcon strokeWidth={1.5} class="size-4" />
       </Button>
     </span>
-    {/if}
 
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -427,7 +222,7 @@
       <TooltipUI.Content value={`Refresh diff (${comboHint("diff-panel.refresh")})`} />
     </TooltipUI.Root>
 
-    {#if filesCount > 0 && view === "diff"}
+    {#if filesCount > 0}
       <TooltipUI.Root>
         <TooltipUI.Trigger>
           {#snippet child({ props: tooltipProps })}
@@ -454,7 +249,7 @@
       </TooltipUI.Root>
     {/if}
 
-    {#if filesCount > 0 && view === "diff"}
+    {#if filesCount > 0}
       <TooltipUI.Root>
         <TooltipUI.Trigger>
           {#snippet child({ props: tooltipProps })}
@@ -481,7 +276,7 @@
     {/if}
 
     <span class="desktop-only">
-      <DiffTokenToggle {tokenHighlight} onToggle={onToggleTokenHighlight} shortcutHint={comboHint("diff-panel.toggle-token-hl")} inPill />
+      <DiffTokenToggle {tokenHighlight} onToggle={onToggleTokenHighlight} shortcutHint={comboHint("diff-panel.toggle-token-hl")} />
     </span>
     </div>
 
@@ -562,11 +357,6 @@
     min-width: 0;
     justify-content: flex-start;
   }
-  .toolbar-center {
-    flex: 0 1 auto;
-    justify-content: center;
-    min-width: 0;
-  }
   .toolbar-right {
     flex: 1 1 0;
     min-width: 0;
@@ -591,16 +381,6 @@
     }
   }
 
-  .diff-stats {
-    display: flex;
-    align-items: baseline;
-    gap: 0.375rem;
-    font-size: var(--solus-font-ui-sm);
-    font-variant-numeric: tabular-nums;
-    flex-shrink: 0;
-  }
-
-
   .refresh-spin {
     animation: diff-refresh-spin 0.8s linear infinite;
   }
@@ -613,133 +393,4 @@
     }
   }
 
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .turn-pills {
-    display: flex;
-    align-items: center;
-    gap: 0.0625rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-    min-width: 0;
-  }
-  .turn-pills::-webkit-scrollbar {
-    display: none;
-  }
-  .turn-btn {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    height: 1.25rem;
-    padding: 0 0.375rem;
-    border-radius: 0.3125rem;
-    color: var(--solus-text-tertiary);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition:
-      color 120ms ease,
-      background-color 120ms ease,
-      transform 120ms ease;
-  }
-  @media (pointer: coarse) {
-    .turn-btn::before {
-      content: "";
-      position: absolute;
-      inset: -0.625rem -0.125rem;
-    }
-  }
-  .turn-btn:hover {
-    color: var(--solus-text-secondary);
-    background: var(--solus-surface-hover);
-  }
-  .turn-btn.has-changes:not(.is-active) {
-    color: var(--solus-text-secondary);
-  }
-  .turn-btn.has-changes:not(.is-active) :global(svg) {
-    color: var(--solus-status-complete);
-    opacity: 0.86;
-  }
-  .turn-btn:active {
-    transform: scale(0.96);
-  }
-  .turn-btn.is-active {
-    color: var(--solus-text-primary);
-    background: var(--solus-accent-light);
-  }
-  .turn-btn:focus-visible {
-    outline: 0.125rem solid var(--solus-accent);
-    outline-offset: 0.0625rem;
-  }
-  .turn-stepper {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.0625rem;
-  }
-  .turn-step-arrow {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 0.3125rem;
-    color: var(--solus-text-tertiary);
-    cursor: pointer;
-    transition:
-      color 120ms ease,
-      background-color 120ms ease;
-  }
-  .turn-step-arrow:hover {
-    color: var(--solus-text-primary);
-    background: var(--solus-surface-hover);
-  }
-  .turn-step-arrow:focus-visible {
-    outline: 0.125rem solid var(--solus-accent);
-    outline-offset: 0.0625rem;
-  }
-  .turn-current {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.1875rem;
-    height: 1.25rem;
-    padding: 0 0.375rem;
-    border-radius: 0.3125rem;
-    color: var(--solus-text-secondary);
-    font-size: var(--text-xs);
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition:
-      color 120ms ease,
-      background-color 120ms ease;
-  }
-  .turn-current:hover {
-    color: var(--solus-text-primary);
-    background: var(--solus-surface-hover);
-  }
-  .turn-current.is-active {
-    color: var(--solus-text-primary);
-    background: var(--solus-accent-light);
-  }
-  .turn-current:focus-visible {
-    outline: 0.125rem solid var(--solus-accent);
-    outline-offset: 0.0625rem;
-  }
-
-  .turn-menu-scroll {
-    max-height: 18rem;
-    overflow-y: auto;
-    padding-block: 0.25rem;
-  }
-  .turn-menu-stats {
-    color: var(--solus-text-tertiary);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-  }
 </style>

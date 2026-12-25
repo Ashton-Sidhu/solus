@@ -16,13 +16,11 @@ export const DIFFS_THEME_CSS = `
     --diffs-addition-color-override: var(--solus-diff-added-text-vivid);
     --diffs-bg-addition-override: var(--solus-diff-added-bg-vivid);
     --diffs-bg-addition-number-override: var(--solus-diff-added-number-vivid);
-    --diffs-bg-addition-hover-override: var(--solus-diff-added-number-vivid);
     --diffs-bg-addition-emphasis-override: var(--solus-diff-added-emphasis-vivid);
 
     --diffs-deletion-color-override: var(--solus-diff-removed-text-vivid);
     --diffs-bg-deletion-override: var(--solus-diff-removed-bg-vivid);
     --diffs-bg-deletion-number-override: var(--solus-diff-removed-number-vivid);
-    --diffs-bg-deletion-hover-override: var(--solus-diff-removed-number-vivid); 
     --diffs-bg-deletion-emphasis-override: var(--solus-diff-removed-emphasis-vivid);
 
     --diffs-bg-separator-override: var(--solus-diff-hunk-bg);
@@ -117,20 +115,6 @@ export const DIFFS_THEME_CSS = `
   [data-annotation-content],
   [data-annotation-slot] {
     background-color: transparent !important;
-  }
-  :host diffs-component pre {
-    border-radius: 0 !important;
-    margin: 0 !important;
-    border: none !important;
-    font-family: var(--solus-code-font-family) !important;
-    font-size: inherit !important;
-    line-height: inherit !important;
-    font-feature-settings: 'liga' 0, 'calt' 0 !important;
-    -webkit-font-smoothing: antialiased !important;
-  }
-  :host diffs-component code,
-  :host diffs-component span {
-    font-family: inherit !important;
   }
   [data-separator='metadata'] {
     color: var(--solus-diff-hunk-text);
