@@ -49,10 +49,7 @@ export default defineConfig({
     },
     chunkSizeWarningLimit: 13000,
     rollupOptions: {
-      output: {
-        manualChunks: workspaceStartupChunk(['/apps/client/src/App.svelte']),
-        onlyExplicitManualChunks: true,
-      },
+      output: workspaceStartupChunk(['/apps/client/src/App.svelte']),
     },
     reportCompressedSize: false,
   },
