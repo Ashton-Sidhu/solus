@@ -48,7 +48,7 @@ export async function buildLabHost(): Promise<{ entry: string; durationMs: numbe
       'process.env.SOLUS_ATLASSIAN_CLIENT_ID': '""',
       'process.env.SOLUS_ATLASSIAN_CLIENT_SECRET': '""',
     },
-    external: ['electron', 'electron-updater', '@ff-labs/fff-node', 'onnxruntime-node', 'playwright-core', '*.node'],
+    external: ['electron', 'electron-updater', '@ff-labs/fff-node', 'playwright-core', '*.node'],
     plugins: [testModules],
   })
   cpSync(resolve(REPO_ROOT, 'packages/server/drizzle'), resolve(LAB_BUILD_DIR, 'drizzle'), { recursive: true })
