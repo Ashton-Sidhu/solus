@@ -4,14 +4,6 @@ import { msg } from "gt-react-native";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { PullRequestGlyph } from "./pullRequestGlyphs";
-
-export type SupportedPullRequestAction =
-  | PrStateAction
-  | "merge"
-  | "enable-auto-merge"
-  | "disable-auto-merge"
-  | "approve-workflows";
 
 export const MERGE_METHODS = {
   squash: {
@@ -33,12 +25,10 @@ export function mergeMethodKind(method: PrMergeMethod | null) {
 }
 
 export function pullRequestActionLabel(
-  action: SupportedPullRequestAction,
+  action: PrStateAction,
   resolve: MessageResolver = m,
 ): string {
   switch (action) {
-    case "merge":
-      return resolve(msg("Merge pull request"));
     case "ready":
       return resolve(msg("Mark ready for review"));
     case "draft":
@@ -47,25 +37,15 @@ export function pullRequestActionLabel(
       return resolve(msg("Close pull request"));
     case "reopen":
       return resolve(msg("Reopen pull request"));
-    case "enable-auto-merge":
-      return resolve(msg("Enable auto-merge"));
-    case "disable-auto-merge":
-      return resolve(msg("Disable auto-merge"));
-    case "approve-workflows":
-      return resolve(msg("Approve workflows"));
   }
 }
 
 export const PR_ACTION_ICONS = {
-  merge: PullRequestGlyph.merged,
   ready: "checkmark.circle",
   draft: "pencil",
   close: "xmark",
   reopen: "arrow.clockwise",
-  "enable-auto-merge": "clock",
-  "disable-auto-merge": "xmark",
-  "approve-workflows": "checkmark",
-} as const satisfies Record<SupportedPullRequestAction, AppSymbolName>;
+} as const satisfies Record<PrStateAction, AppSymbolName>;
 
 export function mergeUnavailableReason(
   pr: PullRequest,

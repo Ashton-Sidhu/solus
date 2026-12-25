@@ -436,7 +436,6 @@ export class SolusApp {
       organizationId,
       directory: this.pullRequests,
       drafts: this.reviewDrafts,
-      startSession: (hostId, workingDirectory, prompt) => this.startSession(hostId, workingDirectory, prompt),
     })
     this.issues = new IssueDirectory({
       connectionFor,
@@ -820,14 +819,6 @@ export class SolusApp {
 
   newSessionId(): string {
     return this.platform.uuid()
-  }
-
-  private startSession(hostId: string, workingDirectory: string, prompt: string): string {
-    const sessionId = this.newSessionId()
-    const store = this.conversation(hostId, { newSession: { sessionId, provider: this.personal.current().activeAgent, workingDirectory } })
-    if (!store) throw new Error('This host cannot be reached now.')
-    void store.controller.send(prompt).catch(() => undefined)
-    return sessionId
   }
 
   private async settingsFor(hostId: string): Promise<RunSettings> {

@@ -67,24 +67,12 @@ export class PullRequestReviewDrafts {
     return id
   }
 
-  editComment(ref: PullRequestRef, id: string, body: string): void {
-    this.update(ref, (draft) => ({ ...draft, comments: draft.comments.map((comment) => comment.id === id ? { ...comment, body } : comment) }))
-  }
-
   removeComment(ref: PullRequestRef, id: string): void {
     this.update(ref, (draft) => ({ ...draft, comments: draft.comments.filter((comment) => comment.id !== id) }))
   }
 
-  discard(ref: PullRequestRef): void {
-    this.update(ref, () => EMPTY_REVIEW_DRAFT)
-  }
-
   clearSubmitted(ref: PullRequestRef, submitted: Pick<ReviewDraft, 'summary' | 'comments'>): void {
     this.update(ref, (draft) => clearSubmittedReview(draft, submitted))
-  }
-
-  flush(): Promise<void> {
-    return this.writes
   }
 
   forgetHost(hostId: string): void {

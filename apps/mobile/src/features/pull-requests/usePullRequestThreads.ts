@@ -1,16 +1,14 @@
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
-import { settle } from "@solus-mobile/lib/settle";
 import type { LinkedSession } from "@solus/contracts/linked-sessions";
 import type { PullRequest } from "@solus/contracts/providers";
 import { formatComposerContextReference } from "@solus-mobile/features/composer/context-references";
 import { useNavigationState, useRoute } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
@@ -22,7 +20,6 @@ import {
   updateComposerDraftSettings,
 } from "../threads/composer-drafts";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
-import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import {
   appendPullRequestAgentPrompt,
   pullRequestAgentPrompt,
@@ -32,10 +29,6 @@ import type { PullRequestParams } from "./pullRequestRef";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 
 const NO_SESSIONS: readonly LinkedSession[] = [];
-
-function sessionScope(hostId: string) {
-  return `${solus.sessionCache.scope()}:${solus.connections.state(hostId)?.sessionGeneration}`;
-}
 
 export function usePullRequestThreads(
   params: PullRequestParams,
@@ -63,29 +56,23 @@ export function usePullRequestThreads(
   const canAsk = !connected || canOperate;
   const openThreadRoute = useOpenThread();
   const gt = useGT();
-  const pending = useRef(false);
   const previousPrompts = useRef(new Map<string, string>());
   const openThread = (thread: LinkedSession) => {
     openThreadRoute({ environmentId: hostId, threadId: thread.sessionId });
   };
-  const [busy, setBusy] = useState(false);
-  const ask = async (
+  const ask = (
     thread?: LinkedSession,
     task: PullRequestAgentTask = "ask",
   ) => {
-    if (!pr || !canAsk || pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    const scope = sessionScope(hostId);
-    const result = await settle(async () => {
+    if (!pr || !canAsk) return;
+    try {
       if (connected && !thread && !canCheckout)
         throw new Error(
           gt(
             "Starting work from this {term, select, mr {MR} cr {change request} other {PR}} requires source control write access.",
-            { term: changeRequestTermKind(GITHUB_TERMS) },
+            { term: "pr" },
           ),
         );
-      if (scope !== sessionScope(hostId)) return;
       const draftKey = thread
         ? `${hostId}:${thread.sessionId}`
         : createNewTaskDraft({
@@ -159,14 +146,11 @@ export function usePullRequestThreads(
             title: gt("Ask about #{number}", { number: pr.number }),
           },
         });
-    });
-    pending.current = false;
-    setBusy(false);
-    if (!result.ok) {
+    } catch (error) {
       Dialog.alert(
         gt("Couldn't open a thread"),
-        result.error instanceof Error
-          ? (errorDisplayMessage(result.error, m) ?? result.error.message)
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
           : gt("Try again."),
       );
     }
@@ -175,7 +159,6 @@ export function usePullRequestThreads(
     ...relations,
     threads,
     canAsk,
-    busy,
     ask,
     openThread,
   };

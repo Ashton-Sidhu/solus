@@ -61,9 +61,12 @@ function useSampleContent() {
     titleClassName: "text-base font-t3-medium text-foreground",
     project: {
       title: "solus",
-      projectIcon: { kind: "monogram", text: "S", color: "blue" },
+      project: {
+        name: "solus",
+        badge: { color: "blue", icon: { kind: "letters", text: "S" } },
+        roots: [],
+      },
       workspaceRoot: null,
-      faviconPath: null,
     },
     branch: "fix/host-selection",
     issues: [{ displayKey: "#41" }, { displayKey: "#42" }],

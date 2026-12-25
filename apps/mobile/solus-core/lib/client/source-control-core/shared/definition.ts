@@ -1,10 +1,3 @@
-export interface ChangeRequestTerminology {
-  readonly shortLabel: string
-  readonly shortLabelWithArticle: string
-  readonly singular: string
-  readonly plural: string
-}
-
 export interface SourceControlIcon {
   readonly viewBox: string
   readonly gradients?: ReadonlyArray<SourceControlIconGradient>

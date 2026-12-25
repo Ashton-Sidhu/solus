@@ -1,11 +1,9 @@
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
-import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import {
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import {
@@ -23,8 +21,6 @@ import { m } from "../../i18n/messages";
 export type PullRequestEditParams = PullRequestParams & {
   readonly field: "title" | "body";
 };
-
-const term = changeRequestTermKind(GITHUB_TERMS);
 
 export function PullRequestEditScreen({
   route,
@@ -58,7 +54,7 @@ export function PullRequestEditScreen({
             )
           : gt(
               "You can't edit this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-              { term },
+              { term: "pr" },
             );
   const unchanged = draft === null || draft === original;
   const invalid = params.field === "title" && value.trim().length === 0;
@@ -110,11 +106,11 @@ export function PullRequestEditScreen({
           params.field === "title"
             ? gt(
                 "{term, select, mr {Merge request} cr {Change request} other {Pull request}} title",
-                { term },
+                { term: "pr" },
               )
             : gt(
                 "{term, select, mr {Merge request} cr {Change request} other {Pull request}} description",
-                { term },
+                { term: "pr" },
               )
         }
         placeholder={

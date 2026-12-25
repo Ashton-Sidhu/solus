@@ -665,7 +665,7 @@ export interface ThreadRowItemContent {
   readonly project:
     | (Pick<
         ComponentProps<typeof ProjectFavicon>,
-        "faviconPath" | "projectIcon" | "workspaceRoot" | "project"
+        "workspaceRoot" | "project"
       > & {
         readonly title: string;
       })
@@ -714,8 +714,6 @@ export function threadRowItemNode(
         <View className="justify-center" style={{ height: metrics.titleLineHeight }}>
           <ProjectFavicon
             environmentId={content.environmentId}
-            faviconPath={project.faviconPath}
-            projectIcon={project.projectIcon}
             project={project.project}
             size={metrics.projectIconSize}
             projectTitle={project.title}

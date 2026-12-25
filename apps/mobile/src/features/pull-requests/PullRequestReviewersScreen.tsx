@@ -1,7 +1,6 @@
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
-import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import {
   changeBatches,
   emptySelection,
@@ -14,13 +13,12 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { AppBar, type AppBarSearch } from "../../components/ui/AppBar";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useContentTopInset, useSearchToolbarInset } from "../../components/ui/useBarInset";
-import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
+import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -58,8 +56,6 @@ function reviewer(candidate: PrReviewerCandidate): Reviewer {
       };
 }
 
-const term = changeRequestTermKind(GITHUB_TERMS);
-
 export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequestParams>) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -70,15 +66,11 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
   const pr = detail.data?.overview.pullRequest ?? null;
   const { canWrite, permissions } = usePullRequestAccess(ref.hostId, pr);
   const allowed = canWrite && permissions.canRequestReviewers;
-  const listCandidates = pr?.capabilities.reviewerCandidates === true;
   const result = useHostQuery(
     solus.pullRequestChoices.reviewers,
-    listCandidates ? solus.pullRequestChoices.targetKey(ref) : null,
+    pr ? solus.pullRequestChoices.targetKey(ref) : null,
   );
   const [query, setQuery] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const inFlight = useRef(false);
   const [draft, setDraft] = useState(emptySelection<Reviewer>);
   const requested = new Set(pr?.requestedReviewers?.map((person) => person.login) ?? []);
   const needle = query.trim().toLowerCase();
@@ -101,27 +93,6 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
       offset: -contentTopInset,
       animated: false,
     });
-  };
-  const update = async (id: string, isRequested: boolean) => {
-    if (!allowed || inFlight.current) return;
-    inFlight.current = true;
-    setPending(`user:${id}`);
-    setError(null);
-    const sent = await settle(() =>
-      isRequested
-        ? solus.pullRequestActions.removeReviewer(ref, id, "user")
-        : solus.pullRequestActions.requestReviewers(ref, [id]),
-    );
-    inFlight.current = false;
-    setPending(null);
-    if (!sent.ok) {
-      setError(
-        errorDisplayMessage(sent.error, resolveMessage) ??
-          gt("Couldn't update this review request. Try again."),
-      );
-      return;
-    }
-    search("");
   };
   useEffect(
     () =>
@@ -161,7 +132,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
       }),
     [navigation, draft, pr, ref, gt],
   );
-  const reviewerSearch: AppBarSearch | undefined = listCandidates
+  const reviewerSearch: AppBarSearch | undefined = pr
     ? {
         mode: "inline",
         compactToolbar: true,
@@ -180,7 +151,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
         closeAccessibilityLabel={gt("Close request review")}
         search={reviewerSearch}
       />
-      {listCandidates ? (
+      {pr ? (
         <LegendList
           ref={listRef}
           data={candidates}
@@ -206,7 +177,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
                 <Text className="text-xs text-foreground-muted">
                   {gt(
                     "Requesting reviews requires write access and an open {term, select, mr {merge request} cr {change request} other {pull request}}.",
-                    { term },
+                    { term: "pr" },
                   )}
                 </Text>
               ) : null}
@@ -287,52 +258,16 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: 16, gap: 16 }}
         >
-          {!pr ? (
-            detail.isPending ? (
-              <AppActivityIndicator />
-            ) : (
-              <Text className="text-danger-foreground">
-                {detail.error?.message ??
-                  gt(
-                    "Couldn't load this {term, select, mr {merge request} cr {change request} other {pull request}}.",
-                    { term },
-                  )}
-              </Text>
-            )
+          {detail.isPending ? (
+            <AppActivityIndicator />
           ) : (
-            <>
-              <Text className="text-sm text-foreground-muted">
-                <T>This provider accepts a reviewer ID but cannot list candidates.</T>
-              </Text>
-              <TextInput
-                accessibilityLabel={gt("Reviewer ID")}
-                placeholder={gt("Reviewer login or ID")}
-                placeholderTextColorClassName="accent-foreground-muted"
-                value={query}
-                onChangeText={search}
-                autoCapitalize="none"
-                autoCorrect={false}
-                className="min-h-12 rounded-xl bg-grouped-card px-3 text-base"
-              />
-              <Button
-                label={gt("Request review")}
-                fullWidth
-                disabled={!allowed || !query.trim() || pending !== null}
-                onPress={() => void update(query.trim(), false)}
-              />
-              <Button
-                label={gt("Remove review request")}
-                fullWidth
-                tone="text"
-                disabled={!allowed || !query.trim() || pending !== null}
-                onPress={() => void update(query.trim(), true)}
-              />
-              {error ? (
-                <Text selectable className="text-danger-foreground">
-                  {error}
-                </Text>
-              ) : null}
-            </>
+            <Text className="text-danger-foreground">
+              {detail.error?.message ??
+                gt(
+                  "Couldn't load this {term, select, mr {merge request} cr {change request} other {pull request}}.",
+                  { term: "pr" },
+                )}
+            </Text>
           )}
         </ScrollView>
       )}

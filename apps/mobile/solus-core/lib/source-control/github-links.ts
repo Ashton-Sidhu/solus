@@ -1,8 +1,6 @@
 export const GITHUB_TERMS = {
   shortLabel: 'PR',
-  shortLabelWithArticle: 'a PR',
   singular: 'pull request',
-  plural: 'pull requests',
 } as const
 
 export interface ReferenceAutolink {

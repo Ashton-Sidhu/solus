@@ -34,7 +34,6 @@ import {
   type StaticScreenProps,
 } from "@react-navigation/native";
 import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";
-import { pullRequestStatus } from "./pullRequestStatus";
 import {
   useCallback,
   useEffect,

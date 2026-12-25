@@ -26,12 +26,8 @@ import { useAppearancePreferences } from "../features/settings/appearance/Appear
 import { solus } from "../runtime";
 import {
   projectAutoMonogram,
-  projectIconTintClassName,
   projectTileLetters,
-  resolveProjectIconGlyph,
-  resolveProjectIconSymbol,
   type ProjectIconGlyph,
-  type ProjectIconOverride,
 } from "../lib/projectIcon";
 import { useProjectFaviconColor } from "../lib/projectFaviconColor";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
@@ -152,17 +148,13 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   readonly size?: number;
   readonly projectTitle: string;
   readonly workspaceRoot?: string | null;
-  readonly faviconPath?: string | null;
-  readonly projectIcon?: ProjectIconOverride | null;
   readonly project?: ProjectIconSource;
 }) {
   const size = props.size ?? 42;
-  const symbol = resolveProjectIconSymbol(props.projectIcon);
-  const glyph = resolveProjectIconGlyph(props.projectIcon, props.projectTitle);
   const faviconUrl = useProjectFaviconUrl(
-    props.project || props.workspaceRoot == null || glyph !== null
+    props.project || props.workspaceRoot == null
       ? null
-      : { environmentId: props.environmentId, cwd: props.workspaceRoot, faviconPath: props.faviconPath },
+      : { environmentId: props.environmentId, cwd: props.workspaceRoot },
   );
   if (props.project) {
     return <ProjectBadge source={props.project} size={size} />;
@@ -171,24 +163,9 @@ export const ProjectFavicon = memo(function ProjectFavicon(props: {
   const cacheKey =
     renderableFaviconUrl && props.workspaceRoot
       ? renderableFaviconUrl.startsWith("data:")
-        ? getProjectFaviconResourceKey(props.environmentId, props.workspaceRoot, props.faviconPath)
+        ? getProjectFaviconResourceKey(props.environmentId, props.workspaceRoot)
         : getProjectFaviconCacheKey(props.environmentId, props.workspaceRoot, renderableFaviconUrl)
       : null;
-
-  if (symbol !== null) {
-    return (
-      <SymbolView
-        name={symbol.name}
-        size={size}
-        tintColorClassName={projectIconTintClassName(symbol.color)}
-        type="monochrome"
-      />
-    );
-  }
-
-  if (glyph !== null) {
-    return <ProjectIconGlyphView glyph={glyph} size={size} />;
-  }
 
   return (
     <ProjectFaviconImage

@@ -21,7 +21,6 @@ export function usePullRequestAgentActions(
   const connected = usePullRequestConnected(params.environmentId);
   const actions = pr ? pullRequestAgentActions(pr, m) : [];
   const disabled =
-    links.busy ||
     !pr ||
     (connected && links.isPending && !links.threads.length);
   const start = (task: PullRequestAgentTask, threadId?: string) => {
@@ -41,7 +40,7 @@ export function usePullRequestAgentActions(
       actions.find((action) => action.task === task)?.disabled
     )
       return;
-    void links.ask(thread?.archivedAt != null ? undefined : thread, task);
+    links.ask(thread?.archivedAt != null ? undefined : thread, task);
   };
   const chooseThread =
     links.threads.length > 1 ||

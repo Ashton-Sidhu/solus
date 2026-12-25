@@ -1,13 +1,11 @@
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
-import { GITHUB_TERMS } from "@solus-mobile/lib/source-control/github-links";
 import type { PrReviewVerdict } from "@solus/contracts/providers";
 import {
   StackActions,
   useNavigation,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
@@ -61,8 +59,6 @@ const VERDICTS = [
     title: msg("Request changes"),
   },
 ] as const;
-
-const term = changeRequestTermKind(GITHUB_TERMS);
 
 export function PullRequestReviewSheet({
   route,
@@ -256,7 +252,7 @@ export function PullRequestReviewSheet({
         <Text className="text-sm text-danger-foreground">
           {gt(
             "You can no longer submit line comments on this {term, select, mr {merge request} cr {change request} other {pull request}}. Your drafts are kept here.",
-            { term },
+            { term: "pr" },
           )}
         </Text>
       ) : null}

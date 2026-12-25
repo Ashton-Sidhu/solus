@@ -25,12 +25,6 @@ export function pullRequestParams(params: PullRequestParams): PullRequestParams 
   };
 }
 
-export function pullRequestRef(
-  params: Pick<PullRequestParams, "environmentId" | "projectId" | "number">,
-): PullRequestRef {
-  return { hostId: params.environmentId, projectPath: params.projectId, number: params.number };
-}
-
 export function usePullRequestRef(
   params: Pick<PullRequestParams, "environmentId" | "projectId" | "number">,
 ): PullRequestRef {

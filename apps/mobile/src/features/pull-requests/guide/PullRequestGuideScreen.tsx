@@ -56,46 +56,38 @@ export function PullRequestGuideContent({
   const { guide, stale } = state;
   return (
     <Animated.View layout={PR_ROW_LAYOUT} className="w-full max-w-[760px] self-center">
-      {!state.enabled ? (
-        <Text>
-          <T>Review guides are disabled for this server.</T>
-        </Text>
-      ) : (
-        <>
-          <GuideNotice state={state} />
-          {guide ? (
-            <Animated.View
-              key={`outline:${guide.headSha}:${guide.generatedAt ?? ""}`}
-              layout={PR_ROW_LAYOUT}
-              entering={PR_ROW_ENTER}
-              exiting={PR_ROW_EXIT}
-            >
-              <GuideOutline
-                guide={{
-                  sections: guideSections(guide),
-                  summary: guide.summary,
-                  headSha: guide.headSha,
-                }}
-                onOpen={(position) =>
-                  navigation.dispatch(
-                    StackActions.push("PullRequestGuideStop", {
-                      ...params,
-                      position,
-                      guideHeadSha: guide.headSha,
-                      guideGeneratedAt: guide.generatedAt ?? "",
-                    }),
-                  )
-                }
-                onRewrite={
-                  state.canWrite && !state.running && !stale && !state.startError && !state.error
-                    ? () => void state.write()
-                    : undefined
-                }
-              />
-            </Animated.View>
-          ) : null}
-        </>
-      )}
+      <GuideNotice state={state} />
+      {guide ? (
+        <Animated.View
+          key={`outline:${guide.headSha}:${guide.generatedAt ?? ""}`}
+          layout={PR_ROW_LAYOUT}
+          entering={PR_ROW_ENTER}
+          exiting={PR_ROW_EXIT}
+        >
+          <GuideOutline
+            guide={{
+              sections: guideSections(guide),
+              summary: guide.summary,
+              headSha: guide.headSha,
+            }}
+            onOpen={(position) =>
+              navigation.dispatch(
+                StackActions.push("PullRequestGuideStop", {
+                  ...params,
+                  position,
+                  guideHeadSha: guide.headSha,
+                  guideGeneratedAt: guide.generatedAt ?? "",
+                }),
+              )
+            }
+            onRewrite={
+              state.canWrite && !state.running && !stale && !state.startError && !state.error
+                ? () => void state.write()
+                : undefined
+            }
+          />
+        </Animated.View>
+      ) : null}
     </Animated.View>
   );
 }

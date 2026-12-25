@@ -6,7 +6,6 @@ import type { PullRequest } from "@solus/contracts/providers";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
 export type PullRequestAgentTask = "ask" | "explain" | "feedback" | "conflicts";
 
@@ -86,7 +85,6 @@ export function pullRequestAgentActions(
   pr: PullRequest,
   resolve: MessageResolver = m,
 ) {
-  const term = changeRequestTermKind(GITHUB_TERMS);
   return [
     {
       task: "ask",
@@ -99,7 +97,7 @@ export function pullRequestAgentActions(
       title: resolve(
         msg(
           "Explain this {term, select, mr {MR} cr {change request} other {PR}}",
-          { term },
+          { term: "pr" },
         ),
       ),
       icon: "book",

@@ -3,7 +3,6 @@ import { combinedChecksState, type PrChecksSummary } from '@solus/contracts/chec
 import type { ChangedFileStat } from '@solus/contracts/git-types'
 import type { PrConversationItem, PrFilter, PrInterest, PrListPage, PrPendingWorkflowRuns, PrProjectListing, PrRef, PrStack, PrSyncChange, PrUnavailableReason, PrViewedFiles, PullRequest, PullRequestOverview, RepoRef, ReviewThread } from '@solus/contracts/providers'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
-import type { NotificationPr } from '@solus/contracts/notifications'
 import type { IpcContext, FolderEntry } from '@solus/contracts/types'
 import { HostQuery, shownValue, type HostRead } from '../../lib/host-query'
 import { Listeners } from '../../lib/listeners'
@@ -76,10 +75,6 @@ export function detailKey(ref: PullRequestRef): string {
 
 function targetOf(ref: PullRequestRef): PullRequestTarget {
   return { projectPath: ref.projectPath, number: ref.number }
-}
-
-export function notificationRepositoryKey(pr: Pick<NotificationPr, 'host' | 'owner' | 'repo'>): string {
-  return `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase()
 }
 
 export function projectsWithPullRequests(projects: readonly FolderEntry[]): PullRequestFolder[] {
@@ -248,18 +243,6 @@ export class PullRequestDirectory {
         }),
       }
     })
-  }
-
-  async locate(pr: NotificationPr, hostIds: readonly string[]): Promise<PullRequestRef | null> {
-    const key = notificationRepositoryKey(pr)
-    for (const hostId of hostIds) {
-      const connection = this.deps.connectionFor(hostId)
-      if (!connection || connection.state.readiness !== 'ready') continue
-      const projects = await connection.api.listFolders().catch(() => [])
-      const project = projects.find((candidate) => candidate.repositoryKey === key)
-      if (project) return { hostId, projectPath: project.path, number: pr.number }
-    }
-    return null
   }
 
   want(hostId: string, projectPath: string, interests: readonly PrInterest[]): () => void {
