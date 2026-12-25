@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindHit, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest } from '@solus/contracts/session-history'
+import { historyPageIsFull, historyPageMustCut, startsHistoryTurn, type HistoryFindHit, type HistoryFindRequest, type SessionHistoryPage, type WireSessionLoadMessage, type SessionMessageWindow, type SessionMessageWindowRequest, type SessionPreviewResult } from '@solus/contracts/session-history'
 import { activitySchema } from '@solus/contracts/activity'
 import { userSchema } from '@solus/contracts/user'
 import { getDatabase } from '../../db/database'
@@ -100,6 +100,27 @@ export async function readTranscript(scope: RecordScope, sessionId: string, limi
     WHERE ${scopeClause(scope)} AND session_id = ${sessionId}
     ORDER BY position
   `)))
+}
+
+const PREVIEW_END_ROWS = 5
+const previewRows = z.array(z.object({ message: z.string(), total: z.coerce.number() }))
+
+export async function readTranscriptPreview(scope: RecordScope, sessionId: string): Promise<SessionPreviewResult> {
+  const db = getDatabase()
+  const transcript = sql`${sessionTranscripts} WHERE ${scopeClause(scope)} AND session_id = ${sessionId}`
+  // jsonb rejects \u0000 and lone surrogates, which stored tool output can hold; those rows keep their images.
+  const withoutImages = db.engine === 'postgres'
+    ? sql`CASE WHEN pg_input_is_valid(message, 'jsonb') THEN (message::jsonb - 'imageAttachments')::text ELSE message END`
+    : sql`json_remove(message, '$.imageAttachments')`
+  const rows = previewRows.parse(await db.all(sql`
+    WITH head AS (SELECT position, message FROM ${transcript} ORDER BY position LIMIT ${PREVIEW_END_ROWS}),
+      tail AS (SELECT position, message FROM ${transcript} AND position > (SELECT MAX(position) FROM head)
+        ORDER BY position DESC LIMIT ${PREVIEW_END_ROWS})
+    SELECT ${withoutImages} AS message, (SELECT COUNT(*) FROM ${transcript}) AS total
+    FROM (SELECT * FROM head UNION ALL SELECT * FROM tail) AS ends ORDER BY position
+  `))
+  const messages = rows.map(row => messageOf(sessionId, row.message))
+  return { head: messages.slice(0, PREVIEW_END_ROWS), tail: messages.slice(PREVIEW_END_ROWS), totalMessages: rows[0]?.total ?? 0 }
 }
 
 export async function readTranscriptMessageWindow(scope: RecordScope, request: SessionMessageWindowRequest): Promise<SessionMessageWindow> {

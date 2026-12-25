@@ -15,6 +15,7 @@ import { sessionTranscripts } from './transcript-schema'
 import { resolveSessionLineageById } from './session-lineage'
 
 const chunkSize = 16_384
+const pageCharacterLimit = 16 * chunkSize
 const partRow = z.object({ sequence: z.number(), revision: z.string(), message_id: z.string(), role: z.string(),
   timestamp: z.number(), content: z.string(), content_length: z.number(), tool_name: z.string().nullable(), parent_tool_use_id: z.string().nullable() })
 
@@ -27,8 +28,8 @@ async function transcriptSource(context: WorkspaceRequestContext, sessionId: str
   const scope = apiScope(context)
   const readable = sql`EXISTS (SELECT 1 FROM ${session} WHERE ${scopeClause(scope, sql`session_records.organization_id`)} AND session_records.session_id = ${sessionId}
     AND session_records.started_at IS NOT NULL AND ${visibleTo(actorFor(context.principal), 'session', SESSION_RECORD_ACCESS_COLUMNS, Date.now(), 'read.transcript')})`
-  const mirrored = await db.get(sql`SELECT position FROM ${sessionTranscripts} WHERE session_id = ${sessionId} AND ${scopeClause(scope)} LIMIT 1`)
-  if (mirrored || db.engine === 'postgres') {
+  const mirrored = db.engine === 'postgres' || await db.get(sql`SELECT position FROM ${sessionTranscripts} WHERE session_id = ${sessionId} AND ${scopeClause(scope)} LIMIT 1`)
+  if (mirrored) {
     const field = (name: string): SQL => db.engine === 'postgres' ? sql`message::jsonb->>${name}` : sql`json_extract(message, ${'$.' + name})`
     return {
       table: sql`${sessionTranscripts}`, predicate: sql`session_id = ${sessionId} AND ${scopeClause(scope)} AND ${readable}`,
@@ -59,12 +60,12 @@ export async function readApiTranscript(context: WorkspaceRequestContext, sessio
       ${role} AS role, ${timestamp} AS timestamp, SUBSTR(${content}, (${start}) + 1, ${chunkSize}) AS content,
       LENGTH(${content}) AS content_length, ${toolName} AS tool_name, ${parentToolUseId} AS parent_tool_use_id
     FROM ${table} WHERE ${predicate} AND ${lower}
-    ORDER BY ${sequence} LIMIT ${Math.min(query.limit, 16) + 1}
+    ORDER BY ${sequence} LIMIT ${query.limit + 1}
   `))
   if (after && offset && (rows[0]?.sequence !== after.time || rows[0]?.revision !== after.id)) {
     throw new SolusApiError(400, 'invalid_cursor', 'The message changed. Start a new transcript read.')
   }
-  const { items, next } = transcriptParts(rows.slice(0, Math.min(query.limit, 16)), after)
+  const { items, next } = transcriptParts(rows.slice(0, query.limit), after)
   const more = next && (next.offset !== undefined || rows.length > items.length)
   return { items, nextCursor: more && items.length ? writeCursor(next) : null }
 }
@@ -73,9 +74,13 @@ function transcriptParts(rows: z.infer<typeof partRow>[], after: PageCursor | un
   const offset = after?.offset ?? 0
   const items: WorkspaceTranscriptPart[] = []
   let next = after
+  let characters = 0
   for (const row of rows) {
     const contentOffset = after?.time === row.sequence ? offset : 0
-    const end = contentOffset + Array.from(row.content).length
+    const length = Array.from(row.content).length
+    characters += length
+    if (characters > pageCharacterLimit) break
+    const end = contentOffset + length
     const role = row.role === 'user' || row.role === 'assistant' || row.role === 'system' ? row.role : 'tool'
     const part: WorkspaceTranscriptPart = { messageId: row.message_id, role, timestamp: new Date(row.timestamp).toISOString(),
       content: row.content, contentOffset, isLastPart: end >= row.content_length, toolName: row.tool_name, parentToolUseId: row.parent_tool_use_id }
