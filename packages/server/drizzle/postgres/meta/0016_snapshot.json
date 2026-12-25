@@ -1,6 +1,6 @@
 {
-  "id": "8d07f932-04bf-4bb7-87c6-c3748b804462",
-  "prevId": "2a5df0ba-50dc-4ad1-bbf3-8ccb77057a3f",
+  "id": "7d13edc6-6ea4-4425-b526-db9b44277e26",
+  "prevId": "8d07f932-04bf-4bb7-87c6-c3748b804462",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -239,23 +239,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "by_kind": {
-          "name": "by_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "by": {
           "name": "by",
@@ -2893,12 +2881,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "detail_fetched_at": {
-          "name": "detail_fetched_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
         "comment_position": {
           "name": "comment_position",
           "type": "integer",
@@ -3556,19 +3538,6 @@
           "type": "text",
           "primaryKey": true,
           "notNull": true
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'local'"
         }
       },
       "indexes": {},
@@ -4138,12 +4107,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -4855,12 +4818,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "runner_host_id": {
-          "name": "runner_host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "message": {
           "name": "message",
           "type": "text",
@@ -4937,12 +4894,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "runner_host_id": {
-          "name": "runner_host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "ended_at": {
           "name": "ended_at",
           "type": "bigint",
@@ -4970,12 +4921,6 @@
         "patch": {
           "name": "patch",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         }
@@ -5308,12 +5253,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
         },
         "organization_id": {
           "name": "organization_id",

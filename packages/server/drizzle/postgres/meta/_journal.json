@@ -113,6 +113,13 @@
       "when": 1798207335316,
       "tag": "0015_unread_columns_optional",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798207336135,
+      "tag": "0016_drop_unread_shared_columns",
+      "breakpoints": true
     }
   ]
 }
