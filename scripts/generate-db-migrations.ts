@@ -3,6 +3,7 @@
 
 
 import { spawnSync } from 'node:child_process'
+import { readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const serverDir = resolve(import.meta.dir, '..', 'packages', 'server')
@@ -21,5 +22,10 @@ for (const schema of SCHEMAS) {
     stdio: 'inherit',
   })
   if (result.status !== 0) process.exit(result.status ?? 1)
+
+  // drizzle-kit compares the schema only with the newest snapshot.
+  const metaDir = join(serverDir, 'drizzle', schema, 'meta')
+  const snapshots = readdirSync(metaDir).filter((file) => file.endsWith('_snapshot.json')).sort()
+  for (const superseded of snapshots.slice(0, -1)) rmSync(join(metaDir, superseded))
 }
 console.log(`Review each new file in ${join(serverDir, 'drizzle')}: a migration runs once on every database that exists.`)
