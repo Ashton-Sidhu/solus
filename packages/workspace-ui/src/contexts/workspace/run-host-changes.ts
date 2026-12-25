@@ -16,6 +16,7 @@ import { checkoutGit, checkoutPlace, newChatLocation, openFolder, pendingClone, 
 
 export interface RunHostWorkspace extends RunOnWorkspace {
   tabIdForSession(sessionId: string): string | undefined
+  bootstrap?: { isRestorePending(tabId: string): boolean }
   opening?: { resumeSession(meta: SessionMeta, opts: { intoTabId: string }): Promise<string> }
   cloudTranscripts?: { shows(sessionId: string): boolean; release(sessionId: string): void }
 }
@@ -128,7 +129,11 @@ export class RunHostChanges {
       const session = this.workspace.sessionFor(tabId)
       if (session?.readOnlyReason === CLOUD_COPY_READ_ONLY_REASON) {
         if (this.deps.machineFor(session.id) === serverId) this.continueCloudCopy(tabId, serverId)
-      } else if (session && this.deps.resolveId(runHost(session.run)) === serverId && this.awaitsRunHost(session)) void this.prepare(tabId)
+      } else if (session && this.deps.resolveId(runHost(session.run)) === serverId && this.awaitsRunHost(session)) {
+        // A restored tab nobody has opened loads when it is opened, unless its newest turn must sync from another host.
+        if (showsNoConversation(session) && this.workspace.bootstrap?.isRestorePending(tabId) && !this.originFor(session)) continue
+        void this.prepare(tabId)
+      }
     }
   }
 

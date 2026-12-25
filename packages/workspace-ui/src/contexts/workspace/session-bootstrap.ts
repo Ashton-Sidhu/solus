@@ -54,6 +54,10 @@ export class SessionBootstrap {
     return hydration
   }
 
+  isRestorePending(tabId: string): boolean {
+    return this.hydration?.pending.has(tabId) ?? false
+  }
+
   prioritizeTabHydration(tabId: string): void {
     if (!this.hydration?.pending.has(tabId)) return
     void this.hydrateRestoredTab(tabId).catch(() => null)
