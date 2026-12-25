@@ -321,12 +321,12 @@ input[type=text]::placeholder{color:var(--fg3);opacity:.6;font-weight:500}
 input[type=text]:focus{border-color:var(--fg3);box-shadow:0 0 0 3px var(--wash)}
 .buttons{display:flex;gap:8px}
 button,a.button{display:block;padding:11px 18px;border:0;border-radius:8px;background:var(--wash);color:var(--fg);font:inherit;font-weight:500;line-height:18px;text-align:center;text-decoration:none;cursor:pointer}
-button.primary{flex:1;background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.primary{flex:1;background:var(--accent);color:var(--on-accent);font-weight:600}
 button:hover:not(:disabled),a.button:hover{background:color-mix(in srgb,var(--fg) 10%,transparent)}button.primary:hover:not(:disabled){background:color-mix(in oklab,var(--accent) 88%,#000)}
 button:disabled{opacity:.55;cursor:default}button:focus-visible,a.button:focus-visible{outline:2px solid var(--fg3);outline-offset:2px}
 #other button,.field button{width:100%}
 .other-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:2px;font-size:13px;line-height:16px;color:var(--fg3)}
-button.link{width:auto;padding:0;border:0;background:none;color:var(--fg);font-weight:500;line-height:16px;text-decoration:underline;text-underline-offset:3px}button.link:hover:not(:disabled){background:none;color:var(--fg2)}
+button.link{width:auto;padding:0;background:none;color:var(--fg);font-weight:500;line-height:16px;text-decoration:underline;text-underline-offset:3px}button.link:hover:not(:disabled){background:none;color:var(--fg2)}
 #other{gap:12px;padding-top:8px}#inSolusWait p,#check p{color:var(--fg2)}
 .code{padding:14px;border-radius:10px;background:var(--wash);text-align:center;font-size:22px;line-height:1;font-weight:600;letter-spacing:.12em}.code.large{font-size:30px;padding:18px}
 .qr svg{display:block;width:184px;height:184px;margin:4px auto 0;border-radius:8px}.caption{text-align:center}

@@ -4,7 +4,7 @@ import { join } from 'path'
 import { z } from 'zod'
 import { createLogger } from '../logger'
 import { solusDir } from '../platform/paths'
-import { closeDb, getDb } from '../db'
+import { getDb } from '../db'
 import { hostIdentity } from '../host/host-identity'
 import { readAssignedHostId } from '../host/boot-link-code'
 import { githubCredentials } from '../providers/github/credentials'
@@ -281,12 +281,6 @@ export function revokeDevice(deviceId: string, kind: 'grant' | 'host' = 'grant',
   } catch (err) {
     log.warn('delegated_credential_clear_failed', { error: err instanceof Error ? err.message : String(err) })
   }
-}
-
-export function resetAuthStateForTests(): void {
-  _keys = null
-  _activePairTokens.clear()
-  closeDb()
 }
 
 function persistKeys(): void {

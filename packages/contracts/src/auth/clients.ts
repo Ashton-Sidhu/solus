@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ACCESS_TOKEN_TTL_SECONDS, ACCOUNT_AUDIENCE, SOLUS_API_AUDIENCE, hostAudience } from '../uplink'
+import { ACCOUNT_AUDIENCE, SOLUS_API_AUDIENCE, hostAudience } from '../uplink'
 
 export const SOLUS_CLIENT_IDS = {
   desktop: 'solus-desktop',
@@ -11,8 +11,6 @@ export const SOLUS_CLIENT_IDS = {
 export type SolusClientId = (typeof SOLUS_CLIENT_IDS)[keyof typeof SOLUS_CLIENT_IDS]
 
 export const SIGN_IN_SCOPES = ['openid', 'profile', 'email', 'offline_access'] as const
-
-export { ACCESS_TOKEN_TTL_SECONDS }
 
 export type TokenResource =
   | { kind: 'host'; hostId: string }

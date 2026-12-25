@@ -15,7 +15,7 @@ function personOf(principal: Principal): string | null {
     case 'org-member': return principal.userId
     case 'runner': return principal.ownerUserId
     case 'owner': return principal.via === 'grant' ? principal.userId : null
-    case 'guest': return principal.accountUserId ?? null
+    case 'guest':
     case 'system': return null
   }
 }

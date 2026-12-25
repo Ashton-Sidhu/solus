@@ -77,10 +77,6 @@ export class AccessTokenVerifier {
     void this.refreshKeys(this.options.now?.() ?? Date.now())
   }
 
-  get audience(): string {
-    return this.options.audience
-  }
-
   verify(token: string): Promise<TokenVerdict> {
     return this.check(token, { schema: accessTokenClaimsSchema, audience: this.options.audience, lifeSeconds: ACCESS_TOKEN_TTL_SECONDS })
   }

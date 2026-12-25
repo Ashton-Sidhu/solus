@@ -114,10 +114,6 @@ export async function waitAppSignInRequest(requestId: string, waitToken: string,
   return state.kind === 'approved' ? { status: 'approved', redirect: state.redirect } : { status: 'denied' }
 }
 
-export function resetAppSignInRequestsForTests(): void {
-  entries.clear()
-}
-
 function hashOf(value: string): Buffer {
   return createHash('sha256').update(value).digest()
 }

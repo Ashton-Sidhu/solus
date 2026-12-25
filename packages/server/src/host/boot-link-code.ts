@@ -26,8 +26,3 @@ export function readAssignedHostId(): string | null {
   assignedHostId = hostId || null
   return assignedHostId
 }
-
-export function resetBootLinkCodeForTests(): void {
-  bootLinkCode = undefined
-  assignedHostId = undefined
-}

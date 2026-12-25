@@ -123,11 +123,6 @@ export function redeemCode(code: string, clientId: string, redirectUri: string, 
   return entry
 }
 
-export function resetAppSignInForTests(): void {
-  pairingCodes.clear()
-  codes.clear()
-}
-
 export interface AppAccessChecks {
   appDenial(app: OutsideAppId, approver: AppApprover): string | null
   memberHasAccess(approver: Extract<AppApprover, { kind: 'member' }>): Promise<boolean>
