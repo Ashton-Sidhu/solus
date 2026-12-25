@@ -20,8 +20,10 @@ import { WorkspacePreparingError } from '../host/member-users'
 import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, standingOf, type Principal } from '../admission/principal'
 import { admissionRefusalMessage, type Admission, type Doors } from '../admission/doors'
 import {
+  CLIENT_MESSAGE_MAX_BYTES,
   clientFrameSchema,
   encodeBrowserFrame,
+  HELLO_MAX_BYTES,
   HOST_SOCKET_CLOSE,
   HOST_SOCKET_PATH,
   HOST_SOCKET_PING_INTERVAL_MS,
@@ -167,7 +169,7 @@ export function attachWebSocketTransport(
     if (opts.requireAuth === true || opts.requireAuth === undefined) return true
     return opts.requireAuth()
   }
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: FRAME_COMPRESSION_OPTIONS, maxPayload: 0 })
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: FRAME_COMPRESSION_OPTIONS, maxPayload: HELLO_MAX_BYTES })
   const sessions = new Map<string, ClientSession>()
   const connections = new Set<Connection>()
   const responseCaches = new Map<string, ResponseReceiptCache<WsResponse>>()
@@ -209,10 +211,12 @@ export function attachWebSocketTransport(
     }
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'
     else delete request.headers[VIA_TUNNEL_HEADER]
-    if (isLoopbackAddress(request.socket.remoteAddress)) delete request.headers['sec-websocket-extensions']
+    const viaTunnel = request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers)
+    // cloudflared, Tailscale Serve, and reverse proxies also connect from loopback, but their clients are on a network.
+    if (isLoopbackAddress(request.socket.remoteAddress) && !viaTunnel) delete request.headers['sec-websocket-extensions']
     const facts: UpgradeFacts = {
       address: request.socket.remoteAddress,
-      viaTunnel: request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers),
+      viaTunnel,
       isDirectConnection: isDirectConnection(request.socket.remoteAddress, request.headers, request.headers[VIA_TUNNEL_HEADER] === '1'),
       couldBeForgedByWebPage: couldBeForgedByWebPage(request.headers),
     }
@@ -334,6 +338,7 @@ export function attachWebSocketTransport(
     const clientId = clientIdOf(principal, deviceId, instanceId)
     const { ws } = connection
     connection.state = 'admitted'
+    allowFullMessages(ws)
     const eventLog = joinClient(clientId, connection)
 
     const id = randomBytes(8).toString('hex')
@@ -512,6 +517,20 @@ export function attachWebSocketTransport(
     },
     sessions,
   }
+}
+
+interface MessageLimits {
+  _receiver: { _maxPayload: number; _extensions: { 'permessage-deflate'?: { _maxPayload: number } } }
+}
+
+// ws has no public way to change the limit of an open socket. Sockets start with the small limit, so if a
+// ws update moves these fields, large messages or connections fail and the limit does not disappear.
+function allowFullMessages(ws: WebSocket): void {
+  // SAFETY: ws 8 sets _receiver when the upgrade completes, before this socket can say hello.
+  const { _receiver: receiver } = ws as WebSocket & MessageLimits
+  const deflate = receiver._extensions['permessage-deflate']
+  receiver._maxPayload = CLIENT_MESSAGE_MAX_BYTES
+  if (deflate) deflate._maxPayload = CLIENT_MESSAGE_MAX_BYTES
 }
 
 function closeForRestart(ws: WebSocket): void {

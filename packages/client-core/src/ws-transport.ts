@@ -641,7 +641,12 @@ export class WsTransport {
 
   private sendRequest(id: string, request: RequestEntry): void {
     request.state = 'sent'
-    this.socket?.rpc(id, request.method, request.args)
+    try {
+      this.socket?.rpc(id, request.method, request.args)
+    } catch (error) {
+      this.requests.delete(id)
+      request.reject?.(error instanceof Error ? error : new Error(String(error)))
+    }
   }
 
   private handleResult({ id, result, error }: RpcResultFrame): void {
