@@ -502,7 +502,6 @@ const foundPlaceRefSchema = z.object({
   path: z.string().min(1).max(4096),
   name: z.string().min(1).max(200),
 }).strict()
-export type FoundPlaceRef = z.infer<typeof foundPlaceRefSchema>
 
 export const integrationFoundTestRequestSchema = z.object({
   foundId: z.string().min(1).max(128),

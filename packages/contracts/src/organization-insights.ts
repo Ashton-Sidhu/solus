@@ -68,7 +68,6 @@ export const organizationInsightsChoiceSchema = z.object({
   label: z.string().nullable(),
   count: z.number().int().nonnegative(),
 })
-export type OrganizationInsightsChoice = z.infer<typeof organizationInsightsChoiceSchema>
 
 export const organizationInsightsSummarySchema = z.object({
   totalCount: z.number().int().nonnegative(),

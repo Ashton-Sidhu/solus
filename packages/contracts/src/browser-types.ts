@@ -442,7 +442,6 @@ export const BROWSER_ANNOTATION_TOOLS = [
   'pick',
   'region',
   'draw',
-  'erase',
 ] as const
 
 export type BrowserAnnotationTool = (typeof BROWSER_ANNOTATION_TOOLS)[number]

@@ -50,12 +50,3 @@ export function parseWorkEmbed(line: string): WorkEmbedReference | null {
   const target = workEmbedTarget(bare[1]!)
   return target ? { ...target, title: '' } : null
 }
-
-export function findWorkEmbeds(markdown: string, type?: WorkEmbedType): WorkEmbedReference[] {
-  const embeds: WorkEmbedReference[] = []
-  for (const line of markdown.split(/\r?\n/)) {
-    const embed = parseWorkEmbed(line)
-    if (embed && (type === undefined || embed.type === type)) embeds.push(embed)
-  }
-  return embeds
-}

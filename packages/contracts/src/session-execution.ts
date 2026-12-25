@@ -4,7 +4,6 @@ import type { SessionStatus } from './types'
 export const sessionExecutionPhaseSchema = z.enum([
   'connecting', 'running', 'background', 'awaiting_input', 'awaiting_plan', 'rate_limited',
 ])
-export type SessionExecutionPhase = z.infer<typeof sessionExecutionPhaseSchema>
 
 export const sessionTurnOutcomeSchema = z.enum(['completed', 'failed', 'interrupted', 'dead'])
 export type SessionTurnOutcome = z.infer<typeof sessionTurnOutcomeSchema>

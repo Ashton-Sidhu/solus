@@ -89,9 +89,6 @@ export interface ModelOptions {
   fastMode: boolean
 }
 
-export type ModelOptionsByProvider = Partial<Record<AgentId, Record<string, ModelOptions>>>
-
-
 export type FontPreferenceKey = 'fontFamily' | 'codeFontFamily' | 'documentFontFamily' | 'promptFontFamily'
 
 export const APP_FONT_PRESETS = ['inter', 'dm-sans', 'system', 'geist', 'lora', 'sf-pro-text', 'sf-mono'] as const satisfies readonly AppFontFamily[]
@@ -501,28 +498,6 @@ export interface PersonalSettingsPatchResult {
   ignored: string[]
 }
 
-
-export const CLIENT_DEVICE_LAYOUT_KEYS = [
-  'zoomFactor',
-  'typographyAdvanced',
-  'keybindings',
-  'sidebarOpen',
-  'projectPanelOpen',
-  'splitProjectPanelOpen',
-  'projectPanelWidth',
-  'splitProjectPanelWidth',
-  'projectPanelCollapsed',
-  'splitProjectPanelCollapsed',
-  'sidebarProjectFilter',
-  'sidebarHiddenHosts',
-  'sidebarPlacesHiddenOnDevice',
-  'lastProject',
-  'skySceneChoice',
-  'showsSidebarSky',
-  'showsDraftMark',
-  'onboardingCompleted',
-  'browserCookiePromptDismissed',
-] as const
 
 export interface DeviceSettings {
   voiceModeEnabled: boolean

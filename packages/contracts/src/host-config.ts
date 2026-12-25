@@ -127,10 +127,6 @@ export const SHARED_HOST_CONFIG_KEYS = [
   'analyticsEnabled',
 ] as const satisfies readonly HostConfigKey[]
 
-export const MACHINE_HOST_CONFIG_KEYS = ['previewTunnelEnabled', 'publicAddress', 'agentAutoUpdates', 'reviewWarmingByProject', 'worktreeCleanupEnabled', 'githubAccounts'] as const satisfies readonly HostConfigKey[]
-
-export type SharedHostConfigKey = (typeof SHARED_HOST_CONFIG_KEYS)[number]
-
 export function sharedHostConfigOf(config: HostConfigPatch | HostConfig): HostConfigPatch {
   const shared: HostConfigPatch = {}
   for (const key of SHARED_HOST_CONFIG_KEYS) {

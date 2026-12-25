@@ -42,12 +42,6 @@ export const shareNamedSubjectSchema = z.discriminatedUnion('kind', [
 ])
 export type ShareNamedSubject = z.infer<typeof shareNamedSubjectSchema>
 
-export const shareSubjectSchema = z.discriminatedUnion('kind', [
-  ...shareNamedSubjectSchema.options,
-  z.object({ kind: z.literal('everyone') }),
-])
-export type ShareSubject = z.infer<typeof shareSubjectSchema>
-
 export const aclEntrySchema = z.object({
   subject: shareNamedSubjectSchema,
   role: shareRoleSchema,
@@ -139,7 +133,6 @@ export function parseCloudShareLink(pathname: string, hash: string): GuestLink |
 }
 
 export const shareLinkRequestSchema = z.object({ shareSecret: z.string().min(1).max(256) })
-export type ShareLinkRequest = z.infer<typeof shareLinkRequestSchema>
 
 export const SHARE_LINK_UNKNOWN = 'SHARE_LINK_UNKNOWN'
 
@@ -156,9 +149,6 @@ export const shareLinkTargetSchema = z.object({
   host: z.object({ hostId: z.string().min(1), routes: z.array(hostRouteSchema) }).nullable(),
 })
 export type ShareLinkTarget = z.infer<typeof shareLinkTargetSchema>
-
-export const SHARE_ERROR_CODES = ['FORBIDDEN', 'NOT_FOUND', 'NOT_SHARED', 'SEAT_REQUIRED', 'HOST_NOT_LINKED'] as const
-export type ShareErrorCode = (typeof SHARE_ERROR_CODES)[number]
 
 export const shareDialogLogSchema = z.object({
   event: z.enum([

@@ -99,13 +99,6 @@ export type SolusThemeVariable =
   | (typeof THEME_TOKENS)[number][1]
   | (typeof LEGACY_THEME_VARS)[number];
 
-export const SOLUS_THEME_VARIABLES: readonly SolusThemeVariable[] = [
-  ...new Set<SolusThemeVariable>([
-    ...THEME_TOKENS.map(([, solusVariable]) => solusVariable),
-    ...LEGACY_THEME_VARS,
-  ]),
-];
-
 export const SOLUS_THEME_SNAPSHOT = {
   light: {
     '--solus-container-bg': '#fffffd',

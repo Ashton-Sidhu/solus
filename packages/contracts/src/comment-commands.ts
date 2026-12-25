@@ -1,6 +1,6 @@
 
 import { z } from 'zod'
-import type { PlanComment, PlanCommentReply, WorkAnnotations } from './types'
+import type { PlanComment, PlanCommentReply } from './types'
 import { sameUser, userKey, type Attribution } from './user'
 
 const commentIdSchema = z.string().min(1)
@@ -51,10 +51,6 @@ export function mayChangeThread(comment: PlanComment, actor: CommentActor): bool
 
 function readerKey(actor: CommentActor): string | null {
   return actor.by.kind === 'user' ? userKey(actor.by.user.id) : null
-}
-
-export function applyWorkCommand(annotations: WorkAnnotations, command: WorkCommentCommand, actor: CommentActor): WorkAnnotations {
-  return { ...annotations, comments: applyCommentCommand(annotations.comments, command, actor) }
 }
 
 export function applyCommentCommand(comments: readonly PlanComment[], command: WorkCommentCommand, actor: CommentActor): PlanComment[] {

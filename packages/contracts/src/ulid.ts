@@ -1,7 +1,6 @@
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 const MAX_TIMESTAMP = 0xffffffffffff
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/
 
 function encode(value: bigint, length: number): string {
   let encoded = ''
@@ -22,8 +21,4 @@ export function ulid(timestamp = Date.now()): string {
   for (const byte of random) randomness = (randomness << 8n) | BigInt(byte)
 
   return encode(BigInt(timestamp), 10) + encode(randomness, 16)
-}
-
-export function isUlid(value: string): boolean {
-  return ULID_PATTERN.test(value)
 }

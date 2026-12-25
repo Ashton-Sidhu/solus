@@ -52,7 +52,6 @@ export const appBuildSchema = z.object({
   ui: z.string().nullable(),
   migrations: z.array(appMigrationSchema).max(1000),
 })
-export type AppBuildPayload = z.infer<typeof appBuildSchema>
 
 export const appVersionPushSchema = z.object({
   app: z.object({

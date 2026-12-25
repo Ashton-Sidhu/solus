@@ -93,7 +93,6 @@ export const managedHostSettingsSchema = z.object({
 }).partial().strict()
 export type ManagedHostSettings = z.output<typeof managedHostSettingsSchema>
 export type ManagedHostKey = keyof ManagedHostSettings
-export const MANAGED_HOST_KEYS: ManagedHostKey[] = managedHostSettingsSchema.keyof().options
 
 const envNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
 

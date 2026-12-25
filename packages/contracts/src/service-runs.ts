@@ -161,7 +161,6 @@ export const startRunRequestSchema = z.object({
   metadata: runMetadataSchema.default({}).meta({ description: 'Solus gives it back with the run and does not use it.' }),
 }).strict()
 export type StartRunRequest = z.output<typeof startRunRequestSchema>
-export type StartRunInput = z.input<typeof startRunRequestSchema>
 
 export const hostRunRequestSchema = startRunRequestSchema.omit({ hostId: true, startWithinSeconds: true })
 export type HostRunRequest = z.output<typeof hostRunRequestSchema>

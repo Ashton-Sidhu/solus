@@ -26,7 +26,6 @@ export interface SolusEventMap {
   model_changed: { via?: Via }
   diff_feedback_submitted: {}
   route_viewed: { route: string; via?: Via }
-  overlay_opened: { overlay_id: string }
   client_connected: { attempt?: number }
   client_reconnected: { attempt?: number }
   push_permission_result: { granted: boolean }

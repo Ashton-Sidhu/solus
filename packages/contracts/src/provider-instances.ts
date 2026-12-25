@@ -25,7 +25,6 @@ export const customProviderModelSchema = z.object({
   defaultContextWindow: z.number().int().positive().max(100_000_000),
   supportsFastMode: z.boolean(),
 }).strict()
-export type CustomProviderModel = z.infer<typeof customProviderModelSchema>
 
 export const claudeAutoMemorySchema = z.enum(['default', 'off'])
 export type ClaudeAutoMemory = z.infer<typeof claudeAutoMemorySchema>

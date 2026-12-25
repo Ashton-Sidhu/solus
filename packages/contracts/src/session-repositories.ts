@@ -61,7 +61,6 @@ export type SessionCodeUrlResponse = z.infer<typeof sessionCodeUrlResponseSchema
 export const sessionCodeObjectKeySchema = z.string()
   .regex(/^sessions\/(?:person|organization):[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*\/[a-f0-9]{64}$/)
 export const sessionCodeObjectParamsSchema = z.object({ key: sessionCodeObjectKeySchema, token: z.string().min(1) })
-export type SessionCodeObjectParams = z.infer<typeof sessionCodeObjectParamsSchema>
 export const sessionCodeObjectRefusalSchema = z.strictObject({ code: z.enum(['forbidden', 'bad_digest', 'not_found']) })
 export type SessionCodeObjectRefusal = z.infer<typeof sessionCodeObjectRefusalSchema>
 

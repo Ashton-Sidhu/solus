@@ -110,7 +110,6 @@ export function agentProfileByteLength(profile: AgentProfile): number {
 }
 
 export const agentProfileSourceSchema = z.enum(['computer', 'account'])
-export type AgentProfileSource = z.infer<typeof agentProfileSourceSchema>
 
 export const agentProfileSkipSchema = z.object({
   provider: seatProviderSchema.optional(),

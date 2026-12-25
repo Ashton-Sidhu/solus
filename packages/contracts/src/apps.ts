@@ -63,28 +63,12 @@ export type AppCallTarget =
   | { kind: 'desktop'; operation: AppDesktopOperation }
   | { kind: 'operation'; name: string }
 
-export function appStorageCallName(operation: AppStorageOperation): string {
-  return `${APP_STORAGE_CALL_PREFIX}${operation}`
-}
-
 export function appOperationCallName(name: string): string {
   return `${APP_OPERATION_CALL_PREFIX}${name}`
 }
 
 export function appFileCallName(operation: AppFileOperation): string {
   return `${APP_FILES_CALL_PREFIX}${operation}`
-}
-
-export function appClientCallName(operation: AppClientOperation): string {
-  return `${APP_CLIENT_CALL_PREFIX}${operation}`
-}
-
-export function appConfigCallName(operation: AppConfigOperation): string {
-  return `${APP_CONFIG_CALL_PREFIX}${operation}`
-}
-
-export function appModelCallName(operation: AppModelOperation): string {
-  return `${APP_MODELS_CALL_PREFIX}${operation}`
 }
 
 export function parseAppCallName(name: string): AppCallTarget | null {
@@ -165,7 +149,6 @@ export const appWorkflowDeclarationSchema = z.object({
   description: z.string().max(1000).default(''),
   input: appJsonSchemaSchema,
 })
-export type AppWorkflowDeclaration = z.infer<typeof appWorkflowDeclarationSchema>
 
 const appInputSchema = z.record(z.string(), z.json())
 
@@ -185,7 +168,6 @@ const appSignalNotificationSchema = z.object({
     resolves: z.boolean().default(false),
   })).max(APP_NOTIFICATION_ACTIONS_MAX, `A notification has at most ${APP_NOTIFICATION_ACTIONS_MAX} actions.`).default([]),
 })
-export type AppSignalNotification = z.infer<typeof appSignalNotificationSchema>
 
 export const appSignalDeclarationSchema = z.object({
   name: appSignalNameSchema,
@@ -214,7 +196,6 @@ export const appSecretDeclarationSchema = z.object({
   label: z.string().min(1).max(80),
   description: z.string().max(500).default(''),
 })
-export type AppSecretDeclaration = z.infer<typeof appSecretDeclarationSchema>
 
 export type AppConfigValue = string | number | boolean
 

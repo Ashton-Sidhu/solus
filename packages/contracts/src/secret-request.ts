@@ -42,10 +42,6 @@ export function secretFieldLabel(prompt: SecretRequestPrompt): string {
   return prompt.optional ? `${prompt.name} (optional)` : prompt.name
 }
 
-export function isSecretRequest(request: QuestionRequest): boolean {
-  return request.kind === 'secret'
-}
-
 export function secretRequestPrompts(request: Pick<QuestionRequest, 'questions' | 'message'>): SecretRequestPrompt[] {
   const fallbackReason = request.message?.trim() || 'The agent did not say why it asks.'
   if (!request.questions.length) return [{ name: 'A secret', reason: fallbackReason, delivery: 'ref', vault: false }]

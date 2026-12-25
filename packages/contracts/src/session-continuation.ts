@@ -14,8 +14,6 @@ export type SessionContinuation =
   | { state: 'continued'; targetHostId: string; targetLabel: string; at: number }
   | { state: 'failed'; targetHostId: string; targetLabel: string; reason: SessionContinuationFailure; message: string }
 
-export type SessionContinuationState = SessionContinuation['state']
-
 export interface SessionContinuationTarget {
   hostId: string
   label: string
@@ -85,4 +83,3 @@ export function continueHostOutcome(
   const label = targets.find((target) => target.hostId === answer.hostId)?.label ?? answers[CONTINUE_HOST_LABEL_KEY] ?? answer.hostId
   return { kind: 'chosen', label }
 }
-

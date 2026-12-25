@@ -114,10 +114,6 @@ export function notRunningText(name: string, hostLabel: string): string {
   return `${name} is not running on ${hostLabel}. Start it, and its tools show here.`
 }
 
-export function projectOnlyLabel(projectName: string): string {
-  return `Only in ${projectName}`
-}
-
 export function projectCommandWarning(projectName: string): string {
   return `This command comes from a file in the repository ${projectName}. Read it before you add it.`
 }

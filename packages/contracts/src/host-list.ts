@@ -44,4 +44,3 @@ export const accountHostListPatchRequestSchema = z.object({
   set: hostListSchema,
   reset: z.array(hostListKeySchema).max(HOST_LIST_MAX_ENTRIES).default([]),
 }).strict()
-export type AccountHostListPatchRequest = z.input<typeof accountHostListPatchRequestSchema>
