@@ -35,7 +35,6 @@ function shortcutKey(target: AppShortcutTarget): string {
 export class AppShortcutsStore {
   private shortcuts = $state<AppShortcutView[]>([])
   private readError = $state<string | null>(null)
-  readonly isAvailable: boolean
   private firstRead: Promise<void> | null = null
   private isFollowingChanges = false
   private readonly changes = new SvelteMap<string, AppShortcutChange>()
@@ -44,8 +43,11 @@ export class AppShortcutsStore {
     private readonly api: Partial<AppShortcutsApi> = localApi,
     private readonly drawIcon: (source: AppShortcutIconSource) => Promise<ArrayBuffer> = appShortcutIconPng,
     private readonly icons: Pick<AppIconsStore, 'svgFor'> = appIconsStore,
-  ) {
-    this.isAvailable = api.appShortcuts !== undefined
+  ) {}
+
+  // Read on each use: this module can load before the desktop bridge is installed.
+  get isAvailable(): boolean {
+    return this.api.appShortcuts !== undefined
   }
 
   start(): void {

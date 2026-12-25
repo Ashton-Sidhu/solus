@@ -6,12 +6,14 @@ type AppPermissionsApi = Pick<NativeSolusAPI, 'appPermissions' | 'setAppPermissi
 
 export class AppPermissionsStore {
   apps = $state<AppPermissionsView[]>([])
-  readonly isAvailable: boolean
   private hasStarted = false
   private reads = 0
 
-  constructor(private readonly api: Partial<AppPermissionsApi> = localApi) {
-    this.isAvailable = api.appPermissions !== undefined
+  constructor(private readonly api: Partial<AppPermissionsApi> = localApi) {}
+
+  // Read on each use: this module can load before the desktop bridge is installed.
+  get isAvailable(): boolean {
+    return this.api.appPermissions !== undefined
   }
 
   start(): void {

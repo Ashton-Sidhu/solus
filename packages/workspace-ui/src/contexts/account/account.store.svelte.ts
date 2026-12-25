@@ -7,7 +7,10 @@ import { createSubscriber } from 'svelte/reactivity'
 import { askBeforeDiscardingUnsent } from '../works/work-live-discard'
 
 class AccountStore {
-  readonly isAvailable = localApi.accountState !== undefined
+  // Read on each use: this module can load before the desktop bridge is installed.
+  get isAvailable(): boolean {
+    return localApi.accountState !== undefined
+  }
   cloudAddress = $state<CloudAddressState | null>(null)
   private hasStarted = false
   private isSigningIn = false
