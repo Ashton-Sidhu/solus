@@ -91,7 +91,13 @@ export class DeviceAgentBridge {
 
   async start(): Promise<string> {
     if (this.server) return this.baseUrl!
-    const server = createServer((req, res) => { void this.handle(req, res) })
+    const server = createServer((req, res) => {
+      this.handle(req, res).catch((error) => {
+        log.warn('device_agent_bridge_request_failed', { error: error instanceof Error ? error.message : String(error) })
+        if (res.headersSent) res.destroy()
+        else res.writeHead(500).end()
+      })
+    })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(0, '127.0.0.1', () => resolve())
