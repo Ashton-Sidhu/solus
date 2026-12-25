@@ -4,7 +4,6 @@ import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/
 import { readThroughPrompt } from './lib/older-history'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
-import type { IssueSnapshot } from '@solus/contracts/task-types'
 import { directReviewRequest, type DirectReviewRequest } from '@solus/client-core/direct-review-command'
 import { parseReviewCommand } from '@solus/contracts/review'
 import { DirectReview, type ReviewSettings } from './lib/direct-review'
@@ -23,11 +22,11 @@ import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
 import { sameHostPath } from '@solus/contracts/host-path'
-import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
-import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
+import { isSessionBusyStatus, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
+import { isTaskFolderPath, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
-import { isPermissionModeAbove, isPolicyRefusalCode, type PolicyRefusalCode } from '@solus/contracts/policy'
+import { isPermissionModeAbove } from '@solus/contracts/policy'
 import { resourceAllows } from '@solus/contracts/permissions'
 import type { HostConnection } from '../hosts/host-connections'
 import { userKey, type User, type UserId } from '@solus/contracts/user'
@@ -48,8 +47,6 @@ import { queuedMessageAttachments, uploadedMessageAttachments, type MessageAttac
 import { newSessionModel, rememberedFastMode, savedSessionModel, selectModel, supportedPermissionMode, supportsFastMode, type AgentCapabilities } from './lib/run-settings'
 import { attachmentSizeProblem, composePrompt, uploadAttachment, type AttachmentIo, type PickedFile, type UploadedAttachment } from './lib/attachments'
 import { hasHostCapability } from '@solus/client-core/host-capabilities'
-import type { ClipboardAttachmentRef } from '@solus/client-core/attachment-clipboard'
-import { referencedAttachments, refsOnHost } from './lib/pasted-attachments'
 import type { AgentPlanAwaiting } from './lib/agent-plans'
 import { RequestAnswers } from './lib/pending-requests'
 import { TranscriptModel, type TranscriptChanges, type TranscriptItem } from './lib/transcript-model'
@@ -61,18 +58,13 @@ import { parseAgentAuthCommand } from '@solus/contracts/agent-auth'
 import { mayWorkLocallyDuringSetup } from '@solus/contracts/setup-card'
 import { seatProviderSchema } from '@solus/contracts/seats'
 import { AgentAuthFlow } from './agent-auth-flow'
-import { resourceAttachRequest, type AttachedIntegrationResource, type Integration, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded } from '@solus/contracts/integration-types'
-import { resourceAttachments } from './lib/resource-attachments'
-import { Listeners } from '../../lib/listeners'
-import { SessionSuggestionsFeed } from './session-suggestions'
 import { McpTasksFeed, ResourceWatchesFeed } from './session-records-feed'
-import { loweredPermissionMode, workPolicy } from '../policy/lib/policy-view'
+import { workPolicy } from '../policy/lib/policy-view'
 import { sessionSyncEnd } from '@solus/client-core/session-sync-card'
-import { SESSION_DIVERGED } from '@solus/contracts/session-repositories'
 import type { SessionRunHosts } from '../threads/session-run-hosts'
 import type { CloudHistory } from '../threads/cloud-history'
 import { sessionCloudReadFailure, type SessionCloudReadStatus } from '@solus/client-core/session-cloud-read'
-import type { SessionContinuation, SessionContinuationTarget } from '@solus/contracts/session-continuation'
+import type { SessionContinuation } from '@solus/contracts/session-continuation'
 
 
 export type ConversationPhase =
@@ -95,14 +87,13 @@ export interface ConversationDeps {
   accountScope?: string
   sessionCache?: ReturnType<MobileSessionCache["forHost"]>
   connection: HostConnection
-  taskApi?(hostId: string): SolusAPI
   outbox: SendOutbox
   runSettings(): Promise<RunSettings>
   reviewSettings(): ReviewSettings
   organizationId(): string | null
   uuid(): string
   attachmentIo?: AttachmentIo
-  runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
+  runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened'>
   cloudHistory?: Pick<CloudHistory, 'read' | 'readCached' | 'isCopy' | 'readOlder' | 'workDetails' | 'find' | 'noteFindWindow'>
   onChange(changes: TranscriptChanges): void
 }
@@ -162,12 +153,6 @@ export class ConversationController {
     return [...this.failedUploads].map(([id, failure]) => ({ id, ...failure }))
   }
 
-  private taskBinding: { taskId: string; hostId: string } | null = null
-  bindTask(taskId: string, hostId: string): void {
-    if (this.started) throw new Error('A started session keeps its task.')
-    this.taskBinding = { taskId, hostId }
-  }
-
   model: TranscriptModel
   private flushedModel: TranscriptModel | null = null
   private retained = false
@@ -192,15 +177,10 @@ export class ConversationController {
   queue: SessionQueueSnapshot = { held: false, entries: [] }
   threadProvider: AgentId | null
   readonly auth: AgentAuthFlow
-  connectNeeded: readonly IntegrationConnectNeeded[] = []
-  customServerNeeded: IntegrationCustomServerNeeded | null = null
-  readonly connectNeededChanges = new Listeners()
-  readonly suggestions: SessionSuggestionsFeed
   readonly mcpTasks: McpTasksFeed
   readonly resourceWatches: ResourceWatchesFeed
   agents: readonly AgentMetadata[] | null = null
   private modelPicked = false
-  private readonly policyRefusals = new Map<string, PolicyRefusalCode>()
   runOptionsLoaded: Promise<void> = Promise.resolve()
   get hasStarted(): boolean { return this.started }
   private review: DirectReview | null = null
@@ -225,8 +205,6 @@ export class ConversationController {
   private carried: TranscriptModel | null
   private openedOnHost = false
   private awaitsHostCopy = false
-  private reloadsWhenCurrent = false
-  isSessionDiverged = false
   continuation: SessionContinuation | null = null
   cloudRead: SessionCloudReadStatus = { kind: 'idle' }
   private hasHostHistory = false
@@ -251,8 +229,6 @@ export class ConversationController {
       this.flush()
     } })
     this.cleanups.push(() => this.auth.close())
-    this.suggestions = new SessionSuggestionsFeed(connection, () => this.run.sessionId, () => this.context())
-    this.cleanups.push(() => this.suggestions.close())
     this.mcpTasks = new McpTasksFeed(connection, () => this.run.sessionId)
     this.resourceWatches = new ResourceWatchesFeed(connection, () => this.run.sessionId)
     this.cleanups.push(() => this.mcpTasks.close(), () => this.resourceWatches.close())
@@ -263,14 +239,6 @@ export class ConversationController {
         if (this.held) this.bufferedCursor = payload.cursor
         else this.appliedCursor = payload.cursor
       }
-    }))
-    this.cleanups.push(connection.events.subscribe('integration.connectNeeded', (payload) => {
-      if (payload.sessionId === this.run.sessionId) this.askToConnect(payload)
-    }))
-    this.cleanups.push(connection.events.subscribe('integration.customServerNeeded', (payload) => {
-      if (payload.sessionId !== this.run.sessionId) return
-      this.customServerNeeded = payload
-      this.connectNeededChanges.notify()
     }))
     this.cleanups.push(connection.events.subscribe('session.errorReceived', (payload) => {
       if (payload.sessionId !== this.run.sessionId) return
@@ -323,31 +291,12 @@ export class ConversationController {
     }))
   }
 
-  dismissConnectNeeded(): void {
-    this.connectNeeded = []
-    this.customServerNeeded = null
-    this.connectNeededChanges.notify()
-  }
-
-  customServerAdded(integration: Pick<Integration, 'id' | 'name'>): void {
-    const sessionId = this.customServerNeeded?.sessionId
-    this.customServerNeeded = null
-    if (sessionId && !this.connectNeeded.some((open) => open.integrationId === integration.id)) {
-      this.connectNeeded = [...this.connectNeeded, { integrationId: integration.id, integrationName: integration.name, sessionId }]
-    }
-    this.connectNeededChanges.notify()
-  }
-
   get hostId(): string {
     return this.target.hostId
   }
 
   get showsHostConversation(): boolean {
     return this.hasHostHistory || (this.carried !== null && !this.deps.cloudHistory?.isCopy(this.carried))
-  }
-
-  get hostHasNoCopy(): boolean {
-    return this.awaitsHostCopy
   }
 
   get mayDrive(): boolean {
@@ -377,10 +326,6 @@ export class ConversationController {
 
   remindRequest(questionId: string): Promise<boolean> {
     return this.deps.connection.api.sessionRequestRemind(this.run.sessionId, questionId)
-  }
-
-  get mayEdit(): boolean {
-    return resourceAllows({ role: this.target.record?.role }, 'edit')
   }
 
   get isDraftSession(): boolean {
@@ -488,17 +433,6 @@ export class ConversationController {
     return workPolicy(this.deps.connection.facts.value('policy'), this.target.record?.organizationId ?? this.run.organizationId)
   }
 
-  lowerModeFor(clientPromptId: string): PermissionMode | null {
-    return this.policyRefusals.get(clientPromptId) === 'PERMISSION_MODE_ABOVE_LIMIT' ? loweredPermissionMode(this.policy, this.run.permissionMode) : null
-  }
-
-  async lowerModeAndRetry(clientPromptId: string): Promise<void> {
-    const mode = this.lowerModeFor(clientPromptId)
-    if (!mode) return
-    this.updateRun({ permissionMode: mode })
-    await this.retry(clientPromptId)
-  }
-
   capabilitiesOf(provider: AgentId): AgentCapabilities {
     return this.agents?.find((agent) => agent.id === provider)?.capabilities
   }
@@ -519,7 +453,6 @@ export class ConversationController {
         this.releaseEvents(afterEvent)
         this.phase = { kind: 'ready' }
         this.flush(true)
-        void this.suggestions.refresh()
         void this.mcpTasks.refresh()
         void this.resourceWatches.refresh()
         void this.drainOutbox()
@@ -610,7 +543,6 @@ export class ConversationController {
       this.applyWatch(watched)
       this.phase = { kind: 'ready' }
       if (this.started) {
-        void this.suggestions.refresh()
         void this.mcpTasks.refresh()
         void this.resourceWatches.refresh()
       }
@@ -656,17 +588,6 @@ export class ConversationController {
     else if (!this.run.preferredModel) Object.assign(this.run, newSessionModel(this.run.provider, this.settings, this.agents?.find((agent) => agent.id === this.run.provider)))
     else this.run.fastMode = rememberedFastMode(this.run.provider, this.run.preferredModel, this.settings)
     this.settleRun()
-  }
-
-  async checkForNewModels(): Promise<void> {
-    const { connection } = this.deps
-    const status = await connection.api.modelProfilesCheck().catch(() => null)
-    if (!status || this.closed) return
-    replaceModelProfiles(status.profiles)
-    const agents = await hostAgents(connection)
-    if (!agents || this.closed) return
-    this.agents = agents.map((agent) => agentForProject(agent, this.agentProject))
-    this.flush(true)
   }
 
   private async loadRunOptions(generation: number): Promise<void> {
@@ -1153,7 +1074,7 @@ export class ConversationController {
       text: prompt,
       enqueuedAt: Date.now(),
       accountScope: this.deps.accountScope,
-      payload: { ...composed, issueId: this.taskBinding?.taskId, taskHostId: this.taskBinding?.hostId, displayPrompt: prompt, delivery: this.queue.entries.length ? 'queue' : busy ? delivery ?? 'steer' : undefined,
+      payload: { ...composed, displayPrompt: prompt, delivery: this.queue.entries.length ? 'queue' : busy ? delivery ?? 'steer' : undefined,
         queueAttachments: attachments.map((attachment) => ({ id: attachment.id, type: attachment.kind, name: attachment.name,
           hostPath: attachment.hostPath, mimeType: attachment.mimeType, size: attachment.size })),
         queueComposer,
@@ -1362,51 +1283,11 @@ export class ConversationController {
     }
   }
 
-  async attachHostFiles(refs: readonly ClipboardAttachmentRef[]): Promise<boolean> {
-    if (!refsOnHost(refs, this.hostId)) return false
-    if (refs.some((ref) => ref.type === 'image')
-      && !hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'attachUpload')) return false
-    if (this.closed) return false
-    const added = referencedAttachments(refs, this.deps.uuid)
-    this.attachments = [...this.attachments, ...added]
-    this.attachmentOrder = [...this.attachmentOrder, ...added.map((file) => file.id)]
-    this.flush(true)
-    return true
-  }
-
   async securePastedKey(value: string): Promise<string> {
     if (!hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'pastedSecretFiles')) {
       throw new Error('This host cannot secure pasted keys. Update the host, or paste the keys as text.')
     }
     return (await this.deps.connection.api.secretStorePasted(this.uploadContext(), value)).file
-  }
-
-  askToConnect(request: IntegrationConnectNeeded): void {
-    const asked = this.connectNeeded.some((open) => open.integrationId === request.integrationId)
-    this.connectNeeded = asked
-      ? this.connectNeeded.map((open) => (open.integrationId === request.integrationId ? request : open))
-      : [...this.connectNeeded, request]
-    this.connectNeededChanges.notify()
-  }
-
-  attachResource(resource: AttachedIntegrationResource): void {
-    const name = resource.title ?? resource.name
-    const landed: Promise<UploadedAttachment | null> = Promise.resolve().then(async () => {
-      try {
-        const read = resourceAttachments(await this.deps.connection.api.integrationResourceAttach(this.uploadContext(), resourceAttachRequest(resource)))
-        if (!this.closed && this.uploads.includes(upload)) this.attachments = [...this.attachments, ...read]
-        return read[0] ?? null
-      } catch (error) {
-        this.model.addNotice(`Could not read ${name}: ${error instanceof Error ? error.message : String(error)}`, 'error')
-        return null
-      } finally {
-        this.uploads = this.uploads.filter((each) => each !== upload)
-        this.flush(true)
-      }
-    })
-    const upload: InFlightUpload = { landed }
-    this.uploads = [...this.uploads, upload]
-    this.flush(true)
   }
 
   removeAttachment(id: string): void {
@@ -1462,11 +1343,6 @@ export class ConversationController {
     await this.callWithContext((ctx) => this.deps.connection.api.retry(ctx, { prompt: '' }))
   }
 
-  async continuationTargets(): Promise<SessionContinuationTarget[]> {
-    const { targets } = await this.deps.connection.api.sessionContinuationTargets({ sessionId: this.run.sessionId })
-    return targets
-  }
-
   async continueOnHost(targetHostId: string): Promise<void> {
     this.continuation = await this.deps.connection.api.sessionContinue({ sessionId: this.run.sessionId, targetHostId })
     this.flush(true)
@@ -1482,13 +1358,6 @@ export class ConversationController {
     await this.deps.connection.api.sessionContinuationDismiss({ sessionId: this.run.sessionId })
     if (this.continuation?.state === 'failed' || this.continuation?.state === 'continued') this.continuation = null
     this.flush(true)
-  }
-
-  discard(clientPromptId: string): void {
-    this.policyRefusals.delete(clientPromptId)
-    this.deps.outbox.remove(this.outboxKey, clientPromptId)
-    this.model.markDelivery(clientPromptId, 'failed', 'Not sent.')
-    this.flush()
   }
 
   updateRun(change: { model?: string; reasoningEffort?: ReasoningEffort; permissionMode?: PermissionMode; fastMode?: boolean }): boolean {
@@ -1508,15 +1377,6 @@ export class ConversationController {
     const previous = this.queue
     const snapshot = await this.deps.connection.api.sessionQueueChange(this.context(), mutation)
     if (this.closed || this.queue !== previous) return
-    this.queue = snapshot
-    this.model.setQueued(snapshot.entries)
-    this.flush(true)
-  }
-
-  async refreshQueue(): Promise<void> {
-    const queue = this.queue
-    const snapshot = await this.deps.connection.api.sessionQueue(this.context())
-    if (this.queue !== queue || this.closed) return
     this.queue = snapshot
     this.flush(true)
   }
@@ -1709,10 +1569,6 @@ export class ConversationController {
     this.flush()
   }
 
-  async rateLimitDecision(action: 'send_now' | 'stop' | 'wait'): Promise<void> {
-    await this.callWithContext((ctx) => this.deps.connection.api.rateLimitDecision(ctx, action))
-  }
-
   retain(): void {
     this.retained = true
     // A reader can be replaced in the same React commit.
@@ -1771,7 +1627,6 @@ export class ConversationController {
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
       this.queue = { held: event.held, entries: event.entries }
-      this.model.setQueued(event.entries)
     }
     if (event.type === 'activity' && event.activity.kind === 'agent_switched') this.followThread(event.activity.provider, event.activity.model)
     if (event.type === 'turn_settled' && !this.settledTurnIds.has(event.turnId)) {
@@ -1843,19 +1698,6 @@ export class ConversationController {
 
   private followStatusCard(card: StatusCardState): void {
     if (sessionSyncEnd(card, this.run.sessionId) === 'done') this.adoptHostHistory()
-    if (card.promptRefusalCode === SESSION_DIVERGED) this.noteSessionDiverged()
-  }
-
-  private noteSessionDiverged(): void {
-    if (this.isSessionDiverged) return
-    this.isSessionDiverged = true
-    this.flush(true)
-  }
-
-  async takeNewerCopy(): Promise<void> {
-    this.reloadsWhenCurrent = true
-    const result = await this.deps.runHosts?.prepareNewerCopy(this.run.sessionId, this.hostId)
-    if (result?.state === 'current') this.adoptHostHistory()
   }
 
   private acceptWatch(generation: number, connectionGeneration: number): void {
@@ -1935,7 +1777,6 @@ export class ConversationController {
       this.model.setRateLimit(runtime.rateLimitInfo)
       this.model.setBackgroundWorkRunning(!!runtime.backgroundWorkRunning, runtime.backgroundTaskIds, runtime.backgroundTasks)
       this.queue = { held: runtime.queuedPrompts.some((entry) => entry.held), entries: runtime.queuedPrompts }
-      this.model.setQueued(runtime.queuedPrompts.map((queued) => ({ queueId: queued.queueId, text: queued.text, clientPromptId: queued.clientPromptId })))
       if (runtime.modelConfig && !isHandoffPending(this.threadProvider, this.run.provider)) {
         this.run.preferredModel = runtime.modelConfig.modelId
         this.run.reasoningEffort = runtime.modelConfig.reasoningEffort
@@ -1969,22 +1810,9 @@ export class ConversationController {
         this.flush()
         if (!this.watching) this.watchBeside()
         const ctx = this.context()
-        this.policyRefusals.delete(record.clientPromptId)
-        const taskId = record.payload?.issueId
-        const taskHostId = record.payload?.taskHostId
-        const isRemoteTask = !!taskHostId && taskHostId !== this.target.hostId
-        const taskApi = taskId && taskHostId ? isRemoteTask ? this.deps.taskApi?.(taskHostId) : this.deps.connection.api : null
-        if (taskId && !taskApi) throw new Error('The task host is unavailable.')
-        let taskSnapshot: IssueSnapshot | undefined
-        if (taskId && taskApi && !this.started) {
-          const prepared = await taskApi.issuesPrepareForSession({ issueId: taskId, includeSnapshot: isRemoteTask })
-          if (!prepared.task) throw new Error('The task is unavailable. Open it again before starting this session.')
-          taskSnapshot = prepared.snapshot ?? undefined
-        } else if (taskId && taskApi && isRemoteTask) taskSnapshot = await taskApi.issuesSnapshot(taskId)
         if (this.closed) throw new TransportDisconnectedError()
         const result = await this.deps.connection.api.prompt(ctx, {
           ...this.deps.runHosts?.promptFields(this.run.sessionId, this.hostId),
-          issueId: taskId, taskSnapshot,
           prompt: record.payload?.prompt ?? record.text,
           displayPrompt: record.payload?.displayPrompt ?? record.text,
           clientPromptId: record.clientPromptId,
@@ -1994,13 +1822,7 @@ export class ConversationController {
           queueAttachments: record.payload?.queueAttachments,
           queueAttachmentContext: record.payload?.queueAttachmentContext,
           queueComposer: record.payload?.queueComposer,
-        }).catch((error: unknown) => {
-          const code = error instanceof Error ? rpcErrorCode(error) : null
-          if (code && isPolicyRefusalCode(code)) this.policyRefusals.set(record.clientPromptId, code)
-          if (code === SESSION_DIVERGED) this.noteSessionDiverged()
-          throw error
         })
-        if (taskId && taskApi && isRemoteTask) await taskApi.issuesLinkSession(taskId, this.run.sessionId, 'working', taskHostId === this.target.hostId ? null : { serverId: this.target.hostId, provider: this.run.provider, projectRoot: this.run.workingDirectory })
         this.started = true
         this.run.worktreeBaseBranch = null
         this.run.worktreeRepositories = null
@@ -2025,12 +1847,8 @@ export class ConversationController {
   }
 
   private adoptHostHistory(): void {
-    if ((!this.carried && !this.awaitsHostCopy && !this.reloadsWhenCurrent) || this.closed) return
+    if ((!this.carried && !this.awaitsHostCopy) || this.closed) return
     this.carried = null
-    if (this.reloadsWhenCurrent) {
-      this.reloadsWhenCurrent = false
-      this.isSessionDiverged = false
-    }
     void this.load()
   }
 
@@ -2102,10 +1920,6 @@ export class ConversationController {
 
   async addRepositoryWorktree(repositoryPath: string): Promise<void> {
     await this.changeSessionFolders((api, sessionId) => api.sessionAddRepositoryWorktree(sessionId, repositoryPath))
-  }
-
-  worktreeCandidates(): Promise<ProjectMemberFolder[]> {
-    return this.deps.connection.api.sessionWorktreeCandidates(this.run.sessionId)
   }
 
   async trackFolderWithGit(path: string): Promise<void> {

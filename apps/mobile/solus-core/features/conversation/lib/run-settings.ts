@@ -1,14 +1,11 @@
-import { z } from 'zod'
 import { providerDefaultModel } from '@solus/contracts/provider-model-settings'
 import { modelProfileForAgent } from '@solus/contracts/provider-instance-models'
 import {
-  agentIdSchema,
   defaultContextWindowFor,
   isLegacyModel,
   MODEL_PROFILES,
   PERMISSION_MODES,
   REASONING_EFFORT_LABELS,
-  reasoningEffortSchema,
   runtimeModelVariant,
   type AgentId,
   type AgentMetadata,
@@ -44,18 +41,6 @@ export interface ModelSelection {
   contextWindow: number | null
   fastMode: boolean
 }
-
-export interface DraftModelSelection extends ModelSelection {
-  provider: AgentId
-}
-
-export const draftModelSelectionSchema = z.object({
-  provider: agentIdSchema,
-  preferredModel: z.string().min(1).nullable(),
-  reasoningEffort: reasoningEffortSchema,
-  contextWindow: z.number().int().positive().nullable(),
-  fastMode: z.boolean(),
-}) satisfies z.ZodType<DraftModelSelection>
 
 export type AgentCapabilities = AgentMetadata['capabilities']
 

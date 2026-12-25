@@ -14,7 +14,7 @@ import type { AgentCapabilities } from './lib/run-settings'
 import { isHandoffPending } from './lib/provider-handoff'
 import type { AgentPlanAwaiting } from './lib/agent-plans'
 import type { HistoryMeta } from './lib/history-meta'
-import type { OrderChange, PendingPermission, PendingQuestion, QueuedPrompt, TranscriptItem } from './lib/transcript-model'
+import type { OrderChange, PendingPermission, PendingQuestion, TranscriptItem } from './lib/transcript-model'
 
 export interface FeedChange {
   readonly order: OrderChange | null
@@ -33,7 +33,6 @@ export interface ConversationMeta {
   permissions: readonly PendingPermission[]
   questions: readonly PendingQuestion[]
   rateLimit: RateLimitInfo | null
-  queued: readonly QueuedPrompt[]
   optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
   queue: SessionQueueSnapshot
   hasUnsentPrompts: boolean
@@ -50,11 +49,9 @@ export interface ConversationMeta {
   failedAttachments: ConversationController['failedAttachments']
   uploading: number
   handoffPending: boolean
-  isSessionDiverged: boolean
   continuation: SessionContinuation | null
   cloudRead: SessionCloudReadStatus
   showsHostConversation: boolean
-  hostHasNoCopy: boolean
   sessionFolders: readonly SessionFolder[]
   run: { workingDirectory: string; title: ConversationController['run']['title']; provider: AgentId; model: string | null; reasoningEffort: ReasoningEffort; fastMode: boolean; permissionMode: PermissionMode; worktreeBaseBranch: string | null; checkoutBranch: string | null; checkoutWorktree: string | null; projectRoot: string; projectDirectory: string; projectId: string | null; isProjectPicked: boolean; worktreeRepositories: readonly string[] | null }
   runOptions: {
@@ -72,16 +69,12 @@ export class ConversationStore {
   private readonly feedListeners = new Set<(change: FeedChange) => void>()
   private readonly itemListeners = new Map<string, Set<() => void>>()
   private readonly quoteListeners = new Set<(text: string) => void>()
-  private readonly remarkListeners = new Set<(remarks: readonly string[]) => void>()
-  private readonly hostChoiceListeners = new Set<() => void>()
   private metaSnapshot: ConversationMeta
   private readonly pendingItemIds = new Set<string>()
   private itemFrame: number | null = null
   private feedValue: ConversationFeed | null = null
   private readonly isLiveAppHeld: (toolId: string) => boolean
   liveSince = 0
-  scrollOffset = 0
-  readerAtEnd = true
   readonly closedMcpApps = new Set<string>()
   readonly mcpAppHeights = new Map<string, number>()
   readonly mcpAppContexts = new Map<string, string>()
@@ -200,29 +193,7 @@ export class ConversationStore {
     return () => { this.quoteListeners.delete(listener) }
   }
 
-  returnRemarksToDraft = (remarks: readonly string[]): void => {
-    for (const listener of Array.from(this.remarkListeners)) listener(remarks)
-  }
-
-  onRemarksReturned(listener: (remarks: readonly string[]) => void): () => void {
-    this.remarkListeners.add(listener)
-    return () => { this.remarkListeners.delete(listener) }
-  }
-
-  requestHostChoice = (): void => {
-    for (const listener of Array.from(this.hostChoiceListeners)) listener()
-  }
-
-  onHostChoiceRequested(listener: () => void): () => void {
-    this.hostChoiceListeners.add(listener)
-    return () => { this.hostChoiceListeners.delete(listener) }
-  }
-
-  historyGapOrdinal = () => this.controller.model.historyGapOrdinal
-
   orderSnapshot = (): readonly string[] => this.controller.model.visibleOrder
-
-  orderVersion = (): number => this.controller.model.orderVersion
 
   item(id: string): TranscriptItem | undefined {
     return this.controller.model.visibleItem(id)
@@ -245,7 +216,6 @@ export class ConversationStore {
       permissions: model.permissions,
       questions: keepSameItems(previous?.questions, this.controller.requestAnswers.visibleQuestions(model.questions)),
       rateLimit: model.rateLimit,
-      queued: model.queued,
       optimisticQueued,
       queue: this.controller.queue,
       hasUnsentPrompts: this.controller.hasUnsentPrompts,
@@ -262,11 +232,9 @@ export class ConversationStore {
       pendingVideos: keepSameItems(previous?.pendingVideos, this.controller.pendingVideos),
       uploading: this.controller.uploading,
       handoffPending: isHandoffPending(this.controller.threadProvider, this.controller.run.provider),
-      isSessionDiverged: this.controller.isSessionDiverged,
       continuation: this.controller.continuation,
       cloudRead: this.controller.cloudRead,
       showsHostConversation: this.controller.showsHostConversation,
-      hostHasNoCopy: this.controller.hostHasNoCopy,
       sessionFolders: model.sessionFolders,
       run: {
         workingDirectory: this.controller.run.workingDirectory,

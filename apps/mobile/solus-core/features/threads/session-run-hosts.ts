@@ -86,12 +86,6 @@ export class SessionRunHosts {
     return this.requestPrepare(sessionId, runHostId, origin)
   }
 
-  prepareNewerCopy(sessionId: string, runHostId: string): Promise<SessionPrepareResult | null> {
-    const cloud = this.cloudHeadFor(sessionId)
-    if (!cloud?.head) return Promise.resolve(null)
-    return this.requestPrepare(sessionId, runHostId, { knownHead: cloud.head, sourceServerId: cloud.lastRunServerId, sourceHostId: cloud.lastRunHostId })
-  }
-
   private requestPrepare(sessionId: string, runHostId: string, origin: SessionSyncOrigin): Promise<SessionPrepareResult | null> {
     const connection = this.deps.readyConnection(runHostId)
     if (!connection) return Promise.resolve(null)

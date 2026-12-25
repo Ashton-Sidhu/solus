@@ -1,8 +1,6 @@
 import { ComposerEditHistory } from "./composer-edit-history";
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import type { PermissionMode } from "@solus/contracts/types";
-import { PERMISSION_MODES } from "@solus/contracts/types";
 import { caretInText, ComposerDrafts, textEdit } from "@solus-mobile/features/composer/composer-drafts";
 import { expoPlatform } from "@solus-mobile/platform/expo";
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@solus-mobile/lib/client/contracts/composerContext";
@@ -16,10 +14,6 @@ import {
   sanitizeComposerContextLabel,
 } from "@solus-mobile/features/composer/context-references";
 import { composerContextSchema, type ComposerContext } from "@solus-mobile/features/composer/composer-context";
-import {
-  draftModelSelectionSchema,
-  type DraftModelSelection,
-} from "@solus-mobile/features/conversation/lib/run-settings";
 import { solus } from "../../runtime";
 import { createComposerContextHistory, referencedComposerContext } from "../../lib/composerContext";
 import {
@@ -44,8 +38,6 @@ export interface ComposerDraft {
   readonly context?: ComposerContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
-  readonly modelSelection?: DraftModelSelection;
-  readonly permissionMode?: PermissionMode;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
   readonly project?: ComposerDraftProject;
 }
@@ -78,7 +70,7 @@ export interface ComposerDraftWorkspaceSelection {
 
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
-  "modelSelection" | "permissionMode" | "workspaceSelection" | "project"
+  "workspaceSelection" | "project"
 >;
 
 export interface ComposerDraftInsertion {
@@ -126,8 +118,6 @@ const storedDraft = z.object({
   context: composerContextSchema.optional(),
   attachments: z.array(storedAttachment),
   importedShareIds: z.array(z.string()).optional(),
-  modelSelection: draftModelSelectionSchema.optional(),
-  permissionMode: z.enum(PERMISSION_MODES).optional(),
   workspaceSelection: z
     .object({
       mode: z.enum(["local", "worktree"]),
@@ -168,8 +158,6 @@ function hasNoContent(draft: ComposerDraft): boolean {
   return (
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
-    draft.modelSelection === undefined &&
-    draft.permissionMode === undefined &&
     draft.workspaceSelection === undefined
   );
 }
@@ -314,10 +302,6 @@ function draftWithoutInsertionSelection(draftKey: string, draft: ComposerDraft, 
   const { start, end } = contextInsertionRange(draftKey, draft, target);
   const text = `${draft.text.slice(0, start)} ${draft.text.slice(end)}`;
   return withReferencedContextFiles(draft, text, referencedComposerContext(text, draft.context));
-}
-
-export function countComposerDraftAttachmentsAfterSelection(draftKey: string, target: ComposerDraftInsertion): number {
-  return getComposerDraftAfterSelection(draftKey, target).attachments.length;
 }
 
 export function getComposerDraftAfterSelection(draftKey: string, target: ComposerDraftInsertion): ComposerDraft {
@@ -636,17 +620,6 @@ function withoutAttachmentReferences(draft: ComposerDraft, dropped: (attachmentI
   return { text, context: referencedComposerContext(text, draft.context) };
 }
 
-export function replaceComposerDraftAttachments(
-  draftKey: string,
-  attachments: ReadonlyArray<DraftComposerAttachment>,
-): void {
-  const existing = getComposerDraftSnapshot(draftKey);
-  const retainedIds = new Set(attachments.map((attachment) => attachment.id));
-  const { text, context } = withoutAttachmentReferences(existing, (id) => !retainedIds.has(id));
-  composerDrafts.replace(draftKey, withContext({ ...existing, text, attachments }, context));
-  scheduleUnusedComposerAttachmentCleanup(existing.attachments.filter((attachment) => !retainedIds.has(attachment.id)));
-}
-
 export function replaceComposerDraftImage(
   draftKey: string,
   original: DraftComposerAttachment,
@@ -703,7 +676,6 @@ export function updateComposerDraftSettings(draftKey: string, settings: Partial<
 export function clearComposerDraftContent(
   draftKey: string,
   options?: {
-    readonly clearModelSelection?: boolean;
     readonly clearWorkspaceSelection?: boolean;
     readonly deferAttachmentCleanup?: boolean;
   },
@@ -715,14 +687,12 @@ export function clearComposerDraftContent(
     const {
       importedShareIds: _importedShareIds,
       context: _context,
-      modelSelection,
       workspaceSelection,
       project: _project,
       ...retained
     } = existing;
     composerDrafts.replace(draftKey, {
       ...retained,
-      ...(options?.clearModelSelection || modelSelection === undefined ? {} : { modelSelection }),
       ...(options?.clearWorkspaceSelection || workspaceSelection === undefined ? {} : { workspaceSelection }),
       text: "",
       attachments: [],
@@ -805,8 +775,6 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.attachments === b.attachments &&
     a.context === b.context &&
     a.importedShareIds === b.importedShareIds &&
-    a.modelSelection === b.modelSelection &&
-    a.permissionMode === b.permissionMode &&
     a.workspaceSelection === b.workspaceSelection
   );
 }
@@ -823,31 +791,21 @@ export function undoComposerDraftMerge(draftKey: string, snapshot: ComposerDraft
   const insertedAttachmentIds = new Set(
     merged.attachments.filter((attachment) => !snapshotAttachmentIds.has(attachment.id)).map((attachment) => attachment.id),
   );
-  const undoSetting = <Field extends "modelSelection" | "permissionMode" | "workspaceSelection">(
-    field: Field,
-  ): ComposerDraft[Field] => (existing[field] === merged[field] ? snapshot[field] : existing[field]);
   const text =
     insertedText.length > 0 && existing.text.startsWith(merged.text)
       ? snapshot.text + existing.text.slice(merged.text.length)
       : insertedText.length > 0 && existing.text.endsWith(insertedText)
         ? existing.text.slice(0, existing.text.length - insertedText.length)
         : existing.text;
-  const { modelSelection: _m, permissionMode: _p, workspaceSelection: _w, ...rest } = existing;
-  const settings = {
-    modelSelection: undoSetting("modelSelection"),
-    permissionMode: undoSetting("permissionMode"),
-    workspaceSelection: undoSetting("workspaceSelection"),
-  };
   const next = withContext(
     {
-      ...rest,
+      ...existing,
       text,
       attachments: existing.attachments.filter((attachment) => !insertedAttachmentIds.has(attachment.id)),
     },
     referencedComposerContext(text, existing.context),
   );
   composerDrafts.replace(draftKey, next);
-  updateComposerDraftSettings(draftKey, settings);
   composerDrafts.flush();
 }
 
@@ -1049,13 +1007,6 @@ export function useComposerDraftCaret<Answer>(
   const read = () =>
     draftKey ? select(composerDrafts.field(draftKey, "text"), readComposerDraftCaret(draftKey)) : select("", { start: 0, end: 0 });
   return useSyncExternalStore(subscribe, read, read);
-}
-
-export function useComposerDraftSettings(draftKey: string | null | undefined) {
-  return {
-    modelSelection: useComposerDraftField(draftKey, "modelSelection"),
-    permissionMode: useComposerDraftField(draftKey, "permissionMode"),
-  };
 }
 
 export function useComposerDraftProject(draftKey: string | undefined) {

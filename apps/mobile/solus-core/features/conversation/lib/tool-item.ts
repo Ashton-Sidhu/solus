@@ -21,7 +21,6 @@ export interface ToolItem {
   report: string | null
   completedAt?: number
   images?: readonly ToolResultImage[]
-  lastToolName?: string
   progress?: ToolProgress
   audio?: readonly ToolResultAudio[]
   leftOut?: readonly string[]

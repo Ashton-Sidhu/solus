@@ -14,18 +14,15 @@ export interface SessionOpenTimingLine {
   totalMs: number
 }
 
-type Sink = (line: SessionOpenTimingLine) => void
-
-const defaultSink: Sink = (line) => console.info('[session-open] ' + JSON.stringify(line))
-let sink: Sink | null = process.env.EXPO_PUBLIC_SOLUS_OPEN_TRACE === '1' ? defaultSink : null
-
+const isTracing = process.env.EXPO_PUBLIC_SOLUS_OPEN_TRACE === '1'
+const report = (line: SessionOpenTimingLine) => console.info('[session-open] ' + JSON.stringify(line))
 
 const now = () => performance.now()
 const presses = new Map<string, number>()
 const MAX_PRESSES = 16
 
 export function noteSessionPress(hostId: string, sessionId: string): void {
-  if (!sink) return
+  if (!isTracing) return
   const key = JSON.stringify([hostId, sessionId])
   presses.delete(key)
   if (presses.size >= MAX_PRESSES) presses.delete(presses.keys().next().value!)
@@ -50,14 +47,14 @@ export class OpenTiming {
   private buildMs?: number
   private painted = false
 
-  private constructor(private readonly sink: Sink, hostId: string, private readonly sessionId: string) {
+  private constructor(hostId: string, private readonly sessionId: string) {
     const key = JSON.stringify([hostId, sessionId])
     this.pressedAt = presses.get(key)
     presses.delete(key)
   }
 
   static start(hostId: string, sessionId: string): OpenTiming | null {
-    return sink ? new OpenTiming(sink, hostId, sessionId) : null
+    return isTracing ? new OpenTiming(hostId, sessionId) : null
   }
 
   savedPageRead(fromPrefetch: boolean): void {
@@ -87,7 +84,7 @@ export class OpenTiming {
     afterTwoFrames(() => {
       const end = now()
       const round = (ms: number | undefined) => ms === undefined ? undefined : Math.round(ms)
-      this.sink({
+      report({
         event: 'session_open_painted', sessionId: this.sessionId, source,
         pressToOpenMs: round(this.pressedAt === undefined ? undefined : this.startedAt - this.pressedAt),
         diskMs: round(this.diskMs), prefetchWaitMs: round(this.prefetchWaitMs), networkMs: round(this.networkMs),

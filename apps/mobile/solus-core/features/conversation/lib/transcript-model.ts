@@ -7,7 +7,6 @@ import { toolCallCode } from '@solus/client-core/tool-call-code'
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import { EMPTY_HISTORY_META, historyMetaAfterPage, type HistoryMeta } from './history-meta'
 import { backgroundCommandWake } from '@solus/client-core/background-command-wake'
-import { agentActivityOfTool, type AgentActivity } from '@solus/contracts/agent-activity'
 import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
 import type { SessionFolder } from '@solus/contracts/projects'
 import type { User } from '@solus/contracts/user'
@@ -18,10 +17,10 @@ import { AgentCards, isAgentConversationTool, updatedAgentRows, type AgentItem }
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
 import { TranscriptAnswers, TranscriptCards, planItem } from './transcript-cards'
-import { hasOwnCard, type PendingPermission, type PendingQuestion, type QueuedPrompt } from './pending-requests'
+import { hasOwnCard, type PendingPermission, type PendingQuestion } from './pending-requests'
 import { ToolRowIndex, type ToolItem } from './tool-item'
 
-export type { PendingPermission, PendingQuestion, QueuedPrompt } from './pending-requests'
+export type { PendingPermission, PendingQuestion } from './pending-requests'
 export type { ToolItem } from './tool-item'
 
 export { savedTurnItems, type Delivery, type TranscriptItem } from './transcript-item'
@@ -103,11 +102,9 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
-  activity: AgentActivity | null = null
   permissions: readonly PendingPermission[] = []
   questions: readonly PendingQuestion[] = []
   rateLimit: RateLimitInfo | null = null
-  queued: readonly QueuedPrompt[] = []
   readonly agentPlans = new AgentPlans()
   history: HistoryMeta = EMPTY_HISTORY_META
   get olderCursor(): string | null { return this.history.historyCursor }
@@ -341,11 +338,9 @@ export class TranscriptModel {
       return
     }
     this.setProviderStartup(providerStartupAfter(this.providerStartup, event) ?? null)
-    this.trackActivity(event)
     if (event.type === 'background_task_started' && event.kind === 'subagent' && event.toolUseId) {
       this.patchToolById(event.toolUseId, false, tool => ({ ...tool, providerTaskId: event.taskId }))
     }
-    if (event.type === 'background_task_progress') this.applyBackgroundProgress(event)
     if (this.applyStream(event) || this.cards.apply(event) || this.applyTurn(event) || this.applyRequest(event)) return
     this.applyQueue(event)
   }
@@ -629,22 +624,9 @@ export class TranscriptModel {
   }
 
   private applyQueue(event: WireNormalizedEvent): void {
-    switch (event.type) {
-      case 'prompt_queued':
-        if (this.queued.some((queued) => queued.queueId === event.queueId)) return
-        this.queued = [...this.queued, { queueId: event.queueId, text: event.text, clientPromptId: event.clientPromptId }]
-        if (event.clientPromptId) this.markDelivery(event.clientPromptId, 'queued')
-        this.metaChanged = true
-        return
-      case 'prompt_dequeued':
-        this.setQueued(this.queued.filter((queued) => queued.queueId !== event.queueId))
-        return
-      case 'prompt_queue_updated':
-        this.setQueued(this.queued.map((queued) => (queued.queueId === event.queueId ? { ...queued, text: event.text } : queued)))
-        return
-      default:
-        return
-    }
+    if (event.type !== 'prompt_queued' || !event.clientPromptId) return
+    const item = this.items.get(event.clientPromptId)
+    if (item?.kind === 'user' && item.delivery !== 'sent') this.markDelivery(item.id, 'queued')
   }
 
   private finishStream(): void {
@@ -700,27 +682,6 @@ export class TranscriptModel {
         return
       }
     }
-  }
-
-  private trackActivity(event: WireNormalizedEvent): void {
-    if (event.type === 'thinking') {
-      if (event.state !== 'stop') this.activity = 'think'
-    } else if (event.type === 'tool_call') {
-      this.activity = agentActivityOfTool(event.toolName) ?? this.activity
-    } else if (event.type === 'text_chunk') {
-      this.activity = 'reply'
-    } else if (event.type === 'turn_settled') {
-      this.activity = null
-    }
-  }
-
-  private applyBackgroundProgress(event: Extract<WireNormalizedEvent, { type: 'background_task_progress' }>): void {
-    const { toolUseId, lastToolName } = event
-    if (!toolUseId || !lastToolName) return
-    const id = this.toolRows.find(this, toolUseId, true)
-    const item = id ? this.items.get(id) : undefined
-    if (!id || item?.kind !== 'tool' || !item.subagent || item.lastToolName === lastToolName) return
-    this.replace({ ...item, lastToolName }, id)
   }
 
   hasRunningTool(toolId: string): boolean {
@@ -858,11 +819,6 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
-  setQueued(queued: readonly QueuedPrompt[]): void {
-    this.queued = queued
-    this.metaChanged = true
-  }
-
   setReview(item: Extract<TranscriptItem, { kind: 'review' }>): void {
     if (this.items.has(item.id)) this.replace(item)
     else this.append(item)
@@ -911,7 +867,6 @@ export class TranscriptModel {
     this.proseSinceUser = false
     this.lastResponseId = null
     if (event.clientPromptId) {
-      this.queued = this.queued.filter((queued) => queued.clientPromptId !== event.clientPromptId)
       const existing = this.items.get(event.clientPromptId)
       if (existing?.kind === 'user') {
         if (existing.waitsForTurn) {

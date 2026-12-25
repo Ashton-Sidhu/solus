@@ -74,7 +74,6 @@ export function submitComposerDraft(input: {
     sent = current.attachments;
     if (current.text === draft.text) {
       clearComposerDraftContent(draftKey, {
-        clearModelSelection: true,
         clearWorkspaceSelection: true,
         deferAttachmentCleanup: true,
       });

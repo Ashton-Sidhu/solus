@@ -68,9 +68,3 @@ export class RequestAnswers {
     return sent
   }
 }
-
-export interface QueuedPrompt {
-  queueId: string
-  text: string
-  clientPromptId?: string
-}

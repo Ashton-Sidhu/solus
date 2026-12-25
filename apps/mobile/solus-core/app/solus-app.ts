@@ -720,11 +720,6 @@ export class SolusApp {
       sessionCache: this.sessionCache.forHost(hostId),
       hasReplacement: () => this.conversations.has(key),
       connection,
-      taskApi: (taskHostId) => {
-        const taskConnection = this.connections.connection(taskHostId)
-        if (!taskConnection) throw new Error('The task host is disconnected.')
-        return taskConnection.api
-      },
       outbox: this.outbox,
       accountScope: this.sessionCache.scope(),
       runSettings: () => this.settingsFor(hostId),
