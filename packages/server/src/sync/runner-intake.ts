@@ -55,9 +55,9 @@ async function readCursor(db: Db, runner: RunnerPrincipal): Promise<number> {
 
 async function writeCursor(db: Db, runner: RunnerPrincipal, seq: number): Promise<void> {
   await db.run(sql`
-    INSERT INTO ${runnerDeliveryCursors} (organization_id, host_id, user_id, last_seq, updated_at)
-    VALUES (${runner.organizationId}, ${runner.hostId}, ${runner.ownerUserId}, ${seq}, ${Date.now()})
-    ON CONFLICT (organization_id, host_id, user_id) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at
+    INSERT INTO ${runnerDeliveryCursors} (organization_id, host_id, user_id, last_seq)
+    VALUES (${runner.organizationId}, ${runner.hostId}, ${runner.ownerUserId}, ${seq})
+    ON CONFLICT (organization_id, host_id, user_id) DO UPDATE SET last_seq = excluded.last_seq
   `)
 }
 

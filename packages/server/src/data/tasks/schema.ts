@@ -25,7 +25,6 @@ export const issues = defineTable('issues', {
   created_at: bigint(),
   updated_at: bigint({ notNull: true }),
   fetched_at: bigint({ notNull: true }),
-  detail_fetched_at: bigint(),
   comment_position: integer({ notNull: true, default: 0 }),
 })
 

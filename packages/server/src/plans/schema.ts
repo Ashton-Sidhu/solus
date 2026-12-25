@@ -45,6 +45,4 @@ export const indexedPlans = defineTable('indexed_plans', {
 
 export const planIndexProviders = defineTable('plan_index_providers', {
   provider: text({ primaryKey: true }),
-  completed_at: bigint({ notNull: true }),
-  organization_id: ORGANIZATION,
 })

@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3ec9e391-5291-4c4b-8501-dd99407a38ab",
-  "prevId": "6047f5c8-0835-4e0a-8a35-d3373afa41de",
+  "id": "fb2537cf-b136-475c-a55f-a82cc32cb038",
+  "prevId": "3ec9e391-5291-4c4b-8501-dd99407a38ab",
   "tables": {
     "acl_entry": {
       "name": "acl_entry",
@@ -203,25 +203,11 @@
           "notNull": true,
           "autoincrement": false
         },
-        "by_kind": {
-          "name": "by_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "created_by": {
           "name": "created_by",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "by": {
@@ -246,15 +232,6 @@
           "columns": [
             "subject_kind",
             "subject_id",
-            "at",
-            "id"
-          ],
-          "isUnique": false
-        },
-        "activity_for_user": {
-          "name": "activity_for_user",
-          "columns": [
-            "user_id",
             "at",
             "id"
           ],
@@ -2501,13 +2478,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "detail_fetched_at": {
-          "name": "detail_fetched_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "comment_position": {
           "name": "comment_position",
           "type": "integer",
@@ -3060,21 +3030,6 @@
           "primaryKey": true,
           "notNull": true,
           "autoincrement": false
-        },
-        "completed_at": {
-          "name": "completed_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "organization_id": {
-          "name": "organization_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'local'"
         }
       },
       "indexes": {},
@@ -3578,13 +3533,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -4209,13 +4157,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "runner_host_id": {
-          "name": "runner_host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "message": {
           "name": "message",
           "type": "text",
@@ -4287,13 +4228,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "runner_host_id": {
-          "name": "runner_host_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "ended_at": {
           "name": "ended_at",
           "type": "integer",
@@ -4327,13 +4261,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
           "autoincrement": false
         }
       },
@@ -4650,13 +4577,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": 0
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
         },
         "organization_id": {
           "name": "organization_id",

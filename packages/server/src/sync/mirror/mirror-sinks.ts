@@ -36,20 +36,20 @@ async function applyTranscript(origin: MirrorOrigin, payload: TranscriptMirrorPa
   }
   const message = z.object({ content: z.string().optional(), role: z.string().optional(), toolName: z.string().optional(), parentToolUseId: z.string().optional() }).nullable().parse(payload.message ?? null)
   await db.run(sql`
-    INSERT INTO ${sessionTranscripts} (organization_id, session_id, position, runner_host_id, message, search_text, updated_at)
-    VALUES (${origin.organizationId}, ${payload.sessionId}, ${payload.position}, ${origin.hostId}, ${JSON.stringify(payload.message ?? null)}, ${searchableMessageText(message) || ' '}, ${Date.now()})
+    INSERT INTO ${sessionTranscripts} (organization_id, session_id, position, message, search_text, updated_at)
+    VALUES (${origin.organizationId}, ${payload.sessionId}, ${payload.position}, ${JSON.stringify(payload.message ?? null)}, ${searchableMessageText(message) || ' '}, ${Date.now()})
     ON CONFLICT (organization_id, session_id, position) DO UPDATE SET
-      runner_host_id = excluded.runner_host_id, message = excluded.message, search_text = excluded.search_text, updated_at = excluded.updated_at
+      message = excluded.message, search_text = excluded.search_text, updated_at = excluded.updated_at
   `)
 }
 
 async function applyTurnDiff(origin: MirrorOrigin, payload: TurnDiffMirrorPayload): Promise<void> {
   await getDatabase().run(sql`
-    INSERT INTO ${sessionTurnDiffs} (organization_id, session_id, turn_index, runner_host_id, ended_at, files_changed, additions, deletions, patch, updated_at)
-    VALUES (${origin.organizationId}, ${payload.sessionId}, ${payload.turnIndex}, ${origin.hostId}, ${payload.endedAt}, ${payload.filesChanged}, ${payload.additions}, ${payload.deletions}, ${payload.patch}, ${Date.now()})
+    INSERT INTO ${sessionTurnDiffs} (organization_id, session_id, turn_index, ended_at, files_changed, additions, deletions, patch)
+    VALUES (${origin.organizationId}, ${payload.sessionId}, ${payload.turnIndex}, ${payload.endedAt}, ${payload.filesChanged}, ${payload.additions}, ${payload.deletions}, ${payload.patch})
     ON CONFLICT (session_id, turn_index, organization_id) DO UPDATE SET
-      runner_host_id = excluded.runner_host_id, ended_at = excluded.ended_at, files_changed = excluded.files_changed,
-      additions = excluded.additions, deletions = excluded.deletions, patch = excluded.patch, updated_at = excluded.updated_at
+      ended_at = excluded.ended_at, files_changed = excluded.files_changed,
+      additions = excluded.additions, deletions = excluded.deletions, patch = excluded.patch
   `)
 }
 

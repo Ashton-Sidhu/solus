@@ -8,14 +8,11 @@ export const activity = defineTable('activity', {
   at: bigint({ notNull: true }),
   turn_id: text(),
   kind: text({ notNull: true }),
-  by_kind: text({ notNull: true }),
   created_by: text({ notNull: true }),
-  user_id: text(),
   by: json({ notNull: true }),
   data: json({ notNull: true, default: '{}' }),
 }, {
   indexes: [
     { name: 'activity_by_subject', columns: ['subject_kind', 'subject_id', 'at', 'id'] },
-    { name: 'activity_for_user', columns: ['user_id', 'at', 'id'] },
   ],
 })

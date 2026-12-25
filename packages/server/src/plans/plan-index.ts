@@ -122,11 +122,7 @@ export async function replaceIndexedPlansForProvider(
     `)
     for (const plan of plans) await insertPlan(db, organizations.get(plan.sessionId) ?? cloudOrganizationId() ?? LOCAL_ORGANIZATION_ID, plan)
     await db.run(sql`
-      INSERT INTO ${planIndexProviders}(provider, completed_at, organization_id)
-      VALUES (${provider}, ${Date.now()}, ${cloudOrganizationId() ?? LOCAL_ORGANIZATION_ID})
-      ON CONFLICT(provider) DO UPDATE SET
-        completed_at = excluded.completed_at,
-        organization_id = excluded.organization_id
+      INSERT INTO ${planIndexProviders}(provider) VALUES (${provider}) ON CONFLICT(provider) DO NOTHING
     `)
   })
 }

@@ -74,7 +74,6 @@ export const workLiveDocs = defineTable('work_live_docs', {
   last_author: json(),
   body_version: integer(),
   needs_projection: integer({ notNull: true, default: 0 }),
-  updated_at: bigint({ notNull: true }),
   organization_id: ORGANIZATION,
 })
 

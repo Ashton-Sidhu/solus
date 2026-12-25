@@ -47,25 +47,21 @@ export async function storeMirroredActivity(organizationId: string, activity: Ac
 
 async function insertActivity(organizationId: string, activity: Activity, db: Db, onConflict: SQL): Promise<void> {
   const { id, subject, at, by, turnId, ...kind } = activity
-  const target = targetUserOf(kind)
   await db.run(sql`
-    INSERT INTO ${activityTable} (id, organization_id, subject_kind, subject_id, at, turn_id, kind, by_kind, created_by, user_id, by, data)
+    INSERT INTO ${activityTable} (id, organization_id, subject_kind, subject_id, at, turn_id, kind, created_by, by, data)
     VALUES (
       ${id}, ${organizationId}, ${subject.kind}, ${subject.id}, ${at}, ${turnId ?? null}, ${kind.kind},
-      ${by.kind}, ${await actingPersonKey(by, db)}, ${target ? userKey(target) : null},
+      ${await actingPersonKey(by, db)},
       ${attributionJson(by)}, ${JSON.stringify(kind)}
     )
     ${onConflict}
   `)
 }
 
-function targetUserOf(kind: ActivityKind): UserId | null {
-  if (kind.kind === 'mentioned') return kind.userId
-  if (kind.kind === 'shared') return kind.userId ?? null
-  return null
+export interface ActivityUserQuery {
+  userId: UserId
+  since: number
 }
-
-export type ActivityUserQuery = { userId: UserId; since: number } | { targetUserId: UserId; since: number }
 
 export interface ActivityWindow {
   from?: number
@@ -89,9 +85,7 @@ export async function activityFor(
 ): Promise<Activity[]> {
   const where = 'userId' in target
     ? sql`created_by = ${userKey(target.userId)} AND at >= ${target.since}`
-    : 'targetUserId' in target
-      ? sql`user_id = ${userKey(target.targetUserId)} AND at >= ${target.since}`
-      : sql`subject_kind = ${target.kind} AND subject_id = ${target.id}`
+    : sql`subject_kind = ${target.kind} AND subject_id = ${target.id}`
   const filters = [
     ...(options.kind ? [sql`kind = ${options.kind}`] : []),
     ...(options.visible ? [options.visible] : []),
