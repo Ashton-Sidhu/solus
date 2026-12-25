@@ -435,12 +435,6 @@ export class AppDesktop {
     running.tray?.setMenu(appTrayMenuTemplate(model), model.hasPopover)
   }
 
-  refresh(target: AppShortcutTarget): void {
-    const running = this.running.get(appShortcutId(target))
-    if (running) this.refreshMenus(running)
-  }
-
-
   private runningOf(target: AppShortcutTarget): RunningApp {
     const key = appShortcutId(target)
     let running = this.running.get(key)

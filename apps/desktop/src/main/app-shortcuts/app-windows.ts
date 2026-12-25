@@ -134,10 +134,6 @@ export class AppWindows {
     })
   }
 
-  all(): BrowserWindow[] {
-    return [...this.windows.values()].filter((window) => !window.isDestroyed())
-  }
-
   send(target: AppShortcutTarget, event: AppDesktopEvent): void {
     this.windowOf(target)?.webContents.send(APP_DESKTOP_EVENT_CHANNEL, event)
   }
