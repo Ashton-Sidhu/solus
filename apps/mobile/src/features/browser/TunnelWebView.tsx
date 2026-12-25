@@ -14,11 +14,7 @@ export interface TunnelNavigation {
   readonly loading: boolean;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
-  readonly pageColor?: string;
 }
-
-const TUNNEL_FAILURE_CAUSES = ["environment", "port", "outdated"] as const;
-type TunnelFailureCause = (typeof TUNNEL_FAILURE_CAUSES)[number];
 
 export interface TunnelWebViewRef {
   readonly loadUrl: (url: string) => Promise<void>;
@@ -44,10 +40,8 @@ export function TunnelWebView({
   readonly onNavigationChange: (navigation: TunnelNavigation) => void;
   readonly onLoadError: (failure: {
     readonly url: string;
-    readonly unsupported: boolean;
-    readonly description: string;
-    readonly debug?: string;
-    readonly cause?: TunnelFailureCause;
+    readonly debug: string;
+    readonly cause: "environment" | "port";
   }) => void;
   readonly onAccess?: (available: boolean) => void;
   readonly topInset?: number;
@@ -65,8 +59,6 @@ export function TunnelWebView({
   const failure = (cause: Error) =>
     onLoadError({
       url,
-      unsupported: false,
-      description: cause.message,
       debug: cause.message,
       cause: solus.connections.state(environmentId)?.readiness === "ready" ? "port" : "environment",
     });

@@ -3,7 +3,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Platform, Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import { NewThreadButton } from "../../components/NewThreadButton";
 import { FloatingActionButton } from "../../components/ui/FloatingActionButton";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ScreenContent } from "../../components/ui/ScreenContent";
@@ -74,7 +73,14 @@ export function WorkspaceEmptyDetail(props: {
             </Text>
             {props.onStartNewTask && !pullRequests && !issues && !settings ? (
               Platform.OS === "android" ? (
-                <NewThreadButton extended className="mt-2" onPress={props.onStartNewTask} />
+                <FloatingActionButton
+                  label={gt("New thread")}
+                  icon="square.and.pencil"
+                  variant="extended"
+                  tone="primary"
+                  className="mt-2"
+                  onPress={props.onStartNewTask}
+                />
               ) : (
                 <Pressable
                   accessibilityRole="button"

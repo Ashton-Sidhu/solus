@@ -21,12 +21,6 @@ export type FloatingWorkingStatus =
       readonly onPress: () => void;
     }
   | {
-      readonly kind: "stop";
-      readonly label: string;
-      readonly unresponsive: boolean;
-      readonly action: FloatingStatusAction | null;
-    }
-  | {
       readonly kind: "goal";
       readonly label: string;
       readonly accessibilityLabel: string;
@@ -37,8 +31,6 @@ export type FloatingWorkingStatus =
       readonly label: string;
       readonly action: FloatingStatusAction;
     }
-  | { readonly kind: "extension"; readonly label: string; readonly onPress: () => void }
-  | { readonly kind: "preparing"; readonly label: string }
   | {
       readonly kind: "connection";
       readonly label: string;

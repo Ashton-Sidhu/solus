@@ -95,15 +95,7 @@ function useSampleContent() {
     ),
     environmentLabel: gt("Studio Mac", { $context: "sample machine name" }),
     environmentMachine: "laptop",
-    agents: {
-      instance: {
-        driverKind: "codex",
-        displayName: "Codex",
-        showBadge: false,
-      },
-      iconUrl: null,
-      nameLabel: null,
-    },
+    provider: "codex",
     subagents: 2,
     timeLabel: relativeTime(new Date(SAMPLE_NOW - 3 * HOUR).toISOString(), SAMPLE_NOW, m),
     metrics,
@@ -112,7 +104,6 @@ function useSampleContent() {
       icon: "accent-foreground-tertiary",
       mutedIcon: "accent-foreground-muted",
       time: "text-foreground-tertiary",
-      providerSurfaceColor: undefined,
     },
   };
   const sparse: ThreadRowItemContent = {
@@ -122,7 +113,7 @@ function useSampleContent() {
     issues: undefined,
     pr: null,
     environmentLabel: null,
-    agents: null,
+    provider: null,
     subagents: 0,
     timeLabel: relativeTime(new Date(SAMPLE_NOW - 48 * HOUR).toISOString(), SAMPLE_NOW, m),
   };

@@ -1,5 +1,5 @@
 import * as Dialog from "../../components/ui/Dialog";
-import { resolveSessionProviderInstance } from "./thread-provider-instance";
+import { sessionProviderIcon } from "./thread-provider-instance";
 import {
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
   THREAD_LIST_V2_ROW_DIVIDERS,
@@ -135,7 +135,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
   const isConnected = hostRow?.readiness === "ready";
   const canOperateSession = isConnected;
 
-  const providerInstance = resolveSessionProviderInstance(undefined, row.record.provider);
   const pr = useMemo(() => presentSessionPullRequests(row.pullRequests, m), [row.pullRequests, m]);
   const prBadgeLabel = pr ? sessionPullRequestAction(pr, m).accessibilityLabel : null;
   const { onOpenPullRequests } = scope;
@@ -665,9 +664,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     pullRequestAction: prBadgeLabel ? { label: prBadgeLabel, onPress: handleOpenPullRequests } : null,
     environmentLabel: starter?.kind === "service" ? `${starter.serviceName} · ${shownHostLabel}` : shownHostLabel,
     environmentMachine: machineOf(hostRow?.kind),
-    agents: providerInstance
-      ? { instance: providerInstance, iconUrl: undefined, nameLabel: null }
-      : null,
+    provider: sessionProviderIcon(row.record.provider),
     subagents: 0,
     timeLabel,
     metrics,
@@ -682,7 +679,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       time: selected
         ? selectedThreadRowColors.foregroundClassName
         : rowAppearance.tertiaryForegroundClassName,
-      providerSurfaceColor: rowAppearance.providerIconSurfaceColor,
     },
   };
   const hit = scope.searchMatches.get(row.key);

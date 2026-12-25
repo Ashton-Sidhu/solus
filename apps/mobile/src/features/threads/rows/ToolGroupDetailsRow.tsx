@@ -161,14 +161,7 @@ export const ToolGroupDetailsRow = memo(function ToolGroupDetailsRow(props: {
     const state = listRef.current?.getState();
     if (!state) return;
     handleMetricsChange();
-    const stops = [
-      state.listen("totalSize", handleMetricsChange),
-      state.listen("footerSize", handleMetricsChange),
-      state.listen("headerSize", handleMetricsChange),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
+    return state.listen("totalSize", handleMetricsChange);
   }, [handleMetricsChange]);
 
   const lineState = useMemo(

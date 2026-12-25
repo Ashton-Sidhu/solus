@@ -1,4 +1,3 @@
-import type { ThreadRowProviderInstance } from "./thread-provider-instance";
 import {
   THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
   THREAD_LIST_V2_ROW_DIVIDERS,
@@ -661,11 +660,7 @@ export interface ThreadRowItemContent {
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: ComponentProps<typeof EnvironmentMachineSymbol>["kind"] | undefined;
-  readonly agents: {
-    readonly instance: ThreadRowProviderInstance;
-    readonly iconUrl: string | null | undefined;
-    readonly nameLabel: string | null;
-  } | null;
+  readonly provider: string | null;
   readonly subagents: number;
   readonly timeLabel: string;
   readonly metrics: ThreadRowMetrics;
@@ -674,7 +669,6 @@ export interface ThreadRowItemContent {
     readonly icon: string;
     readonly mutedIcon: string;
     readonly time: string;
-    readonly providerSurfaceColor: string | undefined;
   };
 }
 
@@ -682,7 +676,7 @@ export function threadRowItemNode(
   token: SidebarRowToken,
   content: ThreadRowItemContent,
 ): ReactNode {
-  const { metrics, tone, project, pr, agents } = content;
+  const { metrics, tone, project, pr, provider } = content;
   switch (token.id) {
     case "title":
       return (
@@ -779,29 +773,7 @@ export function threadRowItemNode(
       );
     }
     case "agents":
-      return agents ? (
-        <View className="flex-row items-center">
-          <ProviderInstanceIcon
-            iconUrl={agents.iconUrl}
-            provider={agents.instance.driverKind}
-            size={14}
-            displayName={agents.instance.displayName}
-            accentColor={agents.instance.accentColor}
-            showBadge={agents.instance.showBadge}
-            surfaceColor={tone.providerSurfaceColor}
-          />
-          {agents.nameLabel ? (
-            <Text
-              className={cn("ml-1.5 text-xs", tone.text)}
-              ellipsizeMode="middle"
-              numberOfLines={1}
-              style={{ maxWidth: 140 }}
-            >
-              {agents.nameLabel}
-            </Text>
-          ) : null}
-        </View>
-      ) : null;
+      return provider ? <ProviderInstanceIcon provider={provider} size={14} /> : null;
     case "subagents":
       return content.subagents > 0 ? (
         <View className="flex-row items-center gap-1">

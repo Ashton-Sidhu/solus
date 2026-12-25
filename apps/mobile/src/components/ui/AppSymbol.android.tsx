@@ -7,7 +7,6 @@ import IconAlertCircle from "@tabler/icons-react-native/IconAlertCircle";
 import IconAlertTriangle from "@tabler/icons-react-native/IconAlertTriangle";
 import IconApps from "@tabler/icons-react-native/IconApps";
 import IconArchive from "@tabler/icons-react-native/IconArchive";
-import IconCalendarClock from "@tabler/icons-react-native/IconCalendarClock";
 import IconArrowBackUp from "@tabler/icons-react-native/IconArrowBackUp";
 import IconArrowDown from "@tabler/icons-react-native/IconArrowDown";
 import IconArrowForwardUp from "@tabler/icons-react-native/IconArrowForwardUp";
@@ -29,7 +28,6 @@ import IconBolt from "@tabler/icons-react-native/IconBolt";
 import IconBox from "@tabler/icons-react-native/IconBox";
 import IconBrain from "@tabler/icons-react-native/IconBrain";
 import IconCamera from "@tabler/icons-react-native/IconCamera";
-import IconCar from "@tabler/icons-react-native/IconCar";
 import IconChartBar from "@tabler/icons-react-native/IconChartBar";
 import IconCheck from "@tabler/icons-react-native/IconCheck";
 import IconCloud from "@tabler/icons-react-native/IconCloud";
@@ -46,12 +44,9 @@ import IconCircleX from "@tabler/icons-react-native/IconCircleX";
 import IconCircleXFilled from "@tabler/icons-react-native/IconCircleXFilled";
 import IconMoodPlus from "@tabler/icons-react-native/IconMoodPlus";
 import IconTag from "@tabler/icons-react-native/IconTag";
-import IconTicket from "@tabler/icons-react-native/IconTicket";
 import IconClock from "@tabler/icons-react-native/IconClock";
-import IconClipboard from "@tabler/icons-react-native/IconClipboard";
 import IconCode from "@tabler/icons-react-native/IconCode";
 import IconCopy from "@tabler/icons-react-native/IconCopy";
-import IconDatabase from "@tabler/icons-react-native/IconDatabase";
 import IconDeviceDesktop from "@tabler/icons-react-native/IconDeviceDesktop";
 import IconDeviceLaptop from "@tabler/icons-react-native/IconDeviceLaptop";
 import IconDeviceMobile from "@tabler/icons-react-native/IconDeviceMobile";
@@ -70,7 +65,6 @@ import IconFilterFilled from "@tabler/icons-react-native/IconFilterFilled";
 import IconFlask from "@tabler/icons-react-native/IconFlask";
 import IconFolder from "@tabler/icons-react-native/IconFolder";
 import IconFolderOpen from "@tabler/icons-react-native/IconFolderOpen";
-import IconHeadphones from "@tabler/icons-react-native/IconHeadphones";
 import IconFolderPlus from "@tabler/icons-react-native/IconFolderPlus";
 import IconGitCommit from "@tabler/icons-react-native/IconGitCommit";
 import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
@@ -80,9 +74,7 @@ import IconHistory from "@tabler/icons-react-native/IconHistory";
 import IconHome from "@tabler/icons-react-native/IconHome";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKeyboard from "@tabler/icons-react-native/IconKeyboard";
-import IconKeyboardHide from "@tabler/icons-react-native/IconKeyboardHide";
 import IconLock from "@tabler/icons-react-native/IconLock";
-import IconLayoutColumns from "@tabler/icons-react-native/IconLayoutColumns";
 import IconLayoutSidebar from "@tabler/icons-react-native/IconLayoutSidebar";
 import IconLayoutSidebarRight from "@tabler/icons-react-native/IconLayoutSidebarRight";
 import IconLetterSpacing from "@tabler/icons-react-native/IconLetterSpacing";
@@ -101,7 +93,6 @@ import IconNetwork from "@tabler/icons-react-native/IconNetwork";
 import IconPaperclip from "@tabler/icons-react-native/IconPaperclip";
 import IconPalette from "@tabler/icons-react-native/IconPalette";
 import IconPencil from "@tabler/icons-react-native/IconPencil";
-import IconPlug from "@tabler/icons-react-native/IconPlug";
 import IconPhoto from "@tabler/icons-react-native/IconPhoto";
 import IconPin from "@tabler/icons-react-native/IconPin";
 import IconPinnedOff from "@tabler/icons-react-native/IconPinnedOff";
@@ -165,7 +156,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "arrow.down.circle": IconArrowDownCircle,
   "arrow.right.circle": IconArrowRightCircle,
   "arrow.triangle.branch": IconGitBranch,
-  "arrow.triangle.merge": IconGitMerge,
   "square.3.layers.3d": IconStack2,
   "arrow.turn.left.up": IconArrowBackUp,
   "arrow.up": IconArrowUp,
@@ -175,7 +165,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "arrow.up.right": IconArrowUpRight,
   "arrow.up.right.circle": IconArrowUpRightCircle,
   "arrow.uturn.backward": IconArrowBackUp,
-  "arrow.uturn.forward": IconArrowForwardUp,
   "arrowshape.turn.up.right": IconArrowForwardUp,
   archivebox: IconArchive,
   "archivebox.fill": IconArchive,
@@ -183,9 +172,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "bolt.circle": IconBolt,
   "bolt.horizontal.circle": IconBolt,
   brain: IconBrain,
-  "cable.connector": IconPlug,
   camera: IconCamera,
-  car: IconCar,
   "chart.bar.xaxis": IconChartBar,
   "waveform.path.ecg": IconActivity,
   checkmark: IconCheck,
@@ -195,15 +182,12 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "circle.fill": IconCircleFilled,
   "circle.dashed": IconCircleDashed,
   "circle.inset.filled": IconCircleDot,
-  "circle.dashed.inset.filled": IconCircleDot,
-  "calendar.badge.clock": IconCalendarClock,
   alarm: IconAlarm,
   clock: IconClock,
   "clock.arrow.circlepath": IconHistory,
   timer: IconClock,
   "face.smiling": IconMoodPlus,
   tag: IconTag,
-  ticket: IconTicket,
   cloud: IconCloud,
   cube: IconBox,
   "chevron.down": IconChevronDown,
@@ -232,10 +216,8 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   gearshape: IconSettings,
   globe: IconWorld,
   hammer: IconHammer,
-  headphones: IconHeadphones,
   house: IconHome,
   "info.circle": IconInfoCircle,
-  internaldrive: IconDatabase,
   iphone: IconDeviceMobile,
   keyboard: IconKeyboard,
   laptopcomputer: IconDeviceLaptop,
@@ -245,8 +227,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "line.3.horizontal.decrease": IconFilter,
   "line.3.horizontal.decrease.circle": IconFilter,
   "line.3.horizontal.decrease.circle.fill": IconFilterFilled,
-  macmini: IconServer,
-  macstudio: IconDeviceDesktop,
   magnifyingglass: IconSearch,
   mic: IconMicrophone,
   paintbrush: IconPalette,
@@ -281,7 +261,6 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "square.and.pencil": IconEdit,
   "square.on.square": IconCopy,
   "square.grid.2x2": IconApps,
-  "square.split.2x1": IconLayoutColumns,
   star: IconStar,
   "star.fill": IconStarFilled,
   "sun.max": IconSun,
@@ -339,28 +318,18 @@ const SF_ICON_LOOKUP: Partial<
 const ANDROID_ICON_BY_MATERIAL_NAME = {
   bolt: IconBolt,
   build: IconTool,
-  chat: IconMessage,
-  chat_bubble: IconMessage,
   check: IconCheck,
   close: IconX,
   construction: IconHammer,
   content_copy: IconCopy,
-  content_paste: IconClipboard,
-  desktop_windows: IconDeviceDesktop,
   edit: IconEdit,
-  error: IconAlertCircle,
   folder: IconFolder,
   folder_open: IconFolderOpen,
-  keyboard: IconKeyboard,
   keyboard_arrow_down: IconChevronDown,
-  keyboard_arrow_up: IconChevronUp,
-  keyboard_hide: IconKeyboardHide,
   lock: IconLock,
   more_vert: IconDotsVertical,
-  merge: IconGitMerge,
   psychology: IconBrain,
   public: IconWorld,
-  remove: IconMinus,
   smartphone: IconDeviceMobile,
   terminal: IconTerminal2,
   visibility: IconEye,

@@ -720,7 +720,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
         />
 
         <ComposerSurface
-          animateLayout={false}
           style={{
             borderRadius: usesLargeControls ? 31 : 27,
             borderCurve: "circular",

@@ -18,7 +18,7 @@ export function LoadingScreen(props: {
     <View className="flex-1 bg-screen" style={{ paddingTop: insets.top }}>
       <StatusBar barStyle={colorScheme === "dark" ? "light-content" : "dark-content"} />
       <View className="flex-1 items-center justify-center gap-5 px-6">
-        <BrandMark compact />
+        <BrandMark />
         {messagePlacement === "above-spinner" ? (
           <Text className="font-t3-bold text-lg text-foreground">{props.message}</Text>
         ) : null}

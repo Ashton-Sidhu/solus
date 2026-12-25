@@ -5,11 +5,7 @@ import { SymbolView, type AppSymbolName } from "./ui/AppSymbol";
 export const ENVIRONMENT_MACHINE_SYMBOLS = {
   server: "server.rack",
   cloud: "cloud",
-  linux: "terminal",
-  desktop: "desktopcomputer",
   laptop: "laptopcomputer",
-  "mac-mini": "macmini",
-  "mac-studio": "macstudio",
 } as const satisfies Record<string, AppSymbolName>;
 
 export type HostMachineKind = keyof typeof ENVIRONMENT_MACHINE_SYMBOLS;
@@ -17,11 +13,7 @@ export type HostMachineKind = keyof typeof ENVIRONMENT_MACHINE_SYMBOLS;
 const ENVIRONMENT_MACHINE_KIND_LABELS: Record<HostMachineKind, string> = {
   server: msg("Server", { $context: "machine type" }),
   cloud: msg("Cloud VM"),
-  linux: msg("Linux/WSL"),
-  desktop: msg("Desktop", { $context: "machine type" }),
   laptop: msg("Laptop"),
-  "mac-mini": msg("Mini PC"),
-  "mac-studio": msg("Workstation"),
 };
 
 export function EnvironmentMachineSymbol(props: {

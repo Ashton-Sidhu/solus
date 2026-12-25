@@ -51,9 +51,7 @@ export function LocalPreviewScreen(props: {
   const [page, setPage] = useState<TunnelNavigation | null>(null);
   const [failed, setFailed] = useState(false);
   const [disconnected, setDisconnected] = useState(false);
-  const [outdated, setOutdated] = useState(false);
   const [debug, setDebug] = useState<string | undefined>(undefined);
-  const [unsupported, setUnsupported] = useState<string | null>(null);
   const current = (!failed && page?.url) || requested;
 
   const open = (value: string) => {
@@ -73,12 +71,11 @@ export function LocalPreviewScreen(props: {
   };
   const back = () => void webView.current?.goBack();
   const canGoBack = page?.canGoBack ?? false;
-  const pageColor = failed || unsupported !== null ? null : page?.pageColor || null;
 
   return (
     <SafeAreaView
       edges={onMaximize ? [] : ["left", "right"]}
-      style={{ flex: 1, backgroundColor: pageColor ?? themeVariables["--color-sheet-solid"] }}
+      style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"] }}
     >
       <BrowserChrome
         scrollsUnderBar
@@ -94,7 +91,6 @@ export function LocalPreviewScreen(props: {
           onReload: retry,
           onSubmit: open,
           onMaximize: onMaximize ? () => onMaximize(current) : undefined,
-          pageColor,
         }}
       >
         {({ topInset, onScrollDirection }) => (
@@ -113,30 +109,13 @@ export function LocalPreviewScreen(props: {
               onScrollDirection={onScrollDirection}
               onAccess={(available) => setDisconnected(!available)}
               onLoadError={(failure) => {
-                if (failure.unsupported) return setUnsupported(failure.description);
                 if (failure.url) setRequested(failure.url);
                 setDebug(failure.debug);
-                if (failure.cause) setDisconnected(failure.cause === "environment");
-                setOutdated(failure.cause === "outdated");
+                setDisconnected(failure.cause === "environment");
                 setFailed(true);
               }}
             />
-            {unsupported !== null ? (
-              <View
-                className="absolute inset-0 items-center justify-center"
-                style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}
-              >
-                <View className="w-full max-w-md">
-                  <EmptyState
-                    variant="plain"
-                    title={gt("This device can't open localhost pages")}
-                    detail={gt("{reason} You can still use the streamed browser for this tab.", {
-                      reason: unsupported,
-                    })}
-                  />
-                </View>
-              </View>
-            ) : failed ? (
+            {failed ? (
               <View
                 className="absolute inset-0 items-center justify-center"
                 style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}
@@ -145,27 +124,20 @@ export function LocalPreviewScreen(props: {
                   <EmptyState
                     variant="plain"
                     title={
-                      outdated
-                        ? gt("Update Solus on {environment}", { environment: environmentLabel })
-                        : disconnected
-                          ? gt("Not connected to {environment}", { environment: environmentLabel })
-                          : gt("Can't reach {host}", { host: hostOf(current) })
+                      disconnected
+                        ? gt("Not connected to {environment}", { environment: environmentLabel })
+                        : gt("Can't reach {host}", { host: hostOf(current) })
                     }
                     detail={
-                      outdated
+                      disconnected
                         ? gt(
-                            "{environment} runs a version of Solus that can't open its localhost pages on this device. Update it there, then try again.",
+                            "Pages on {environment}’s localhost load through its connection. Try again once it reconnects.",
                             { environment: environmentLabel },
                           )
-                        : disconnected
-                          ? gt(
-                              "Pages on {environment}’s localhost load through its connection. Try again once it reconnects.",
-                              { environment: environmentLabel },
-                            )
-                          : gt(
-                              "Nothing is listening on port {port} on {environment}. Start the server there, then try again.",
-                              { port: portOf(current), environment: environmentLabel },
-                            )
+                        : gt(
+                            "Nothing is listening on port {port} on {environment}. Start the server there, then try again.",
+                            { port: portOf(current), environment: environmentLabel },
+                          )
                     }
                     actionLabel={gt("Try again")}
                     onAction={retry}

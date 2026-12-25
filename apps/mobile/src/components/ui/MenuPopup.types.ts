@@ -16,7 +16,3 @@ export interface MenuPopupProps {
   readonly onClose: () => void;
   readonly inline?: boolean;
 }
-
-export function MenuPopup(_props: MenuPopupProps) {
-  return null;
-}

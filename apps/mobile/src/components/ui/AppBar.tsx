@@ -318,10 +318,6 @@ export function AppBar(props: AppBarProps) {
 }
 
 export type {
-  AppBarAction,
-  AppBarConfirm,
   AppBarMenu,
-  AppBarMenuItem,
-  AppBarProps,
   AppBarSearch,
 } from "./AppBar.types";

@@ -1,5 +1,4 @@
 import IconGitBranch from "@tabler/icons-react-native/IconGitBranch";
-import IconGitMerge from "@tabler/icons-react-native/IconGitMerge";
 import IconGitCommit from "@tabler/icons-react-native/IconGitCommit";
 import type { SFSymbol } from "expo-symbols";
 import IconFileDiff from "@tabler/icons-react-native/IconFileDiff";
@@ -18,7 +17,6 @@ const CUSTOM_ICONS = {
   ...githubOcticons,
   ...operatingSystemLogos,
   "file.diff": IconFileDiff,
-  "arrow.triangle.merge": IconGitMerge,
   "arrow.triangle.branch": IconGitBranch,
   "arrow.branch": IconGitBranch,
   "git.commit": IconGitCommit,

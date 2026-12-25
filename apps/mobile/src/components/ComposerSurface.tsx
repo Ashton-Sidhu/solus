@@ -1,9 +1,8 @@
 import { useRef, useState, type ReactNode } from "react";
-import { I18nManager, Platform, type ViewStyle } from "react-native";
-import Animated, {
+import { I18nManager, Platform, View, type ViewStyle } from "react-native";
+import {
   Easing,
   FadeIn,
-  type LayoutAnimationFunction,
   ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
@@ -125,83 +124,38 @@ export const COMPOSER_TRANSITION_DURATION_MS = 220;
 const COMPOSER_TIMING = { duration: COMPOSER_TRANSITION_DURATION_MS, reduceMotion: ReduceMotion.System };
 const EXPANSION_TIMING = { ...COMPOSER_TIMING, easing: Easing.out(Easing.cubic) };
 const LINE_TIMING = { ...EXPANSION_TIMING, duration: 130 };
-const composerHeightTransition: LayoutAnimationFunction = (values) => {
-  "worklet";
-  return {
-    initialValues: {
-      originX: values.targetOriginX,
-      originY: values.currentOriginY,
-      width: values.targetWidth,
-      height: values.currentHeight,
-    },
-    animations: {
-      originX: values.targetOriginX,
-      originY: withTiming(values.targetOriginY, COMPOSER_TIMING),
-      width: values.targetWidth,
-      height: withTiming(values.targetHeight, COMPOSER_TIMING),
-    },
-  };
-};
-const COMPOSER_LAYOUT_TRANSITION = Platform.OS === "android" ? undefined : composerHeightTransition;
 export const INLINE_EDITOR_MIN_WIDTH = "40%";
 const INLINE_EDITOR_HEIGHT = 36;
-
-const AnimatedGlassSurface = Animated.createAnimatedComponent(GlassSurface);
 
 export function ComposerSurface(props: {
   readonly children: ReactNode;
   readonly style: ViewStyle;
-  readonly animateLayout?: boolean;
 }) {
   const colors = useUniwindTheme();
-  const targetBorderRadius =
-    typeof props.style.borderRadius === "number" ? props.style.borderRadius : 0;
-  const shouldAnimate = props.animateLayout !== false && Platform.OS !== "android";
-  const animatedBorderRadius = useDerivedValue(() =>
-    shouldAnimate
-      ? withTiming(targetBorderRadius, COMPOSER_TIMING)
-      : targetBorderRadius,
-  );
-  const borderCurve = props.style.borderCurve;
-  const animatedShapeStyle = useAnimatedStyle(() => ({
-    borderRadius: animatedBorderRadius.value,
-    ...(borderCurve ? { borderCurve } : {}),
-  }));
-  const layoutTransition = shouldAnimate ? COMPOSER_LAYOUT_TRANSITION : undefined;
+  const { borderRadius, borderCurve } = props.style;
 
   return (
-    <Animated.View
+    <View
       className={
         Platform.OS === "android" ? undefined : "shadow-[0_6px_28px] shadow-adaptive-black-a15-a35"
       }
-      layout={layoutTransition}
-      style={[
-        animatedShapeStyle,
-        {
-          overflow: "hidden",
-        },
-      ]}
+      style={{ borderRadius, borderCurve, overflow: "hidden" }}
     >
-      <AnimatedGlassSurface
+      <GlassSurface
         chrome="none"
         fallbackColor={colors["--color-composer-surface"]}
         fallbackClassName="border border-composer-border"
         glassEffectStyle="regular"
         pointerEvents="none"
         tintColor="transparent"
-        layout={layoutTransition}
-        style={[{ position: "absolute", inset: 0 }, animatedShapeStyle]}
+        style={{ position: "absolute", inset: 0, borderRadius, borderCurve }}
       >
         {null}
-      </AnimatedGlassSurface>
-      <Animated.View
-        collapsable={false}
-        layout={layoutTransition}
-        style={[props.style, animatedShapeStyle]}
-      >
+      </GlassSurface>
+      <View collapsable={false} style={props.style}>
         {props.children}
-      </Animated.View>
-    </Animated.View>
+      </View>
+    </View>
   );
 }
 

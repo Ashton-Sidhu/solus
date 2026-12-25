@@ -19,7 +19,7 @@ import {
 import { WindowHingeContext } from "../../native/window-hinge-context";
 import { OverlayPortal } from "./OverlayPortal";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
-import { MenuPopup } from "./MenuPopup";
+import { MenuPopup } from "./MenuPopup.android";
 
 const SCREEN_MARGIN = 12;
 const ANCHOR_GAP = 6;

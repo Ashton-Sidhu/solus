@@ -40,7 +40,6 @@ type BrowserBarProps = {
   readonly onSubmit: (value: string) => void;
   readonly onMaximize?: () => void;
   readonly trailing?: ReactNode;
-  readonly pageColor?: string | null;
 };
 
 export function BrowserChrome(props: {
@@ -109,7 +108,7 @@ function BrowserBar(
   const layout = useBrowserBarLayout(props.inPane);
   const reduceMotion = useReducedMotion();
   const { themeVariables } = useAppearancePreferences();
-  const surface = props.pageColor || themeVariables["--color-sheet-solid"];
+  const surface = themeVariables["--color-sheet-solid"];
   const ink: Ink = isDarkThemeColor(surface) ? "light" : "dark";
   const inkColor = ink === "light" ? "#ffffff" : "#000000";
   const compact = props.compact && draft === null;

@@ -14,7 +14,7 @@ import { resolveScaledTextRole } from "../../lib/appearancePreferences";
 
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
-import type { MenuPopupProps } from "./MenuPopup";
+import type { MenuPopupProps } from "./MenuPopup.types";
 import { isAppSymbolName, SymbolView, type AppSymbolName } from "./AppSymbol.android";
 
 function MenuIcon(props: {

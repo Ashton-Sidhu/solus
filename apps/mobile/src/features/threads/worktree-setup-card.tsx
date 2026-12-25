@@ -34,7 +34,7 @@ export interface WorktreeSetupStage {
 }
 
 interface WorktreeSetupSnapshot {
-  readonly phase: "running" | "done" | "failed" | "cancelled";
+  readonly phase: "running" | "done" | "failed";
   readonly startedAt: string;
   readonly endedAt: string | null;
   readonly stages: ReadonlyArray<WorktreeSetupStage>;
@@ -102,13 +102,11 @@ function WorktreeSetupHeaderCard(props: WorktreeSetupCardProps & SetupDetailsCon
     snapshot.phase === "failed" || snapshot.stages.some((stage) => stage.status === "failed");
   const label = running
     ? gt("Setting up worktree…")
-    : snapshot.phase === "cancelled"
-      ? gt("Worktree setup cancelled")
-      : snapshot.phase === "failed"
-        ? gt("Worktree setup failed")
-        : failed
-          ? gt("Setup script failed")
-          : gt("Worktree ready");
+    : snapshot.phase === "failed"
+      ? gt("Worktree setup failed")
+      : failed
+        ? gt("Setup script failed")
+        : gt("Worktree ready");
 
   return (
     <View accessibilityLabel={gt("Worktree setup")} className="py-1">
@@ -195,7 +193,6 @@ export function WorktreeSetupFoldChip(props: WorktreeSetupCardProps & SetupDetai
 function setupWentWrong(snapshot: WorktreeSetupSnapshot): boolean {
   return (
     snapshot.phase === "failed" ||
-    snapshot.phase === "cancelled" ||
     (snapshot.phase === "done" &&
       snapshot.stages.some((stage) => stage.id === "setup-script" && stage.status === "failed"))
   );
@@ -209,9 +206,7 @@ function WorktreeSetupSummaryRow(props: WorktreeSetupCardProps & SetupDetailsCon
   const label =
     snapshot.phase === "failed"
       ? gt("Worktree setup failed")
-      : snapshot.phase === "cancelled"
-        ? gt("Worktree setup cancelled")
-        : gt("Worktree ready, setup script failed");
+      : gt("Worktree ready, setup script failed");
   return (
     <Pressable
       accessibilityRole="button"
