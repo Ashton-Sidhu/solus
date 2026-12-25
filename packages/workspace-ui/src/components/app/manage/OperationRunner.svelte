@@ -67,13 +67,11 @@
   }
 </script>
 
-{#snippet fieldList(label: string, list: OperationField[] | null, none: string)}
+{#snippet fieldList(label: string, list: OperationField[] | null)}
   <div class="flex min-w-0 flex-col gap-2">
     <h4 class="m-0 text-xs font-normal text-(--solus-text-tertiary)">{label}</h4>
     {#if list === null}
       <p class="m-0 text-[13px] text-(--solus-text-secondary)">A shape the JSON schema describes.</p>
-    {:else if list.length === 0}
-      <p class="m-0 text-[13px] text-(--solus-text-secondary)">{none}</p>
     {:else}
       <dl class="m-0 flex min-w-0 flex-col gap-1.5">
         {#each list as field (field.name)}
@@ -128,10 +126,10 @@
     {/if}
 
     {#if takesInput}
-      {@render fieldList("Takes", inputFields, "No input")}
+      {@render fieldList("Takes", inputFields)}
     {/if}
     {#if outputFields === null || outputFields.length > 0}
-      {@render fieldList("Answers", outputFields, "An empty object")}
+      {@render fieldList("Answers", outputFields)}
     {/if}
 
     <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs text-(--solus-text-tertiary)">

@@ -46,7 +46,6 @@
   import DeploymentPeople from "./DeploymentPeople.svelte";
   import ManageHeading from "./ManageHeading.svelte";
   import ManageSectionState from "./ManageSectionState.svelte";
-  import { DEPLOYMENT_EMPTY } from "./lib/section-empty";
   import StateIcon from "./StateIcon.svelte";
   import { deploymentMark, subjectDirectoryOf } from "./lib/deployment";
 
@@ -137,7 +136,6 @@
   {app}
   count={deployment === undefined ? undefined : 1}
   error={appsStore.deployment.errorFor(serverId, app.id)}
-  empty={DEPLOYMENT_EMPTY}
   onRetry={() => void appsStore.deployment.load(serverId, app.id)}
 >
   <div class="flex min-w-0 flex-col gap-8" data-testid="app-deployment" aria-busy={isBusy}>

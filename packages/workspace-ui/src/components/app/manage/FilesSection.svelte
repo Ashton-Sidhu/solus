@@ -17,7 +17,6 @@
   import SortMenu from "../../ui/SortMenu.svelte";
   import AppFileInspector from "./AppFileInspector.svelte";
   import ManageSectionState from "./ManageSectionState.svelte";
-  import { FILES_EMPTY } from "./lib/section-empty";
   import { downloadFile, uploadFile, uploadPercent, uploadRefusal, uploadsHeading, type FileUpload } from "./lib/app-file-transfer";
   import {
     activeFileFilterCount,
@@ -272,7 +271,6 @@
       error={appsStore.files.errorFor(serverId, app.id)}
       {serverId}
       {app}
-      empty={{ ...FILES_EMPTY, actions: [{ label: "Upload", run: () => fileInput?.click() }] }}
       onRetry={() => void appsStore.files.load(serverId, app.id)}
     >
       <div class="flex min-w-0 flex-col gap-5">

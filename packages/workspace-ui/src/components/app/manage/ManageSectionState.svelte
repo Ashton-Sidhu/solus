@@ -14,7 +14,7 @@
     app: Pick<AppSummary, "name" | "slug">;
     count: number | undefined;
     error: string | null;
-    empty: ManageEmpty;
+    empty?: ManageEmpty;
     onRetry: () => void;
     children: Snippet;
   }
@@ -31,7 +31,7 @@
 </script>
 
 {#snippet emptyActions()}
-  {#each empty.actions ?? [] as action (action.label)}
+  {#each empty?.actions ?? [] as action (action.label)}
     <button type="button" class={action.secondary ? PAGE_SECONDARY_BTN : PAGE_PRIMARY_BTN} onclick={() => runAction(action)}>{action.label}</button>
   {/each}
 {/snippet}
@@ -49,7 +49,7 @@
   {:else}
     <p class="m-0 text-sm text-muted-foreground" role="status" aria-busy="true">Loading…</p>
   {/if}
-{:else if count === 0}
+{:else if count === 0 && empty}
   <PageEmpty icon={empty.icon} compact title={empty.title} actions={empty.actions?.length ? emptyActions : undefined}>
     {#each emptyDescriptionParts(empty.description) as part, index (index)}
       {#if part.isCode}<code class="font-mono text-[0.92em] text-(--solus-text-secondary)">{part.text}</code>{:else}{part.text}{/if}

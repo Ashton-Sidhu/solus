@@ -69,9 +69,9 @@ export function configCodeMarks(analysis: ConfigAnalysis): ConfigCodeMarks {
     const field = entry.field
     if (entry.state === 'changed') {
       const isText = field?.type === 'text' || field?.type === 'choice' || field?.type === 'model'
-      return [{ line: entry.line, isChanged: true, hint: field ? `was ${isText ? JSON.stringify(field.value) : String(field.value)}` : null, isQuietHint: false }]
+      return [{ line: entry.line, isChanged: true, hint: field ? `was ${isText ? JSON.stringify(field.value) : String(field.value)}` : null }]
     }
-    if (entry.state === 'default' && field) return [{ line: entry.line, isChanged: false, hint: 'default', isQuietHint: true }]
+    if (entry.state === 'default' && field) return [{ line: entry.line, isChanged: false, hint: 'default' }]
     return []
   })
   return { problems, lines }

@@ -1,5 +1,5 @@
 import type { Component } from 'svelte'
-import { Rocket, Users } from '@lucide/svelte'
+import { Rocket } from '@lucide/svelte'
 import type { AppSummary } from '@solus/contracts/apps'
 import { manageSectionIcon } from '../../lib/app-manage'
 
@@ -89,12 +89,6 @@ export const VERSIONS_EMPTY: ManageEmpty = {
   actions: [{ label: 'Start a session', askChange: true }],
 }
 
-export const DEPLOYMENT_EMPTY: ManageEmpty = {
-  icon: Users,
-  title: 'Only you can open this app',
-  description: 'Share it with people or a team. They open it from their sidebar.',
-}
-
 export const SECRETS_EMPTY: ManageEmpty = {
   icon: manageSectionIcon('secrets'),
   title: 'No secrets',
@@ -107,12 +101,6 @@ export const CONFIG_EMPTY: ManageEmpty = {
   title: 'No settings',
   description: 'The app declares no config. Fields it declares show here, and you change them without a deploy.',
   actions: [{ label: ASK, ask: 'a config field' }],
-}
-
-export const FILES_EMPTY: ManageEmpty = {
-  icon: manageSectionIcon('files'),
-  title: 'No files',
-  description: 'Files you upload and files the app writes show here. Drop files anywhere on this page.',
 }
 
 export function appAddPrompt(app: Pick<AppSummary, 'name' | 'slug'>, thing: string): string {

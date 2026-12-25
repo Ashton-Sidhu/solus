@@ -75,9 +75,7 @@ export function calendarCell(
   const isNow = column.start <= nowMs && nowMs < column.end
   if (runs === 1 && span.planned <= 1 && span.lastRunAt !== null && span.lastOutcome !== null) return { kind: 'time', at: span.lastRunAt, outcome: span.lastOutcome }
   if (runs > 0) {
-    const elapsed = isNow ? (nowMs - column.start) / (column.end - column.start) : 1
-    const expected = Math.max(Math.round(span.planned * elapsed), 1)
-    const isShort = !isNow && span.planned > 1 && runs / expected < SHORT_SHARE
+    const isShort = !isNow && span.planned > 1 && runs / span.planned < SHORT_SHARE
     return { kind: 'count', runs, failed: span.failed, isShort, isNow }
   }
   const next = lane.upcoming.find((at) => at >= column.start && at < column.end)
