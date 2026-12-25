@@ -2018,7 +2018,11 @@ export class WorkspaceContext implements SurfaceContext {
       return
     }
     const params: RouteParams['review'] = { sourceTabId, view: 'guide' }
-    if (target.kind === 'working-tree') params.scope = { kind: 'working-tree' }
+    if (target.kind === 'working-tree') {
+      params.scope = { kind: 'working-tree' }
+      params.target = target
+      params.guideKey = prepared?.key
+    }
     this.router.navigate({ name: 'review', params })
     requestInputFocus({ tabId: sourceTabId })
   }

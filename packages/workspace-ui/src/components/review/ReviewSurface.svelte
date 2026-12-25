@@ -3,7 +3,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { FileDiffMetadata } from "@pierre/diffs";
   import type { ReviewContext, ReviewGuideTarget, ReviewTarget } from "@solus/contracts/review";
-  import type { DiffComment, DiffScope } from "@solus/contracts/types";
+  import { worktreeProjectRoot, type DiffComment, type DiffScope } from "@solus/contracts/types";
   import {
     getAgentContext,
     getSessionEnvironmentStore,
@@ -46,7 +46,7 @@
     onSelectView,
     scope,
     onSelectScope,
-    target,
+    target: requestedTarget,
     guideKeyOverride,
     checkoutRepoRoot,
     serverIdOverride,
@@ -82,6 +82,9 @@
 
   const sourceSession = $derived(session.sessionFor(sourceTabId));
   const environment = $derived(environmentStore.environmentFor(session.runFor(sourceTabId)));
+  const target = $derived(
+    requestedTarget?.kind === "working-tree" && scope?.kind !== "working-tree" ? undefined : requestedTarget,
+  );
   const targetPullRequest = $derived(target?.kind === "pr" ? target : null);
   const targetLabel = $derived(
     targetPullRequest
@@ -112,7 +115,7 @@
   const repository = new ReviewRepository({
     workspace: session,
     getTabId: () => sourceTabId,
-    isFixedCheckout: () => !!target || !!checkoutRepoRoot,
+    isFixedCheckout: () => !!targetPullRequest || !!checkoutRepoRoot,
     getScope: () => scope,
     selectScope: (next) => onSelectScope(next),
     statusOf: (path) => environmentStore.statusFor(getServerId(), path),
@@ -178,12 +181,10 @@
     if (target?.kind === "pr") {
       return prGuideIdentity(checkoutRepoRoot ?? environment.repoRoot ?? environment.cwd ?? "", target);
     }
-    if (target && checkoutRepoRoot && guideKeyOverride) {
-      return {
-        repoRoot: checkoutRepoRoot,
-        key: guideKeyOverride,
-        target,
-      };
+    if (target && guideKeyOverride) {
+      return environment.repoRoot
+        ? { repoRoot: worktreeProjectRoot(environment.repoRoot), key: guideKeyOverride, target }
+        : null;
     }
     return branchGuideIdentity(environment);
   });
@@ -320,7 +321,7 @@
   );
 
   const lensTarget = $derived<ReviewTarget | null>(
-    target ??
+    targetPullRequest ??
       (folderCheckout
         ? null
         : sessionScope
@@ -458,8 +459,8 @@
     reviewLabel={targetLabel}
     {onClose}
     initialScope={diffScope}
-    reviewScope={target ? null : reviewScopeKind(scope)}
-    onSelectScope={target ? undefined : onSelectScope}
+    reviewScope={targetPullRequest ? null : reviewScopeKind(scope)}
+    onSelectScope={targetPullRequest ? undefined : onSelectScope}
     initialFilePath={filePath}
     {navigationRequestId}
     bind:view={() => view, selectView}
