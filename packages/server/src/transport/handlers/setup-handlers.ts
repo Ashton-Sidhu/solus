@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync } from 'fs'
 import { mkdir, readdir, rm } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, dirname, join } from 'path'
+import { promisify } from 'util'
 import { z } from 'zod'
 import { AGENT_BIN, type AgentId, type CloneAuth, type CloneProtocol, type DispatchHistoryRoot, type GitCommitIdentity, type GithubDelegatedCredential, type HostCapabilities, type HostReadiness, type SetupAdoptProjectResult, type SetupAgent, type SetupCloneProjectRequest, type SetupCloneProjectResult, type SetupGithubRepo, type SetupGithubReposResult, type SetupLogEvent, type SetupSshAccessResult, type SetupStepResult, type SetupStreamStep } from '@solus/contracts/types'
 import { providerLoginConnected, type LoginProbe } from '../../execution/seats/seat-login'
@@ -56,6 +57,8 @@ import { hostFileManager } from '../../platform/file-manager'
 import { antigravityBinaryOverride } from '../../updates/antigravity-update-status'
 import type { AgentSoftware } from '../../updates/agent-software'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
+
+const execFileAsync = promisify(execFile)
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g')
 const MAX_SETUP_LOG_LINES = 1_000
@@ -185,7 +188,7 @@ export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promi
 }
 
 const commandOutputSchema = z.union([z.string(), z.instanceof(Buffer)]).optional().catch(undefined)
-const commandFailureSchema = z.object({ stdout: commandOutputSchema, stderr: commandOutputSchema, message: z.string().optional().catch(undefined) }).catch({})
+const commandFailureSchema = z.object({ stdout: commandOutputSchema, stderr: commandOutputSchema, message: z.string().optional().catch(undefined), killed: z.boolean().optional().catch(undefined) }).catch({})
 
 export function whichAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
@@ -225,31 +228,36 @@ export async function probeHostReadiness(
   projectsRoot: string = setupProjectsRoot(),
 ): Promise<HostReadiness> {
   const gitInstalled = isGitUsable({ recheck: true })
-  const token = await safeLoadGithubToken()
   const ghCli = hasCommand('gh')
+  const [token, identity, credentialHelper, ghStatus, ghLogins, claude, codex, agy] = await Promise.all([
+    safeLoadGithubToken(),
+    gitInstalled ? readGitIdentity() : null,
+    gitInstalled ? runProbe('git', ['config', '--global', '--get', GITHUB_CREDENTIAL_KEY]) : null,
+    ghCli ? runProbe('gh', ['auth', 'status']) : null,
+    ghCli ? runProbe('gh', ['auth', 'status', '--hostname', 'github.com', '--json', 'hosts', '--jq', '.hosts["github.com"][] | select(.state == "success") | .login']) : null,
+    agentReadiness('claude', agentDeps),
+    agentReadiness('codex', agentDeps),
+    agentReadiness('agy', agentDeps),
+  ])
   return {
     platform: process.platform,
     home: homedir(),
     projectsRoot,
     git: {
       installed: gitInstalled,
-      identity: gitInstalled ? readGitIdentity() : null,
-      credentialHelper: gitInstalled && !!runProbe('git', ['config', '--global', '--get', GITHUB_CREDENTIAL_KEY]),
+      identity,
+      credentialHelper: !!credentialHelper,
     },
     github: {
       solusToken: !!token,
       solusLogin: token?.login ?? null,
       solusScopes: token ? parseGithubScopes(token.scope) : undefined,
       ghCli,
-      ghAuthenticated: ghCli && probeSucceeds('gh', ['auth', 'status']),
-      ghLogins: ghCli ? (runProbe('gh', ['auth', 'status', '--hostname', 'github.com', '--json', 'hosts', '--jq', '.hosts["github.com"][] | select(.state == "success") | .login']) ?? '').split('\n').filter(Boolean) : [],
+      ghAuthenticated: ghStatus !== null,
+      ghLogins: (ghLogins ?? '').split('\n').filter(Boolean),
     },
     ssh: { publicKeys: listSshPublicKeys() },
-    agents: {
-      claude: await agentReadiness('claude', agentDeps),
-      codex: await agentReadiness('codex', agentDeps),
-      agy: await agentReadiness('agy', agentDeps),
-    },
+    agents: { claude, codex, agy },
     installGit: gitInstalled ? null : buildPackageInstallCommand('git', { hasCommand }),
     installGh: ghCli ? null : buildPackageInstallCommand('gh', { hasCommand }),
   }
@@ -417,7 +425,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     return identity
   })
 
-  server.register('setupCheckSshAccess', (args): SetupSshAccessResult => {
+  server.register('setupCheckSshAccess', async (args): Promise<SetupSshAccessResult> => {
     const [request] = args
     const { host } = z.object({ host: z.string().optional() }).strict().parse(request)
     const target = host?.trim() || 'github.com'
@@ -425,14 +433,13 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
 
     let output = ''
     try {
-      const run = launchProcess('ssh', [...sshConnectionOptions(), '-T', `git@${target}`])
-      output = execFileSync(run.file, run.args, { encoding: 'utf8', env: run.env, timeout: SSH_COMMAND_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] })
+      output = await runCommand('ssh', [...sshConnectionOptions(), '-T', `git@${target}`], SSH_COMMAND_TIMEOUT_MS)
       return { host: target, ok: true, message: output.trim() || `Connected to ${target}.` }
     } catch (err) {
       const failure = commandFailureSchema.parse(err)
       output = [failure.stdout, failure.stderr].map((part) => part?.toString() ?? '').join('\n').trim()
       const ok = /successfully authenticated/i.test(output)
-      return { host: target, ok, message: output || failure.message || `Couldn’t reach ${target} over SSH.` }
+      return { host: target, ok, message: output || (!failure.killed && failure.message) || `Couldn’t reach ${target} over SSH.` }
     }
   })
 
@@ -444,13 +451,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       throw new Error('Reconnect GitHub on this host to grant the scopes required by the gh CLI.')
     }
 
-    const run = launchProcess('gh', ['auth', 'login', '--with-token'])
-    execFileSync(run.file, run.args, {
-      input: `${token.accessToken}\n`,
-      env: run.env,
-      timeout: GH_AUTH_TIMEOUT_MS,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    })
+    await runCommand('gh', ['auth', 'login', '--with-token'], GH_AUTH_TIMEOUT_MS, `${token.accessToken}\n`)
     return { ok: true } as const
   })
 
@@ -501,7 +502,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       return runPath
     }
 
-    if (runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])) {
+    if (await runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])) {
       await adoptProject(checkoutPath, parsed.cloneUrl)
       await configure(checkoutPath)
       return prepare(checkoutPath)
@@ -649,13 +650,13 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     const rawPath = path.trim()
     if (!rawPath) throw new Error('A checkout path is required.')
     const checkoutPath = expandHome(rawPath)
-    const checkoutRoot = runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])
+    const checkoutRoot = await runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])
     if (!checkoutRoot) throw new Error(`There’s no git checkout at ${checkoutPath}.`)
 
     if (cloneUrl?.trim()) {
       const expected = cloneRepoKey(validateCloneUrl(cloneUrl).cloneUrl)
       if (!expected) throw new Error('The clone URL must name both an owner and repository.')
-      const origin = runProbe('git', ['-C', checkoutPath, 'config', '--get', 'remote.origin.url'])
+      const origin = await runProbe('git', ['-C', checkoutPath, 'config', '--get', 'remote.origin.url'])
       if (!origin) {
         throw new Error(`The git checkout at ${checkoutPath} has no origin configured.`)
       }
@@ -750,38 +751,29 @@ function setLocalGitConfig(checkoutPath: string, key: string, value: string): vo
   execFileSync(run.file, run.args, { env: run.env, timeout: PROBE_TIMEOUT_MS })
 }
 
-function runProbe(command: string, args: string[]): string | null {
+async function runCommand(command: string, args: string[], timeout: number, input = ''): Promise<string> {
+  const run = launchProcess(command, withBareRepositoryGuard(command, args))
+  const running = execFileAsync(run.file, run.args, { encoding: 'utf8', env: run.env, timeout })
+  // A command can exit before it reads its input. Without a listener, that EPIPE stops the host.
+  running.child.stdin?.on('error', () => {})
+  running.child.stdin?.end(input)
+  return (await running).stdout
+}
+
+/** The trimmed output, which can be empty, or null when the command fails or times out. */
+async function runProbe(command: string, args: string[]): Promise<string | null> {
   try {
-    const run = launchProcess(command, withBareRepositoryGuard(command, args))
-    const out = execFileSync(run.file, run.args, {
-      encoding: 'utf8',
-      env: run.env,
-      timeout: PROBE_TIMEOUT_MS,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    return out.trim() || null
+    return (await runCommand(command, args, PROBE_TIMEOUT_MS)).trim()
   } catch {
     return null
   }
 }
 
-function probeSucceeds(command: string, args: string[]): boolean {
-  try {
-    const run = launchProcess(command, withBareRepositoryGuard(command, args))
-    execFileSync(run.file, run.args, {
-      env: run.env,
-      timeout: PROBE_TIMEOUT_MS,
-      stdio: ['ignore', 'ignore', 'ignore'],
-    })
-    return true
-  } catch {
-    return false
-  }
-}
-
-function readGitIdentity(): GitCommitIdentity | null {
-  const name = runProbe('git', ['config', '--global', '--get', 'user.name'])
-  const email = runProbe('git', ['config', '--global', '--get', 'user.email'])
+async function readGitIdentity(): Promise<GitCommitIdentity | null> {
+  const [name, email] = await Promise.all([
+    runProbe('git', ['config', '--global', '--get', 'user.name']),
+    runProbe('git', ['config', '--global', '--get', 'user.email']),
+  ])
   return name && email ? { name, email } : null
 }
 
