@@ -234,8 +234,11 @@ export async function ensureBranchWorktree(
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
-  if (!signal?.aborted) return
-  throw signal.reason instanceof Error ? signal.reason : new Error('Interrupted')
+  if (signal?.aborted) throw abortError(signal)
+}
+
+function abortError(signal?: AbortSignal): Error {
+  return signal?.reason instanceof Error ? signal.reason : new Error('Interrupted')
 }
 
 interface WorktreeStartPoint {
@@ -342,6 +345,44 @@ function checkoutProgress(onStage: CreateWorktreeOptions['onStage']): (line: str
   }
 }
 
+// One checkout already uses every core. More than two at once slow each other down so much
+// that the whole batch finishes later than it would in line.
+const MAX_CHECKOUTS = 2
+let runningCheckouts = 0
+const waitingCheckouts: Array<() => void> = []
+
+function checkoutSlot(signal: AbortSignal | undefined): Promise<void> {
+  throwIfAborted(signal)
+  if (runningCheckouts < MAX_CHECKOUTS) {
+    runningCheckouts++
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener('abort', leave)
+      resolve()
+    }
+    const leave = () => {
+      waitingCheckouts.splice(waitingCheckouts.indexOf(start), 1)
+      reject(abortError(signal))
+    }
+    waitingCheckouts.push(start)
+    signal?.addEventListener('abort', leave, { once: true })
+  })
+}
+
+async function inCheckoutQueue<T>(signal: AbortSignal | undefined, checkout: () => Promise<T>): Promise<T> {
+  await checkoutSlot(signal)
+  try {
+    throwIfAborted(signal)
+    return await checkout()
+  } finally {
+    const next = waitingCheckouts.shift()
+    if (next) next()
+    else runningCheckouts--
+  }
+}
+
 export async function createWorktree(
   projectPath: string,
   baseBranch?: string,
@@ -392,7 +433,7 @@ export async function createWorktree(
     }
     throwIfAborted(options.signal)
     const checkoutArgs = [...checkoutConfig, 'worktree', 'add', worktreePath, branch]
-    await dispatchStep<string>(
+    await inCheckoutQueue(options.signal, () => dispatchStep<string>(
       'git_worktree_add',
       {
         argv: `git ${checkoutArgs.join(' ')}`,
@@ -409,7 +450,7 @@ export async function createWorktree(
         env: GIT_PROGRESS_ENV,
         onStderrLine: checkoutProgress(options.onStage),
       }),
-    )
+    ))
     const checkoutMs = Date.now() - checkoutStartedAt
     const refreshStartedAt = Date.now()
     if (refresh && await refresh) {
