@@ -952,6 +952,7 @@ export async function organizationsOfSessions(sessionIds: readonly string[]): Pr
 
 export interface LiveSessionBranch {
   sessionId: string
+  organizationId: string
   repositoryKey: string
   branch: string
   ownerKey: string
@@ -960,9 +961,9 @@ export interface LiveSessionBranch {
 
 export async function liveSessionBranches(activeSince: number): Promise<LiveSessionBranch[]> {
   const rows = z.object({
-    session_id: z.string(), project_remote: z.string(), branch: z.string(), created_by: z.string(), status: z.string(),
+    session_id: z.string(), organization_id: z.string(), project_remote: z.string(), branch: z.string(), created_by: z.string(), status: z.string(),
   }).array().parse(await getDatabase().all(sql`
-    SELECT session_id, project_remote, branch, created_by, status
+    SELECT session_id, organization_id, project_remote, branch, created_by, status
     FROM ${session}
     WHERE organization_id <> ${LOCAL_ORGANIZATION_ID}
       AND project_remote IS NOT NULL AND branch IS NOT NULL
@@ -970,6 +971,6 @@ export async function liveSessionBranches(activeSince: number): Promise<LiveSess
       AND settled_at IS NULL AND ${STARTED}
   `))
   return rows.map((row) => ({
-    sessionId: row.session_id, repositoryKey: row.project_remote, branch: row.branch, ownerKey: row.created_by, isRunning: row.status === 'running',
+    sessionId: row.session_id, organizationId: row.organization_id, repositoryKey: row.project_remote, branch: row.branch, ownerKey: row.created_by, isRunning: row.status === 'running',
   }))
 }

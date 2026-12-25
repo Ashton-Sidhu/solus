@@ -247,12 +247,12 @@ export class ShareManager {
     const { table, id, owner } = RESOURCE_TABLES[kind]
     const listed = sql.join(ids.map((value) => sql`${value}`), sql`, `)
     const [rows, entries] = await Promise.all([
-      accessRowSchema.array().parse(await this.deps.db.all(sql`
+      this.deps.db.all(sql`
         SELECT ${id} AS id, ${owner} AS owner, organization_id FROM ${table} WHERE ${id} IN (${listed})
-      `)),
-      entryRowSchema.array().parse(await this.deps.db.all(sql`
+      `).then((found) => accessRowSchema.array().parse(found)),
+      this.deps.db.all(sql`
         SELECT * FROM ${aclEntry} WHERE resource_kind = ${kind} AND resource_id IN (${listed})
-      `)),
+      `).then((found) => entryRowSchema.array().parse(found)),
     ])
     const actor = actorFor(principal)
     const isOwnerReading = isHostOwner(principal)

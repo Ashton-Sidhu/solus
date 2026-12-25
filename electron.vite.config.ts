@@ -158,13 +158,10 @@ export default defineConfig(({ command, mode }) => {
         input: {
           index: resolve(__dirname, 'apps/desktop/src/renderer/index.html')
         },
-        output: {
-          manualChunks: workspaceStartupChunk([
-            '/apps/desktop/src/renderer/App.svelte',
-            '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte',
-          ]),
-          onlyExplicitManualChunks: true,
-        },
+        output: workspaceStartupChunk([
+          '/apps/desktop/src/renderer/App.svelte',
+          '/packages/workspace-ui/src/components/layout/WorkspaceLayout.svelte',
+        ]),
       }
     }
   }

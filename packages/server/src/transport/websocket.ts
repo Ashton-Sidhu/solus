@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'http'
 import type { Duplex } from 'stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
@@ -17,11 +17,13 @@ import { SeatRequiredError } from '../execution/seats/seat-manager'
 import { TurnRefusedError } from '../execution/sessions/turn-refusal'
 import { PolicyRefusedError } from '../host/policy/host-policy-store'
 import { WorkspacePreparingError } from '../host/member-users'
-import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, type Principal } from '../admission/principal'
+import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, standingOf, type Principal } from '../admission/principal'
 import { admissionRefusalMessage, type Admission, type Doors } from '../admission/doors'
 import {
+  CLIENT_MESSAGE_MAX_BYTES,
   clientFrameSchema,
   encodeBrowserFrame,
+  HELLO_MAX_BYTES,
   HOST_SOCKET_CLOSE,
   HOST_SOCKET_PATH,
   HOST_SOCKET_PING_INTERVAL_MS,
@@ -167,7 +169,7 @@ export function attachWebSocketTransport(
     if (opts.requireAuth === true || opts.requireAuth === undefined) return true
     return opts.requireAuth()
   }
-  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: FRAME_COMPRESSION_OPTIONS, maxPayload: 0 })
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: FRAME_COMPRESSION_OPTIONS, maxPayload: HELLO_MAX_BYTES })
   const sessions = new Map<string, ClientSession>()
   const connections = new Set<Connection>()
   const responseCaches = new Map<string, ResponseReceiptCache<WsResponse>>()
@@ -209,10 +211,12 @@ export function attachWebSocketTransport(
     }
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'
     else delete request.headers[VIA_TUNNEL_HEADER]
-    if (isLoopbackAddress(request.socket.remoteAddress)) delete request.headers['sec-websocket-extensions']
+    const viaTunnel = request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers)
+    // cloudflared, Tailscale Serve, and reverse proxies also connect from loopback, but their clients are on a network.
+    if (isLoopbackAddress(request.socket.remoteAddress) && !viaTunnel) delete request.headers['sec-websocket-extensions']
     const facts: UpgradeFacts = {
       address: request.socket.remoteAddress,
-      viaTunnel: request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers),
+      viaTunnel,
       isDirectConnection: isDirectConnection(request.socket.remoteAddress, request.headers, request.headers[VIA_TUNNEL_HEADER] === '1'),
       couldBeForgedByWebPage: couldBeForgedByWebPage(request.headers),
     }
@@ -331,9 +335,10 @@ export function attachWebSocketTransport(
     if (principal.kind === 'runner') return
     const deviceId = principal.kind === 'system' ? null : principal.deviceId
     const deviceLabel = principal.kind === 'system' ? 'Web' : principal.deviceLabel
-    const clientId = `ws:${deviceId ?? 'local'}:${instanceId}`
+    const clientId = clientIdOf(principal, deviceId, instanceId)
     const { ws } = connection
     connection.state = 'admitted'
+    allowFullMessages(ws)
     const eventLog = joinClient(clientId, connection)
 
     const id = randomBytes(8).toString('hex')
@@ -514,6 +519,20 @@ export function attachWebSocketTransport(
   }
 }
 
+interface MessageLimits {
+  _receiver: { _maxPayload: number; _extensions: { 'permessage-deflate'?: { _maxPayload: number } } }
+}
+
+// ws has no public way to change the limit of an open socket. Sockets start with the small limit, so if a
+// ws update moves these fields, large messages or connections fail and the limit does not disappear.
+function allowFullMessages(ws: WebSocket): void {
+  // SAFETY: ws 8 sets _receiver when the upgrade completes, before this socket can say hello.
+  const { _receiver: receiver } = ws as WebSocket & MessageLimits
+  const deflate = receiver._extensions['permessage-deflate']
+  receiver._maxPayload = CLIENT_MESSAGE_MAX_BYTES
+  if (deflate) deflate._maxPayload = CLIENT_MESSAGE_MAX_BYTES
+}
+
 function closeForRestart(ws: WebSocket): void {
   ws.close(HOST_SOCKET_CLOSE.restarting, 'service restart')
   const cut = setTimeout(() => ws.terminate(), RESTART_CLOSE_TIMEOUT_MS)
@@ -558,6 +577,13 @@ function grantLifetime(
     return renewedAt
   }
   return { renewAccess, stop }
+}
+
+// A client's event log and cached answers were decided for one standing. Another standing with the same device and instance is another client.
+function clientIdOf(principal: Principal, deviceId: string | null, instanceId: string): string {
+  const standing = standingOf(principal)
+  const suffix = standing ? `:${createHash('sha256').update(standing).digest('hex').slice(0, 16)}` : ''
+  return `ws:${deviceId ?? 'local'}:${instanceId}${suffix}`
 }
 
 export function isHostSocketPath(url: string | undefined): boolean {

@@ -1466,7 +1466,7 @@ export type NormalizedEvent =
   | { type: 'subagent_running'; toolUseId: string }
   | { type: 'tool_progress'; toolUseId: string; progress: number; total?: number; message?: string }
   | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
-  | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
+  | { type: 'task_complete'; result: string; costUsd?: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
   | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
   | { type: 'background_task_started'; taskId: string; toolUseId?: string; awaitable?: boolean; kind?: BackgroundTaskKind; description?: string; lineageTask?: { kind: 'subagent' | 'workflow'; title: string } }

@@ -13,7 +13,7 @@ import { deleteSessionOutputLinks } from './task-links'
 import { assertTaskKey, emitChanged, normalizedOptional, readTask } from './task-store'
 import { visibleIssueLink, visibleSessionId } from '../links/visible-links'
 import type { Actor } from '../../admission/actor'
-import { scopeClause } from '../scope'
+import { organizationsIn, scopeClause } from '../scope'
 import { sessionIdOfThread } from '../sessions/session-lineage'
 import { sessionIdentityOf } from '../sessions/session-identity'
 import { recordScopeOf, type RecordScope } from '../../admission/principal'
@@ -277,7 +277,7 @@ export async function emitSessionTasksChanged(scope: RecordScope, sessionId: str
     SELECT DISTINCT resource_links.source_id AS issue_id FROM ${resourceLinks}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.target_key = ${sessionId}
   `))
-  for (const row of rows) emitChanged(row.issue_id)
+  for (const row of rows) emitChanged(row.issue_id, organizationsIn(scope))
 }
 
 export async function readIssuesOfSession(scope: RecordScope, sessionId: string): Promise<SessionIssueLink[]> {

@@ -161,6 +161,7 @@ export class SessionRuntime extends EventEmitter {
   turnLog = new Map<string, NormalizedEvent[]>()
   private readonly turnEpochs = new WeakMap<NormalizedEvent[], string>()
   private readonly eventCursors = new WeakMap<NormalizedEvent, string>()
+  private readonly trimmedLogs = new WeakSet<NormalizedEvent[]>()
   private readonly promptTimes = new WeakMap<NormalizedEvent, number>()
   private nextEvent = 0
 
@@ -187,7 +188,9 @@ export class SessionRuntime extends EventEmitter {
     const log = this.turnLog.get(sessionId)
     const epoch = log && this.turnEpochs.get(log)
     if (!log || !epoch || typeof afterEvent !== 'string' || !afterEvent.startsWith(epoch + '.')) return -1
-    return log.findIndex(event => this.eventCursors.get(event) === afterEvent)
+    const position = log.findIndex(event => this.eventCursors.get(event) === afterEvent)
+    // A trimmed log can miss events right after its first one, the prompt it keeps.
+    return position === 0 && this.trimmedLogs.has(log) ? -1 : position
   }
   missingRunCounts = new Map<string, number>()
 
@@ -846,11 +849,11 @@ export class SessionRuntime extends EventEmitter {
     if (turnEvents.length > TURN_LOG_MAX_EVENTS) {
       const prompt = turnEvents.findLast(isTurnPrompt)
       const dropped = turnEvents.splice(0, turnEvents.length - TURN_LOG_MAX_EVENTS)
-      if (prompt && dropped.includes(prompt)) {
-        turnEvents.unshift(prompt)
-        this.turnEpochs.delete(turnEvents)
+      if (prompt && dropped.includes(prompt)) turnEvents.unshift(prompt)
+      if (!this.trimmedLogs.has(turnEvents)) {
+        this.trimmedLogs.add(turnEvents)
+        log.warn('turn_log_truncated', { sessionId, limit: TURN_LOG_MAX_EVENTS })
       }
-      log.warn('turn_log_truncated', { sessionId, dropped: dropped.length, kept: turnEvents.length })
     }
   }
 

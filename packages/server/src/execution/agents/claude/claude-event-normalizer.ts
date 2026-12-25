@@ -154,7 +154,8 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private readonly advisorUsage = new Map<string, UsageData>()
   private readonly messageUsage = new Map<string, UsageData>()
   private earlierSegmentsUsage: UsageData = {}
-  private reportedCostUsd = 0
+  private lastTotalUsd: number | undefined
+  private runCostUsd: number | undefined
   private loginRefused = false
 
   constructor(mcpAppTools?: ReadonlySet<string>, now?: () => number) {
@@ -283,7 +284,8 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       }
       if (event.type === 'task_complete') {
         if (forkPointId) event.forkPointId = forkPointId
-        event.costUsd = this.takeTurnCostUsd(event.costUsd) ?? 0
+        // SAFETY: only a result message normalizes to task_complete.
+        event.costUsd = this.takeRunCostUsd(raw as ResultEvent)
         for (const advisor of this.advisorUsage.values()) event.usage = addUsage(event.usage, advisor)
         this.advisorUsage.clear()
         event.usage = addUsage(event.usage, this.earlierSegmentsUsage)
@@ -318,6 +320,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private failedTurnUsage(result: ResultEvent): NormalizedEvent | null {
     if (isAbortSeamResult(result)) {
       this.earlierSegmentsUsage = addUsage(this.earlierSegmentsUsage, this.takeSegmentUsage(result))
+      this.takeRunCostUsd(result)
       return null
     }
     if (!result.is_error && result.subtype === 'success') return null
@@ -332,17 +335,26 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     if (usageTokens(usage) === 0) return null
 
     const partialTurn: PartialTurnUsage = { usage }
-    const costUsd = this.takeTurnCostUsd(result?.total_cost_usd)
+    const costUsd = result ? this.takeRunCostUsd(result) : this.runCostUsd
     if (costUsd !== undefined) partialTurn.costUsd = costUsd
     if (result?.duration_ms) partialTurn.durationMs = result.duration_ms
     return { type: 'usage', partialTurn }
   }
 
-  private takeTurnCostUsd(totalCostUsd: number | undefined): number | undefined {
-    if (!totalCostUsd) return undefined
-    const costUsd = Math.max(0, totalCostUsd - this.reportedCostUsd)
-    this.reportedCostUsd = Math.max(this.reportedCostUsd, totalCostUsd)
-    return costUsd
+  /**
+   * What this run has cost so far. Claude's total belongs to the session: a resumed or forked run starts from
+   * the total its transcript saved, and /clear starts it again from 0. There, only the model usage since the
+   * last result is the run's own. Claude Code older than 2.1.314 does not send it, so the cost stays unknown.
+   */
+  private takeRunCostUsd(result: ResultEvent): number | undefined {
+    const totalUsd = result.total_cost_usd
+    if (!totalUsd && result.is_error) return this.runCostUsd
+    const lastTotalUsd = this.lastTotalUsd
+    const spentUsd = lastTotalUsd !== undefined && totalUsd >= lastTotalUsd ? totalUsd - lastTotalUsd : costSinceLastResult(result)
+    if (spentUsd === undefined) return this.runCostUsd
+    this.lastTotalUsd = totalUsd
+    this.runCostUsd = (this.runCostUsd ?? 0) + spentUsd
+    return this.runCostUsd
   }
 
   private takeSegmentUsage(result?: ResultEvent): UsageData {
@@ -693,7 +705,6 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
   const completed: NormalizedEvent = {
     type: 'task_complete',
     result: event.structured_output ? JSON.stringify(event.structured_output) : event.result || '',
-    costUsd: event.total_cost_usd || 0,
     durationMs: event.duration_ms || 0,
     numTurns: event.num_turns || 0,
     usage: normalizeClaudeUsage(event.usage),
@@ -701,6 +712,11 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
   }
   if (denials && denials.length > 0) completed.permissionDenials = denials
   return [completed]
+}
+
+function costSinceLastResult(result: ResultEvent): number | undefined {
+  const usage = result.model_usage_since_last_result
+  return usage && Object.values(usage).reduce((sum, model) => sum + model.costUSD, 0)
 }
 
 function contextUsageFrom(usage: ClaudeUsageData | undefined): ContextUsage | null {

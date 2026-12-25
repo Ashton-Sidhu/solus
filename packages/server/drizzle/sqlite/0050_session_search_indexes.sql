@@ -1,0 +1,2 @@
+CREATE INDEX `session_messages_role` ON `session_messages` (`id`,`role`,`ts`);--> statement-breakpoint
+CREATE INDEX `transcript_index_search` ON `transcript_index` (`parent_session_id`,`delegation_exchange_id`,`last_timestamp`,`session_id`,`custom_title`,`branch`,`project_root`,`provider`,`place`) WHERE parent_session_id IS NULL AND delegation_exchange_id IS NULL;
