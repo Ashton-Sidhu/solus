@@ -8,10 +8,14 @@ const WORDS = /\p{Lu}+(?=\p{Lu}\p{Ll}|[^\p{L}]|$)|\p{Lu}?[\p{Ll}\p{M}]+|[\p{L}\p
 const ASCII = /^[A-Za-z0-9]*$/
 const fold = (text: string) => ASCII.test(text) ? text.toLowerCase() : text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 
+function tokenize(text: string): SearchToken[] {
+  return Array.from(text.matchAll(WORDS), match => ({ text: fold(match[0]), start: match.index, end: match.index + match[0].length }))
+}
+
 function prepare(text: string): PreparedText {
   const cached = tokenCache.get(text)
   if (cached) return cached
-  const tokens = Array.from(text.matchAll(WORDS), match => ({ text: fold(match[0]), start: match.index, end: match.index + match[0].length }))
+  const tokens = tokenize(text)
   const words = tokens.map(token => token.text)
   const prepared = { tokens, words: new Set(words), text: words.join(' '), joined: words.join('') }
   if (text.length <= 1024) {
@@ -32,6 +36,28 @@ export function joinedRuns(text: string): SearchToken[] {
     runs.push({ text: fold(match[0]), start: match.index, end: match.index + match[0].length })
   }
   return runs
+}
+
+const RUN_CHARACTER = /[\p{L}\p{M}\p{N}]/u
+const REST_OF_RUN = /[\p{L}\p{M}\p{N}]*/uy
+
+function hasNonAsciiRunCharacter(text: string): boolean {
+  return RUN_CHARACTER.test(text.replace(/[\0-\x7f]+/g, ''))
+}
+
+function runStart(text: string, at: number): number {
+  while (at > 0) {
+    const previous = at > 1 && text.codePointAt(at - 2)! > 0xffff ? at - 2 : at - 1
+    if (!RUN_CHARACTER.test(text.slice(previous, at))) break
+    at = previous
+  }
+  return at
+}
+
+function runEnd(text: string, at: number): number {
+  REST_OF_RUN.lastIndex = at
+  REST_OF_RUN.test(text)
+  return REST_OF_RUN.lastIndex
 }
 
 export function searchText(text: string): string {
@@ -92,6 +118,10 @@ function nameQuality(field: PreparedText, words: readonly string[], whole: numbe
   return quality + whole / words.length * 8 + Math.min(1, words.length / field.tokens.length) * 2
 }
 
+function literalGap(gap: string): string {
+  return gap.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&').replaceAll(' ', '\\s+')
+}
+
 export interface NameMatch { score: number; typo: boolean }
 
 const WORD_CHARACTER = /[\p{L}\p{N}]/u
@@ -101,6 +131,7 @@ const PASSAGE_LENGTH = 320
 export class SearchQuery {
   readonly exactPhrase: boolean
   private readonly phraseGaps: readonly string[]
+  private readonly literalPhrase: RegExp | null
   readonly words: readonly string[]
   readonly required: readonly string[]
   readonly pullRequest: SearchQuery | null
@@ -113,6 +144,10 @@ export class SearchQuery {
     this.phraseGaps = this.exactPhrase
       ? tokens.slice(1).map((token, index) => text.slice(tokens[index]!.end, token.start).replace(/\s+/g, ' '))
       : []
+    // A pasted text of tens of thousands of characters makes a regular expression too large to compile.
+    this.literalPhrase = this.exactPhrase && !this.isEmpty && text.length <= 1024 && this.words.every(word => /^[a-z0-9]+$/.test(word))
+      ? new RegExp(this.words.map((word, index) => index ? literalGap(this.phraseGaps[index - 1]!) + word : word).join(''), 'gi')
+      : null
     const optional = !this.exactPhrase && this.words.some(word => FILLER_WORDS.has(word)) && this.words.some(word => !FILLER_WORDS.has(word))
     this.required = optional ? this.words.filter(word => !FILLER_WORDS.has(word)) : this.words
     const reference = this.exactPhrase ? trimmed.slice(1, -1).trim() : trimmed
@@ -132,6 +167,39 @@ export class SearchQuery {
       })) return start
     }
     return -1
+  }
+
+  private *phraseSpans(text: string, tokens: readonly SearchToken[]): Generator<SearchToken> {
+    for (let at = this.phraseStart(text, tokens); at >= 0; at = this.phraseStart(text, tokens, at + this.words.length)) {
+      const start = tokens[at]!.start
+      const end = tokens[at + this.words.length - 1]!.end
+      yield { text: text.slice(start, end), start, end }
+    }
+  }
+
+  // A token never crosses a run of letters, marks and numbers, so the runs around a literal hit give the same
+  // tokens as the whole text. A non-ASCII character can fold into a phrase that the literal search misses.
+  private *literalSpans(literal: RegExp, text: string): Generator<SearchToken> {
+    let from = 0, next = 0
+    for (;;) {
+      literal.lastIndex = next
+      const hit = literal.exec(text)
+      if (!hit) return
+      const offset = Math.max(from, runStart(text, hit.index))
+      const runs = text.slice(offset, runEnd(text, literal.lastIndex))
+      next = runEnd(text, hit.index)
+      for (const span of this.phraseSpans(runs, tokenize(runs))) {
+        from = offset + span.end
+        next = Math.max(next, from)
+        yield { text: span.text, start: offset + span.start, end: from }
+      }
+    }
+  }
+
+  private holdsPhrase(text: string): boolean {
+    const literal = this.literalPhrase
+    if (literal && !this.literalSpans(literal, text).next().done) return true
+    return (!literal || hasNonAsciiRunCharacter(text)) && this.phraseStart(text, searchTokens(text)) >= 0
   }
 
   matchName(text: string, typos = false): NameMatch | null {
@@ -158,16 +226,11 @@ export class SearchQuery {
   }
 
   hits(text: string): SearchToken[] {
-    const spans: SearchToken[] = []
     if (this.exactPhrase) {
-      const tokens = searchTokens(text)
-      for (let at = this.phraseStart(text, tokens); at >= 0; at = this.phraseStart(text, tokens, at + this.words.length)) {
-        const start = tokens[at]!.start
-        const end = tokens[at + this.words.length - 1]!.end
-        spans.push({ text: text.slice(start, end), start, end })
-      }
-      return spans
+      const literal = hasNonAsciiRunCharacter(text) ? null : this.literalPhrase
+      return [...literal ? this.literalSpans(literal, text) : this.phraseSpans(text, searchTokens(text))]
     }
+    const spans: SearchToken[] = []
     const unmatched = new Set(this.words)
     for (const token of searchTokens(text)) {
       let matched = false
@@ -192,8 +255,8 @@ export class SearchQuery {
 
   holdsEveryWord(text: string): boolean {
     if (this.isEmpty) return false
+    if (this.exactPhrase) return this.holdsPhrase(text)
     const field = prepare(text)
-    if (this.exactPhrase) return this.phraseStart(text, field.tokens) >= 0
     return this.required.every(word => holds(field, word))
   }
 
