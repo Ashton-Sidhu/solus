@@ -3,7 +3,6 @@
   import { createColumnHelper, createTable, functionalUpdate, type SortingState } from "@tanstack/svelte-table";
   import { Sparkles as ModelIcon } from "@lucide/svelte";
   import type { AppCallTerm, AppCallView, AppWebhookView } from "@solus/contracts/apps";
-  import DataTableEmptyState from "../../insights/data-table/DataTableEmptyState.svelte";
   import DataTableColumnsMenu from "../../insights/data-table/DataTableColumnsMenu.svelte";
   import DataTablePagination from "../../insights/data-table/DataTablePagination.svelte";
   import TraceTable from "../../insights/data-table/TraceTable.svelte";
@@ -162,11 +161,7 @@
         cell={callCell}
       >
         {#snippet empty()}
-          {#if noRows}
-            {@render noRows()}
-          {:else}
-            <DataTableEmptyState filtered={false} title="No calls" description="No call is in view." />
-          {/if}
+          {@render noRows?.()}
         {/snippet}
       </TraceTable>
       {#if !groupByRun && ordered.length > 0}

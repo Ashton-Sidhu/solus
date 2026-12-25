@@ -70,7 +70,7 @@ interface AppUiRead {
   ui: AppUi | null
 }
 
-export type AppCallQuery = Pick<AppCallsRequest, 'operation' | 'outcome' | 'callerKind' | 'search' | 'kind' | 'since' | 'until' | 'match' | 'limit'>
+export type AppCallQuery = Pick<AppCallsRequest, 'operation' | 'outcome' | 'kind' | 'since' | 'until' | 'match' | 'limit'>
 export type AppCallStatsQuery = Omit<AppCallQuery, 'limit'>
 export type AppRunQuery = Pick<AppRunsRequest, 'state'>
 export type AppStepSourceQuery = Pick<AppStepSourceRequest, 'workflow' | 'step' | 'version'>

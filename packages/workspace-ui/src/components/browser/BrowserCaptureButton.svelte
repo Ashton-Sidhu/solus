@@ -24,8 +24,7 @@
   let open = $state(false);
   let trigger = $state<HTMLButtonElement | null>(null);
 
-  const choices = $derived(evidenceChoices(options ?? {}, tasks, cwd));
-  const destinations = $derived(choices.filter((choice) => choice.target));
+  const destinations = $derived(evidenceChoices(options ?? {}, tasks, cwd));
 
   function choose(target: BrowserEvidenceTarget | undefined) {
     open = false;

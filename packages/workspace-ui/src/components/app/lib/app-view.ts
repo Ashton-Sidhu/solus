@@ -162,10 +162,6 @@ export function callOutcomeLabel(outcome: AppCallView['outcome']): string {
   return CALL_OUTCOME_LABELS[outcome]
 }
 
-export function webhookRunText(webhook: Pick<AppWebhookView, 'run'>): string {
-  return `Runs ${webhook.run}`
-}
-
 export function appDeleteConfirmText(app: Pick<AppSummary, 'name' | 'project'>): string {
   const folder = app.project ? ` Its project folder ${app.project} is removed from the host.` : ''
   return `Delete the app "${app.name}"? Its data, its repository, its schedules, its secrets, and its webhooks are deleted.${folder} You cannot get them back.`

@@ -12,7 +12,7 @@ export interface EvidenceChoice {
   label: string
   detail?: string
   icon: EvidenceIcon
-  target?: BrowserEvidenceTarget
+  target: BrowserEvidenceTarget
 }
 
 export function attachableTasks<T extends Pick<Issue, 'category'>>(tasks: readonly T[]): T[] {
@@ -24,9 +24,7 @@ export function evidenceChoices(
   tasks: Issue[],
   cwd: string | undefined,
 ): EvidenceChoice[] {
-  const choices: EvidenceChoice[] = [
-    { id: 'store', label: 'Capture only', icon: Camera },
-  ]
+  const choices: EvidenceChoice[] = []
   const checkout = options.worktreePath ?? cwd
   if (options.pullRequest && checkout) {
     choices.push({

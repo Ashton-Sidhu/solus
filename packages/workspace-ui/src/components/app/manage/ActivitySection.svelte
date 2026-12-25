@@ -96,11 +96,7 @@
       ? "No call in view holds this text."
       : view.zoom
         ? "No call in the time the chart is zoomed to. Reset the zoom to see the whole range."
-        : isActivityFiltered(view)
-        ? "No call matches this query."
-        : view.range === "all"
-          ? "No operation of this app ran yet."
-          : "No call in this time range. Choose All calls to see older ones.",
+        : "No call matches this query.",
   );
 
   function setView(change: () => void) {

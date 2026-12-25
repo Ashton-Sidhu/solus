@@ -69,10 +69,6 @@ export function manageSectionLabel(section: AppManageSection): string {
   return SECTION_LABELS[section]
 }
 
-export function manageSections(): AppManageSectionEntry[] {
-  return APP_MANAGE_SECTIONS.map(sectionEntry)
-}
-
 export interface AppManageSectionGroup {
   label: string
   sections: AppManageSectionEntry[]

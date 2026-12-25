@@ -68,9 +68,5 @@
     .comment-pop {
       animation: none;
     }
-
-    .comment-pop {
-      transition-duration: 0.01ms !important;
-    }
   }
 </style>

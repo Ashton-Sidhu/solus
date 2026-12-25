@@ -55,11 +55,7 @@
     }),
   );
   const shortcut = comboHint("browser-pane.toggle-recording");
-  const destinations = $derived(
-    evidenceChoices(options ?? {}, tasks, cwd).filter(
-      (choice) => choice.target,
-    ),
-  );
+  const destinations = $derived(evidenceChoices(options ?? {}, tasks, cwd));
 
   let menuOpen = $state(false);
   let menuTrigger = $state<HTMLButtonElement | null>(null);

@@ -139,12 +139,6 @@ export function parseCallQuery(text: string): ParsedCallQuery {
   return { groups: reader.groups, problem: reader.problem }
 }
 
-export function callTermText(term: AppCallTerm): string {
-  const value = /[\s"]/.test(term.value) ? `"${term.value.replaceAll('"', '')}"` : term.value
-  if (term.not) return `-${term.field}:${value}`
-  return term.field === 'text' ? value : `${term.field}:${value}`
-}
-
 export function callTermLabel(term: AppCallTerm): string {
   if (term.field === 'text') return term.not ? `not “${term.value}”` : `“${term.value}”`
   return `${term.field} is ${term.not ? 'not ' : ''}${term.value}`

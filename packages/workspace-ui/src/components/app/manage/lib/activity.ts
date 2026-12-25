@@ -5,7 +5,7 @@ import type { AppCallQuery, AppCallStatsQuery } from '../../../../contexts/apps/
 import { formatDuration } from '../../../insights/lib/format'
 import type { TimeSelection } from '../../../insights/lib/volume'
 import { callerText } from '../../lib/app-view'
-import { callTermText, parseCallQuery } from './call-query'
+import { parseCallQuery } from './call-query'
 
 
 export type CallKind = AppCallKind | ''
@@ -97,11 +97,10 @@ export const QUICK_QUERIES: QuickQuery[] = [
 const rememberedViews = new Map<string, ActivityView>()
 
 export function activityViewOf(serverId: string, appId: string, lastQuery: AppCallQuery): ActivityView {
-  if (lastQuery.operation || lastQuery.outcome || lastQuery.callerKind || lastQuery.search) {
+  if (lastQuery.operation || lastQuery.outcome) {
     const chips: AppCallTerm[] = []
     if (lastQuery.operation) chips.push({ field: 'operation', value: lastQuery.operation })
-    if (lastQuery.callerKind) chips.push({ field: 'caller', value: lastQuery.callerKind })
-    return { ...NEW_ACTIVITY_VIEW, range: 'all', chips, outcome: lastQuery.outcome ?? '', text: lastQuery.search ? callTermText({ field: 'text', value: lastQuery.search }) : '' }
+    return { ...NEW_ACTIVITY_VIEW, range: 'all', chips, outcome: lastQuery.outcome ?? '', text: '' }
   }
   return structuredClone(rememberedViews.get(appKey(serverId, appId)) ?? NEW_ACTIVITY_VIEW)
 }
