@@ -160,11 +160,6 @@ export function recoverQuestionRemarks(session: Session, request: QuestionReques
   delete request.remarks
 }
 
-export function hasAnswerableRequest(session: Session): boolean {
-  return session.permissionQueue.some((request) => !request.expired)
-    || visibleQuestions(session).some((request) => !request.expired)
-}
-
 export function progressFromTodos(todos: TodoItem[]): SessionProgress {
   const currentStep = todos.filter((t) => t.status === 'completed').length
   return { todos, currentStep, totalSteps: todos.length }
