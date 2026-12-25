@@ -34,6 +34,8 @@ selected worktrees.
 - A worktree where a turn runs cannot be deleted.
 - If unsaved work appears after the list loads, the host does not delete it.
   The row shows the new state, and you confirm again.
+- If Git cannot read the changes of a worktree, the row says so. Solus treats
+  it as unsaved work and asks before it deletes the folder.
 - The default branch of a project stays, also when the worktree has it.
 
 ## Automatic cleanup

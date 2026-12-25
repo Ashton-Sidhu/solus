@@ -112,6 +112,8 @@ export interface ManagedWorktree {
   branch: string | null
   lastModified?: number
   hasUncommittedWork: boolean
+  /** Git could not read the changes, so `hasUncommittedWork` is true to be safe. */
+  isStatusUnknown?: boolean
   hasUnmergedCommits: boolean
   sessionId: string | null
   sessions: { sessionId: string; title: string; isBusy: boolean }[]
@@ -126,7 +128,7 @@ export function managedWorktreeState(worktree: Pick<ManagedWorktree, 'sessions' 
 
 export type ManagedWorktreeRemoveResult =
   | { status: 'removed'; branchError?: string; disk?: HostDiskSpace | null }
-  | { status: 'unsaved'; hasUncommittedWork: boolean; hasUnmergedCommits: boolean }
+  | { status: 'unsaved'; hasUncommittedWork: boolean; isStatusUnknown?: boolean; hasUnmergedCommits: boolean }
   | { status: 'in_use'; sessions: ManagedWorktree['sessions'] }
   | { status: 'failed'; error: string }
 

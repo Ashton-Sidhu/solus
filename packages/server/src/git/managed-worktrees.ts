@@ -67,10 +67,7 @@ async function sessionsIn(folder: string, host: ManagedWorktreeHost): Promise<Wo
   return sessionIds.map((sessionId) => ({ sessionId, title: titles.get(sessionId) ?? 'Untitled session', isBusy: host.isSessionBusy(sessionId) }))
 }
 
-interface UnsavedWork {
-  hasUncommittedWork: boolean
-  hasUnmergedCommits: boolean
-}
+type UnsavedWork = Pick<ManagedWorktree, 'hasUncommittedWork' | 'isStatusUnknown' | 'hasUnmergedCommits'>
 
 async function defaultBaseRef(repositoryPath: string): Promise<string | null> {
   const branch = await getDefaultBranchLocal(repositoryPath)
@@ -93,10 +90,14 @@ async function hasUnmergedCommits(worktreePath: string, repositoryPath: string, 
 
 async function unsavedWorkOf(checkout: Checkout): Promise<UnsavedWork> {
   if (!(await stat(checkout.worktreePath).catch(() => null))?.isDirectory()) return { hasUncommittedWork: false, hasUnmergedCommits: false }
-  const status = await runAsync('git', ['status', '--porcelain'], checkout.worktreePath).catch(() => '')
+  const status = await runAsync('git', ['status', '--porcelain'], checkout.worktreePath).catch((error) => {
+    log.warn('managed_worktree_status_failed', { worktreePath: checkout.worktreePath, error: error instanceof Error ? error.message : String(error) })
+    return null
+  })
   const branch = await runAsync('git', ['branch', '--show-current'], checkout.worktreePath).catch(() => '')
   return {
-    hasUncommittedWork: status.length > 0,
+    hasUncommittedWork: status !== '',
+    ...status === null && { isStatusUnknown: true },
     hasUnmergedCommits: await hasUnmergedCommits(checkout.worktreePath, checkout.repositoryPath, branch || null),
   }
 }
@@ -105,6 +106,7 @@ async function unsavedWorkOfAll(checkouts: readonly Checkout[]): Promise<Unsaved
   const each = await Promise.all(checkouts.map(unsavedWorkOf))
   return {
     hasUncommittedWork: each.some((work) => work.hasUncommittedWork),
+    ...each.some((work) => work.isStatusUnknown) && { isStatusUnknown: true },
     hasUnmergedCommits: each.some((work) => work.hasUnmergedCommits),
   }
 }

@@ -94,6 +94,7 @@ export class ManagedWorktreesStore {
           const current = this.worktrees[index]
           if (current && result.status === 'unsaved') {
             current.hasUncommittedWork = result.hasUncommittedWork
+            current.isStatusUnknown = result.isStatusUnknown
             current.hasUnmergedCommits = result.hasUnmergedCommits
           }
           if (current && result.status === 'in_use') current.sessions = result.sessions
