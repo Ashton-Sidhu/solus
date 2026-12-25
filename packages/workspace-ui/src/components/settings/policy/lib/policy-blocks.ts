@@ -80,7 +80,7 @@ function hostSwitch(id: 'trustLocalNetwork' | 'cloudTunnel' | 'previewTunnelEnab
   }
 }
 
-function retention(id: 'archivedAutomationRetentionDays' | 'unfiledRecordingRetentionDays', label: string, description: string): PolicyBlock {
+function retention(id: 'archivedAutomationRetentionDays' | 'unfiledRecordingRetentionDays' | 'sessionRepositoryRetentionDays', label: string, description: string): PolicyBlock {
   return {
     id,
     label,
@@ -220,6 +220,7 @@ export const POLICY_BLOCKS: readonly PolicyBlock[] = [
   },
   retention('archivedAutomationRetentionDays', 'Keep archived automations', 'How long the host keeps an archived automation.'),
   retention('unfiledRecordingRetentionDays', 'Keep unfiled recordings', 'How long the host keeps a recording that is not filed.'),
+  retention('sessionRepositoryRetentionDays', 'Keep session copies', 'How long the host keeps its own copy of a session with no activity.'),
 ]
 
 export function policyBlocksFor(kind: PolicyKind): PolicyBlock[] {
