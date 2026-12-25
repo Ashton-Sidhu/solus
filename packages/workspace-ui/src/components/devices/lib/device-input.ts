@@ -89,21 +89,13 @@ export class DeviceInputBatcher {
     this.flush()
   }
 
-  flush(): void {
+  private flush(): void {
     if (this.queue.length === 0 || this.sending) return
     const batch = this.queue.splice(0, 64)
     this.sending = Promise.resolve().then(() => this.send(batch)).catch(this.onError).then(() => {
       this.sending = null
       if (!this.scheduled) this.flush()
     })
-  }
-
-  async drained(): Promise<void> {
-    do {
-      this.scheduled = null
-      this.flush()
-      await this.sending
-    } while (this.queue.length > 0 || this.sending)
   }
 }
 

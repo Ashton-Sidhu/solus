@@ -86,7 +86,6 @@ export function createPhoneViewer(options: {
       nearestDeviceView(rotation, [{ rotation: new Quaternion(), yawLimit: Math.PI / 3 }])!
         .rotation,
   });
-  motion.setPose(rest, performance.now(), true);
   const framing = createDeviceFraming();
   const reducedMotion = () =>
     globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;

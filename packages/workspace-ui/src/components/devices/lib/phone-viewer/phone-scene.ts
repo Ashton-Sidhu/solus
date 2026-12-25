@@ -50,8 +50,6 @@ export function phoneDisplayLayout(
 ) {
   const width = rawWidth || screen?.width || 900;
   const height = rawHeight || screen?.height || 1950;
-  const landscape =
-    screen?.orientation === "landscape_left" || screen?.orientation === "landscape_right";
   const rotation =
     screen?.orientation === "landscape_left"
       ? -Math.PI / 2
@@ -63,7 +61,6 @@ export function phoneDisplayLayout(
   return {
     aspect: Math.min(width, height) / Math.max(width, height),
     rotation,
-    landscape,
     rawLandscape: width > height,
   };
 }
@@ -125,7 +122,6 @@ export function createPhoneScene(
     new OutlineGeometry(roundedPath(width - 0.012, height - 0.012, profile.bodyRadius - 0.01), 16),
     backMaterial,
   );
-  back.name = "device-back";
   back.rotation.y = Math.PI;
   back.position.z = backZ;
   orientation.add(back);
@@ -157,7 +153,6 @@ export function createPhoneScene(
     orientation.add(button);
   }
   const rearCamera = new Group();
-  rearCamera.name = "rear-camera";
   rearCamera.position.set(
     width / 2 - profile.camera.insetX,
     height / 2 - profile.camera.insetY,
@@ -184,17 +179,14 @@ export function createPhoneScene(
     ),
     backMaterial,
   );
-  cameraPlate.name = "camera-plate";
   rearCamera.add(cameraPlate);
   for (const [x, y] of profile.camera.lenses) {
     const radius = profile.camera.lensRadius;
     const ring = new Mesh(new CylinderGeometry(radius + 0.014, radius + 0.014, 0.025, 32), metal);
     ring.rotation.x = Math.PI / 2;
-    ring.name = "camera-ring";
     ring.position.set(x, y, plateFront + ringDepth / 2 - 0.003);
     rearCamera.add(ring);
     const lens = new Mesh(new CircleGeometry(radius, 32), lensMaterial);
-    lens.name = "camera-lens";
     lens.position.set(x, y, ring.position.z + ringDepth / 2 + 0.0005);
     rearCamera.add(lens);
   }

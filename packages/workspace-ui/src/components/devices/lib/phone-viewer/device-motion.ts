@@ -185,17 +185,6 @@ export function createDeviceMotion(options: { choose: (rotation: Quaternion) => 
   };
   return {
     rotation,
-    setPose(next: Quaternion, now: number, immediate = false) {
-      advance(now);
-      drag = null;
-      spin = null;
-      beginSpring(next, now);
-      if (immediate) {
-        rotation.copy(target);
-        velocity.set(0, 0, 0);
-        spring = null;
-      }
-    },
     dragActive(active: boolean, now: number) {
       if (active) {
         if (drag || spin) {

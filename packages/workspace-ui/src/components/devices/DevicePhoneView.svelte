@@ -50,7 +50,6 @@
           screenPoint: (point, captured) => created.screenPoint(point.x, point.y, captured),
           touch: (phase, point) => onTouch(phase === "begin" ? "down" : phase === "end" ? "up" : "move", point),
           orbit: created.orbit,
-          zoomBy: () => {},
           onInteractionActive: created.setInteractionActive,
         });
         trackpad = bindPhoneTrackpad(node, interaction);

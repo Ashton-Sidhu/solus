@@ -1,4 +1,3 @@
-import { isChat } from '@solus/contracts/chat'
 import type {
   DeviceControlState,
   DeviceHostStatusEntry,
@@ -87,9 +86,4 @@ export function devicesPaneView(pane: { isReady: boolean; hasSession: boolean; s
   if (pane.showRunApp) return 'runApp'
   if (!pane.hasSession) return 'status'
   return pane.adding || !pane.hasPreview ? 'picker' : 'device'
-}
-
-export function conversationCheckout(run: { workingDirectory: string; gitContext?: { worktreePath?: string | null } | null } | undefined): string | null {
-  const path = run ? (run.gitContext?.worktreePath ?? run.workingDirectory) || null : null
-  return path && path !== '~' && !isChat(path) ? path : null
 }
