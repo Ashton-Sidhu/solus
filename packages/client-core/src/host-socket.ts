@@ -1,10 +1,12 @@
 import {
+  CLIENT_MESSAGE_MAX_BYTES,
   decodeBrowserFrame,
   hostSocketUrl,
   HOST_SOCKET_CLOSE,
   HOST_SOCKET_PING_INTERVAL_MS,
   HOST_SOCKET_PING_TIMEOUT_MS,
   HOST_SOCKET_PROTOCOL_VERSION,
+  isClientMessageTooLarge,
   serverFrameSchema,
   TEXT_FRAME_PART_MARK,
   type ClientFrame,
@@ -21,6 +23,8 @@ import type { BrowserFrameHeader } from '@solus/contracts/browser-types'
 import type { hostEventEnvelopeSchema } from '@solus/contracts/host-events'
 import type { z } from 'zod'
 import { openWebSocket, type ClientWebSocket } from './web-socket'
+
+const TOO_LARGE_MESSAGE = `This is over the ${CLIENT_MESSAGE_MAX_BYTES / (1024 * 1024)} MB limit for one message. Remove some images or text and try again.`
 
 export type HostEventEnvelope = z.infer<typeof hostEventEnvelopeSchema>
 
@@ -105,6 +109,8 @@ export class HostSocket {
   private send(frame: ClientFrame): void {
     if (this.finished || this.ws.readyState !== WebSocket.OPEN) return
     const text = JSON.stringify(frame)
+    // The host closes the socket on a larger message, and a request that is still waiting is sent again after a reconnect.
+    if (isClientMessageTooLarge(text)) throw new Error(TOO_LARGE_MESSAGE)
     this.listener.traffic?.('out', text.length)
     this.ws.send(text)
   }
