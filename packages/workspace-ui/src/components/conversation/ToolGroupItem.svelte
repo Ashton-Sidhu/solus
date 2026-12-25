@@ -5,15 +5,14 @@
   import { toolRowsCopyText } from "./lib/tool-row-copy";
   import { toolProgressView } from "@solus/contracts/tool-progress";
   import { getMarkdownImageContext } from "./lib/markdown-image";
-  import { toolGroupViewedImages, toolRowImages } from "./lib/turn-images";
-  import { hostPathBaseName } from "@solus/contracts/host-path";
+  import { toolGroupViewedImages, toolRowImages, workspaceImagePreviews } from "./lib/turn-images";
   import { nearViewport } from "../../lib/near-viewport";
   import { toasts } from "../../lib/toasts";
   import { toolCallCode } from "@solus/client-core/tool-call-code";
   import CodeBlock from "../ui/CodeBlock.svelte";
   import CopyButton from "../ui/CopyButton.svelte";
   import ActivityRow from "./ActivityRow.svelte";
-  import Media from "../media/Media.svelte";
+  import ToolImages from "./ToolImages.svelte";
   import ToolAudioPlayer from "./ToolAudioPlayer.svelte";
   import ToolOutputStrip from "./ToolOutputStrip.svelte";
   import { EMPTY_TOOL_STRIP, hasToolStrip, openLineAudio, openLineLeftOut, toolStrip } from "@solus/client-core/tool-outputs";
@@ -314,10 +313,8 @@
           {#if open && imageContext?.serverId()}
             {@const images = toolRowImages(step)}
             {#if images.length > 0}
-              <div class="flex flex-wrap items-start gap-2 pb-1 ps-8 [&>img]:max-h-40">
-                {#each images as image (image.href)}
-                  <Media href={image.href} text={image.label} variant="reply" />
-                {/each}
+              <div class="pb-1 ps-8">
+                <ToolImages {images} />
               </div>
             {/if}
             {@const audio = openLineAudio(step)}
@@ -345,14 +342,12 @@
   </ActivityRow>
   {#if viewedImages.length > 0}
     <div
-      class="mt-1 flex min-h-px flex-wrap items-start gap-2 ps-8 [&>img]:max-h-24"
+      class="mt-1 min-h-px ps-6"
       data-slot="viewed-workspace-images"
       use:nearViewport={() => (viewedImagesAreNear = true)}
     >
       {#if viewedImagesAreNear}
-        {#each viewedImages as path (path)}
-          <Media hostPath={path} text={hostPathBaseName(path)} variant="reply" />
-        {/each}
+        <ToolImages images={workspaceImagePreviews(viewedImages)} />
       {/if}
     </div>
   {/if}

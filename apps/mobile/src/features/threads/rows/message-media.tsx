@@ -1,3 +1,4 @@
+import { videoMimeType } from "@solus/contracts/media-types";
 import { useFocusEffect } from "@react-navigation/native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import type { MessageAttachment } from "@solus-mobile/features/conversation/lib/message-attachments";
@@ -25,12 +26,12 @@ import {
 } from "../../../lib/sentImageHandoff";
 import { rememberSentVideo, sentVideoHandoff } from "../../../lib/sentVideoHandoff";
 import { aliasVideoThumbnail } from "../../../lib/videoThumbnails";
-import { conversationImagePreview, resolveConversationImage } from "../session-media";
+import { conversationImagePreview, conversationImageSource, resolveConversationImage } from "../session-media";
 import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "../markdownImageSize";
 import { ThreadInlineFilePreview } from "../ThreadInlineFilePreview";
 import { ThreadMediaVisibleContext } from "../ThreadMarkdownVideo";
 import { ZoomableImagePressable } from "../ZoomableImagePressable";
-import type { MessageFile } from "./message-environment";
+import type { MessageFile, MessagePreviewSource } from "./message-environment";
 
 export type ImageAttachment = Exclude<MessageAttachment, { kind: "file" | "local-video" }>;
 export type VideoAttachment = Extract<MessageAttachment, { kind: "file" | "local-video" }>;
@@ -253,6 +254,7 @@ export function MessageAttachmentImage(
 
 export function MessageAttachmentVideo(props: {
   readonly attachment: VideoAttachment;
+  readonly tile?: { height: number; open: (source: MessagePreviewSource) => void } | undefined;
   readonly messageId: string;
   readonly mediaIndex: number;
   readonly sessionId: string;
@@ -282,21 +284,47 @@ export function MessageAttachmentVideo(props: {
     localUri === undefined && hostPath !== undefined ? hostPath : null,
     visible,
   );
-  const refreshHostUri = host.refresh;
+  const { tile, store } = props;
+  const open = () => {
+    if (!tile) return;
+    const source = localUri ? { uri: localUri } : hostPath && conversationImageSource(hostPath);
+    if (!source) return;
+    const name = attachment.name;
+    const mimeType = videoMimeType(attachment) ?? "video/mp4";
+    if ("uri" in source) {
+      const actionsSource = { name, mimeType, uri: source.uri };
+      tile.open({ type: "media", ...actionsSource, actionsSource });
+    } else if (store) {
+      const environmentId = store.controller.hostId;
+      const resource = "assetId" in source
+        ? { _tag: "attachment" as const, attachmentId: source.assetId }
+        : { _tag: "media-file" as const, threadId: sessionId, path: source.path, hostOnly: true as const };
+      tile.open({
+        type: "media", name, mimeType, environmentId, resource,
+        actionsSource: { name, mimeType, environmentId, resource, threadId: sessionId },
+      });
+    }
+  };
   return (
     <MediaVideoPlayer
       name={attachment.name}
       uri={localUri ?? host.uri}
       {...(localUri === undefined &&
-        hostPath !== undefined && { resolvePlaybackUri: refreshHostUri })}
+        hostPath !== undefined && { resolvePlaybackUri: host.refresh })}
       thumbnailKey={thumbnailKey}
       visible={visible}
       thumbnailVisible={visible || localUri !== undefined}
       unavailable={localUri === undefined && host.isUnavailable}
       onPlaybackStart={props.onPlaybackStart}
-      borderRadius={20}
+      {...(tile ? { tileHeight: tile.height, onOpen: open } : { borderRadius: 20 })}
     />
   );
+}
+
+function collageHeight(count: number, index: number) {
+  if (count === 1) return undefined;
+  if (count === 2 || (count === 3 && index === 0)) return 192;
+  return count === 3 ? (192 - StyleSheet.hairlineWidth) / 2 : 96;
 }
 
 export function MessageMedia(props: {
@@ -305,60 +333,40 @@ export function MessageMedia(props: {
   readonly sessionId: string;
   readonly store: ConversationStore | null;
   readonly maxWidth: number;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly onPressPreview: (source: MessagePreviewSource) => void;
   readonly onPlaybackStart: () => void;
 }) {
   const { media } = props;
-  const isCollage = media.length > 1 && media.every(isImageAttachment);
-  const cells = media.map((attachment, index) => ({
-    isImage: isImageAttachment(attachment),
-    content: isImageAttachment(attachment) ? (
+  const cells = media.map((attachment, index) => {
+    const height = collageHeight(media.length, index);
+    const common = { messageId: props.messageId, mediaIndex: index, store: props.store };
+    return isImageAttachment(attachment) ? (
       <MessageAttachmentImage
+        {...common}
         attachment={attachment}
-        messageId={props.messageId}
-        mediaIndex={index}
-        store={props.store}
         className="w-full bg-user-bubble-foreground/15"
-        maxWidth={isCollage ? undefined : props.maxWidth}
-        height={
-          !isCollage
-            ? undefined
-            : media.length === 2 || (media.length === 3 && index === 0)
-              ? 192
-              : media.length === 3
-                ? (192 - StyleSheet.hairlineWidth) / 2
-                : 96
-        }
+        maxWidth={height === undefined ? props.maxWidth : undefined}
+        height={height}
         onPressPreview={props.onPressPreview}
       />
-    ) : isVideoAttachment(attachment) ? (
+    ) : (
       <MessageAttachmentVideo
+        {...common}
         attachment={attachment}
-        messageId={props.messageId}
-        mediaIndex={index}
         sessionId={props.sessionId}
-        store={props.store}
         onPlaybackStart={props.onPlaybackStart}
+        tile={height === undefined ? undefined : { height, open: props.onPressPreview }}
       />
-    ) : null,
-  }));
-  if (!isCollage) {
+    );
+  });
+  if (media.length === 1) {
     return (
-      <View className="items-end gap-2">
-        {cells.map((cell, index) => (
-          <View
-            // oxlint-disable-next-line react/no-array-index-key -- delivery changes the attachment key; a new key would remount the media
-            key={index}
-            className="overflow-hidden rounded-[20px]"
-            style={{ width: cell.isImage ? undefined : 320, maxWidth: "100%" }}
-          >
-            {cell.content}
-            <View
-              pointerEvents="none"
-              className="absolute inset-0 rounded-[20px] border border-border"
-            />
-          </View>
-        ))}
+      <View
+        className="self-end overflow-hidden rounded-[20px]"
+        style={{ width: isVideoAttachment(media[0]!) ? 320 : undefined, maxWidth: "100%" }}
+      >
+        {cells[0]}
+        <View pointerEvents="none" className="absolute inset-0 rounded-[20px] border border-border" />
       </View>
     );
   }
@@ -370,11 +378,11 @@ export function MessageMedia(props: {
       {cells.length === 3 ? (
         <View className="flex-row" style={{ gap: StyleSheet.hairlineWidth }}>
           <View className="min-w-0" style={{ flex: 3 }}>
-            {cells[0]!.content}
+            {cells[0]}
           </View>
           <View className="min-w-0" style={{ flex: 2, gap: StyleSheet.hairlineWidth }}>
-            {cells[1]!.content}
-            {cells[2]!.content}
+            {cells[1]}
+            {cells[2]}
           </View>
         </View>
       ) : (
@@ -383,9 +391,9 @@ export function MessageMedia(props: {
           .map((cell, index) => (
             // oxlint-disable-next-line react/no-array-index-key -- delivery changes the attachment key; position is the stable identity
             <View key={index} className="flex-row" style={{ gap: StyleSheet.hairlineWidth }}>
-              <View className="min-w-0 flex-1">{cell.content}</View>
+              <View className="min-w-0 flex-1">{cell}</View>
               {cells[index * 2 + 1] ? (
-                <View className="min-w-0 flex-1">{cells[index * 2 + 1]!.content}</View>
+                <View className="min-w-0 flex-1">{cells[index * 2 + 1]}</View>
               ) : null}
             </View>
           ))

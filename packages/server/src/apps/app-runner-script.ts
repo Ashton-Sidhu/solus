@@ -386,7 +386,7 @@ function workflowsFace(canControl) {
   })
 }
 
-// A model call (docs/plans/app-models.md): the host runs it; the runner sends the output's zod schema as JSON Schema and checks the result with the zod schema itself.
+// A model call: the host runs it; the runner sends the output's zod schema as JSON Schema and checks the result with the zod schema itself.
 function modelRequest(setting, request) {
   const given = request || {}
   const plain = { setting: String(setting), prompt: given.prompt, input: given.input, tools: given.tools, effort: given.effort, timeoutSeconds: given.timeoutSeconds }

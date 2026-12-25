@@ -1,4 +1,5 @@
 import { agentProjectInstance, needsOnlyConnection } from "@solus/contracts/provider-instance-models";
+import { managedModeDenial } from "@solus/contracts/managed-permission-modes";
 import { seatProviderSchema } from "@solus/contracts/seats";
 import { AGENT_LABELS, type AgentId } from "@solus/contracts/types";
 import { isTaskFolderPath } from "@solus/contracts/projects";
@@ -137,7 +138,7 @@ function Picker({
           ? "You cannot change this session."
           : agent?.capabilities?.permissions === false
             ? "This provider controls its own permissions."
-            : controller.policy.modeDenial(mode)?.message,
+            : controller.policy.modeDenial(mode)?.message ?? managedModeDenial(agentId, agent?.capabilities, mode) ?? undefined,
     }));
   };
 

@@ -260,7 +260,7 @@ async function loadOrFindTab(ctx: WorkspaceContext, sessionId: string, cwd: stri
     return await ctx.opening.resumeSession(meta)
   } catch (error) {
     if (!(error instanceof SessionUnavailableError)) throw error
-    ctx.notifySessionUnavailable(provider)
+    ctx.notifySessionUnavailable(provider, { keepsPlan: true })
     return null
   }
 }
@@ -334,7 +334,7 @@ export async function resumeFromPreview(ctx: WorkspaceContext): Promise<boolean>
   const d = ctx.planStore.previewDescriptor
   if (!d) return true
   if (d.sessionAvailable === false) {
-    ctx.notifySessionUnavailable(d.provider)
+    ctx.notifySessionUnavailable(d.provider, { keepsPlan: true })
     return false
   }
   const tabId = await loadOrFindTab(ctx, d.sessionId, d.cwd, d.projectPath, d.provider, d.title, d.serverId)
@@ -351,7 +351,7 @@ export function closePlanPreview(ctx: WorkspaceContext): void {
 export async function resumeSessionFromDescriptor(ctx: WorkspaceContext, d: PlanDescriptor): Promise<void> {
   await loadDescriptorPlan(ctx, d)
   if (d.sessionAvailable === false) {
-    ctx.notifySessionUnavailable(d.provider)
+    ctx.notifySessionUnavailable(d.provider, { keepsPlan: true })
     return
   }
   const tabId = await loadOrFindTab(ctx, d.sessionId, d.cwd, d.projectPath, d.provider, d.title, d.serverId)

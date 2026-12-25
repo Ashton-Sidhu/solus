@@ -203,6 +203,25 @@ export function declineSecretRequests(sessionId: string): void {
   }
 }
 
+export function savePastedSecret(value: string, sessionId: string | null): string {
+  const path = saveSecretFile(value, 'a pasted key file')
+  log.info('pasted_secret_saved', { sessionId })
+  return path
+}
+
+export function saveVaultSecret(value: string, sessionId: string | null, source: 'item' | 'reference'): string {
+  const path = saveSecretFile(value, 'a vault secret file')
+  log.info('vault_secret_saved', { sessionId, source })
+  return path
+}
+
+function saveSecretFile(value: string, purpose: string): string {
+  const identity = currentIdentity(purpose)
+  const now = Date.now()
+  removeExpiredSecretFiles(now)
+  return writeSecretFile(identity.secretFilesFolder(), identity.processUser(), value, now)
+}
+
 function writeSecretFile(folder: string, user: ProcessUser | null, value: string, now: number): string {
   const path = join(folder, randomBytes(16).toString('hex'))
   applyMemberFiles(user, [

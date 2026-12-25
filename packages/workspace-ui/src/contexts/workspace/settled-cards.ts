@@ -22,7 +22,7 @@ const QUESTION_KINDS_DECLINED_BY_MESSAGE: ReadonlySet<QuestionRequest['kind']> =
 export function dropRequestsDeclinedByMessage(session: Session): void {
   for (let index = session.permissionQueue.length - 1; index >= 0; index--) {
     const permission = session.permissionQueue[index]!
-    if (permission.toolTitle !== 'ExitPlanMode' && permission.options.some((option) => option.kind === 'deny')) session.permissionQueue.splice(index, 1)
+    if (permission.toolTitle !== 'ExitPlanMode' && !permission.subagent && permission.options.some((option) => option.kind === 'deny')) session.permissionQueue.splice(index, 1)
   }
   for (let index = session.questionQueue.length - 1; index >= 0; index--) {
     if (QUESTION_KINDS_DECLINED_BY_MESSAGE.has(session.questionQueue[index]!.kind)) session.questionQueue.splice(index, 1)

@@ -83,6 +83,7 @@ function speakerKey(author: Attribution | undefined): string {
     case 'user': return `user:${userKey(author.user.id)}`
     case 'agent': return `agent:${author.sessionId}`
     case 'automation': return `automation:${author.automationId}`
+    case 'service': return `service:${author.installationId}`
     case 'upstream': return `upstream:${author.provider}`
     case 'system': return 'system'
   }

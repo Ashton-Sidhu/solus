@@ -1,9 +1,7 @@
-import { z } from 'zod'
+import { ArtifactsConflictError, ArtifactsNotFoundError, createArtifactsClient, type RepoHandle } from '@cloudflare/artifacts'
+import { createCloudflareTransport } from '@cloudflare/artifacts/server'
 import { isStorageRepositoryName } from '../../data/storage-repository-name'
 import type { RepositoryProvider } from './repository-provider'
-
-const repositorySchema = z.object({ success: z.literal(true), result: z.object({ remote: z.string().url() }) })
-const tokenSchema = z.object({ success: z.literal(true), result: z.object({ plaintext: z.string().min(1) }) })
 
 export interface ArtifactsEnvironment {
   SOLUS_ARTIFACTS_ACCOUNT_ID?: string
@@ -14,11 +12,20 @@ export interface ArtifactsEnvironment {
 
 export class ArtifactsRepositoryProvider implements RepositoryProvider {
   readonly storageScope: string
-  private readonly base: string
-  constructor(private readonly accountId: string, namespace: string, private readonly apiToken: string, private readonly signal?: AbortSignal, private readonly requestFetch: typeof fetch = fetch) {
+  private readonly client
+
+  constructor(
+    private readonly accountId: string,
+    private readonly namespace: string,
+    apiToken: string,
+    private readonly signal?: AbortSignal,
+    requestFetch: typeof fetch = fetch,
+  ) {
     if (!/^[a-f0-9]{32}$/.test(accountId) || !/^[a-z0-9][a-z0-9-]*$/.test(namespace) || !apiToken) throw new Error('Invalid Artifacts account, namespace or server credential.')
     this.storageScope = `${accountId}/${namespace}`
-    this.base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/artifacts/namespaces/${namespace}`
+    this.client = createArtifactsClient({
+      transport: createCloudflareTransport({ accountId, apiToken, fetch: requestFetch }),
+    })
   }
 
   static fromEnvironment(
@@ -35,46 +42,61 @@ export class ArtifactsRepositoryProvider implements RepositoryProvider {
     return new ArtifactsRepositoryProvider(accountId, namespace, credential, signal, requestFetch)
   }
 
-  private async request(path: string, method = 'GET', body?: string): Promise<Response> {
-    const init: RequestInit = {
-      method, headers: { authorization: `Bearer ${this.apiToken}`, 'content-type': 'application/json' },
-      signal: this.signal ? AbortSignal.any([this.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
-    }
-    if (method !== 'GET' && body !== undefined) init.body = body
-    return this.requestFetch(`${this.base}${path}`, init)
+  private options() {
+    const timeout = AbortSignal.timeout(30_000)
+    return { signal: this.signal ? AbortSignal.any([this.signal, timeout]) : timeout }
   }
 
-  private checkName(repository: string): void {
+  private repo(repository: string) {
     if (!isStorageRepositoryName(repository)) throw new Error('Invalid Solus repository name.')
+    return this.client.repo(this.namespace, repository)
+  }
+
+  private async open(repo: RepoHandle) {
+    try {
+      return await repo.get(this.options())
+    } catch (error) {
+      if (!(error instanceof ArtifactsNotFoundError)) throw error
+    }
+    try {
+      return await this.client.createRepo(this.namespace, { name: repo.name, defaultBranch: 'main' }, this.options())
+    } catch (error) {
+      if (!(error instanceof ArtifactsConflictError)) throw error
+      return repo.get(this.options())
+    }
   }
 
   async remote(repository: string, access: 'read' | 'write'): Promise<{ url: string; token: string }> {
-    this.checkName(repository)
-    let response = await this.request(`/repos/${repository}`)
-    if (response.status === 404) {
-      response = await this.request('/repos', 'POST', JSON.stringify({ name: repository, default_branch: 'main' }))
-      if (response.status === 409) response = await this.request(`/repos/${repository}`)
-    }
-    if (!response.ok) throw new Error('The Artifacts repository could not be opened.')
-    const url = repositorySchema.parse(await response.json()).result.remote
-    const remote = new URL(url)
-    if (remote.protocol !== 'https:' || remote.hostname !== `${this.accountId}.artifacts.cloudflare.net` || remote.username || remote.password || remote.search || remote.hash) throw new Error('Unexpected Artifacts Git remote.')
-    const issued = await this.request('/tokens', 'POST', JSON.stringify({ repo: repository, scope: access, ttl: 900 }))
-    if (!issued.ok) throw new Error('The Artifacts repository token could not be issued.')
-    return { url, token: tokenSchema.parse(await issued.json()).result.plaintext }
+    const repo = this.repo(repository)
+    const info = await this.open(repo).catch(() => {
+      throw new Error('The Artifacts repository could not be opened.')
+    })
+    const remote = URL.parse(info?.remote)
+    if (remote?.protocol !== 'https:' || remote.host !== `${this.accountId}.artifacts.cloudflare.net` || remote.username || remote.password || remote.search || remote.hash) throw new Error('Unexpected Artifacts Git remote.')
+    const issued = await repo.tokens.create({ scope: access, ttlSeconds: 900 }, this.options()).catch(() => {
+      throw new Error('The Artifacts repository token could not be issued.')
+    })
+    return { url: info.remote, token: issued.plaintext }
   }
 
   async readFile(repository: string, commit: string, path: string): Promise<string> {
-    this.checkName(repository)
-    const response = await this.request(`/repos/${repository}/file?${new URLSearchParams({ ref: commit, path })}`)
-    if (!response.ok) throw new Error('The Artifacts repository file could not be read.')
-    return response.text()
+    return this.repo(repository).fileText({ ref: commit, path }, this.options()).catch(() => {
+      throw new Error('The Artifacts repository file could not be read.')
+    })
   }
 
   async remove(repository: string): Promise<void> {
-    this.checkName(repository)
-    const response = await this.request(`/repos/${repository}`, 'DELETE')
-    if (!response.ok && response.status !== 404) throw new Error('The Artifacts work repository could not be removed.')
-    if ((await this.request(`/repos/${repository}`)).status !== 404) throw new Error('The Artifacts work repository deletion was not confirmed.')
+    const repo = this.repo(repository)
+    try {
+      await repo.delete(this.options())
+    } catch (error) {
+      if (!(error instanceof ArtifactsNotFoundError)) throw new Error('The Artifacts work repository could not be removed.')
+    }
+    try {
+      await repo.get(this.options())
+    } catch (error) {
+      if (error instanceof ArtifactsNotFoundError) return
+    }
+    throw new Error('The Artifacts work repository deletion was not confirmed.')
   }
 }

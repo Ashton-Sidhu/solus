@@ -23,6 +23,9 @@ import { workspaceToolContext } from '../../../data/workspace/tool-context'
 import { inputFieldsFor } from '../../../integrations/integration-tools'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
+import { currentIdentity } from '../../../connection-credentials/acting-scope'
+import { checkMemberFolder } from '../../seats/member-reads'
+import { turnImages } from './work-file'
 import { toolAgentAttribution } from './agent-attribution'
 import { agentToolImageFromDataUrl, type AgentTool, type AgentToolContext, type AgentToolResult } from './agent-tool'
 
@@ -69,8 +72,12 @@ function toolAuthority(): AppAuthority {
   return { principal, actor: actorFor(principal) }
 }
 
-function folderOf(context: AgentToolContext, named: string): string {
-  return resolve(resolveHomePath(context.cwd), resolveHomePath(named.trim()))
+async function folderOf(context: AgentToolContext, named: string, write = false): Promise<string> {
+  const path = resolve(resolveHomePath(context.cwd), resolveHomePath(named.trim()))
+  const folder = await checkMemberFolder(currentIdentity('an app folder check').processUser(), { path, write })
+  if (folder.kind === 'missing') throw new Error(`No folder is at ${path}.`)
+  if (folder.kind === 'denied') throw new Error(`You cannot ${write ? 'write to' : 'read'} ${path} on this host.`)
+  return folder.path
 }
 
 function refusal(tool: string, error: Error): AgentToolResult {
@@ -130,7 +137,7 @@ async function previewReport(name: string, preview: HtmlPreview): Promise<AgentT
   return report
 }
 
-async function previewApp(input: PreviewInput, folder: string): Promise<AgentToolResult> {
+async function previewApp(input: PreviewInput, folder: string, context: AgentToolContext): Promise<AgentToolResult> {
   const { apps, builder } = requireParts()
   const { build } = await builder.buildProject(folder)
   if (build.ui === null) return { ok: true, text: `The project builds: ${build.descriptor.operations.length} operations, ${build.migrations.length} migrations. This app has no UI to preview: its operations are what an agent and a schedule call.` }
@@ -141,6 +148,7 @@ async function previewApp(input: PreviewInput, folder: string): Promise<AgentToo
   try {
     return await previewReport(build.descriptor.name, await previewArtifactHtml({
       html: build.ui,
+      loadImage: turnImages({ cwd: resolveHomePath(context.cwd), sessionId: context.sessionId() }),
       width: input.width,
       appearance: input.appearance,
       app: input.route ? { ...host, route: input.route } : host,
@@ -174,7 +182,7 @@ export const saveAppAgentTool: AgentTool<typeof saveFields> = {
     try {
       const sessionId = context.sessionId()
       const saved = await requireParts().apps.save(toolAuthority(), {
-        project: folderOf(context, input.path),
+        project: await folderOf(context, input.path),
         app: input.app?.trim() || undefined,
         name: input.name,
         message: input.message,
@@ -309,9 +317,9 @@ export const exportAppAgentTool: AgentTool<typeof exportFields> = {
   description: 'Write the build context of a self-contained Docker image of an app\'s active version into a folder: a Dockerfile, the version, and a README with the docker commands and the env vars. Use it when the user wants to run the app on a platform of their own. The image has no Solus: integrations and signals do not work in it.',
   inputFields: exportFields,
   requiresApproval: false,
-  execute: async (input) => {
+  execute: async (input, context) => {
     try {
-      const exported = await requireDeployments().exportImage(toolAuthority(), input.app.trim(), resolveHomePath(input.path.trim()))
+      const exported = await requireDeployments().exportImage(toolAuthority(), input.app.trim(), await folderOf(context, input.path, true))
       return { ok: true, text: `Wrote the build context of version ${exported.version} to ${exported.folder}. Its README has the commands.${exported.env.length ? ` The app needs these env vars: ${exported.env.join(', ')}.` : ''}` }
     } catch (error) {
       return refusal('export_app', thrown(error instanceof Error ? error : String(error)))
@@ -360,7 +368,7 @@ export const previewAppAgentTool: AgentTool<typeof previewFields> = {
   requiresApproval: false,
   execute: async (input, context) => {
     try {
-      return await previewApp(input, folderOf(context, input.path))
+      return await previewApp(input, await folderOf(context, input.path), context)
     } catch (error) {
       return refusal('preview_app', thrown(error instanceof Error ? error : String(error)))
     }
@@ -381,7 +389,7 @@ export const checkoutAppAgentTool: AgentTool<typeof checkoutFields> = {
   requiresApproval: false,
   execute: async (input, context) => {
     try {
-      const folder = folderOf(context, input.path)
+      const folder = await folderOf(context, input.path, true)
       const written = await requireParts().apps.checkout(toolAuthority(), input.app.trim(), folder, { version: input.version, revision: input.revision?.trim() || undefined })
       return { ok: true, text: `Wrote the source of "${written.app.name}", revision ${written.revision.slice(0, 7)}, to ${folder} (${written.files} files). Run \`npm install\` there before preview_app. Save the change with save_app and this folder as path: the folder names the app.` }
     } catch (error) {

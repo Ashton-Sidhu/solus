@@ -35,7 +35,7 @@
 </script>
 
 <section class="flex flex-col gap-3" aria-label="Actions">
-  {#if actions.length > 0}
+  {#if !composing && actions.length > 0}
     <div class="flex flex-wrap items-center gap-2">
       {#each actions as action (action.id)}
         <Button
@@ -43,7 +43,7 @@
           size="sm"
           class="max-w-full min-w-0 overflow-hidden pointer-coarse:min-h-11"
           disabled={!canRun}
-          aria-expanded={action.input ? composing?.id === action.id : undefined}
+          aria-expanded={action.input ? false : undefined}
           title={canRun ? (action.primary ? `${action.label} (${comboHint("notifications.primary-action")})` : action.label) : disabledReason}
           onclick={() => onStart(action)}
         >

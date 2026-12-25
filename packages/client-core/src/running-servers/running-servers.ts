@@ -34,6 +34,7 @@ export class RunningServers {
   get process() { return this.state.data.process }
   get location() { return this.state.data.location }
   get startedBy() { return this.state.data.startedBy }
+  get startedBySessionId() { return 'sessionId' in this.startedBy ? this.startedBy.sessionId : null }
   get actions() { return this.state.data.actions }
   get endpoints() { return this.state.data.endpoints }
   get checkoutPath() { return this.location.worktreePath ?? this.process.workingDirectory }

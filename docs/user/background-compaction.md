@@ -15,17 +15,6 @@ Solus turns background compaction on for Claude Code and Codex.
 
 The setting applies to new turns of that instance on this host. A turn that runs now keeps its setting.
 
-## How it works
+A summary still uses tokens if the conversation changes and the agent discards it.
 
-- **Claude Code.** Solus gives `precomputeCompactionEnabled` to Claude Code as a flag setting for each turn. A flag setting has priority over the user and project `settings.json` files. Claude Code uses the setting only when auto-compact is on and when Anthropic makes the feature available to the account.
-- **Codex.** Solus gives `features.async_compaction` to Codex in the configuration of each thread. This value has priority over `config.toml`. Codex starts the summary at 65% of the context window. To change this, set `features.async_compaction.model_async_compact_threshold_percent` in `config.toml`. Codex uses the feature only with a model provider that compacts on the OpenAI side, and not together with `features.token_budget`. Codex marks this feature as under development.
-
-If the conversation changes before the agent uses a summary, the agent discards it. The tokens of a discarded summary are used.
-
-The conversation shows the same compaction divider as before when the agent applies a summary.
-
-Google Antigravity does not have this setting.
-
-The mobile app does not show this setting. A choice that you make on desktop or web applies to sessions that you start from mobile too, because the host applies it.
-
-A host with an older Solus version does not know this setting. Such a host refuses to save an instance that has background compaction off.
+Changes you make on desktop or web also apply when you start a session on mobile. Antigravity does not offer this setting.

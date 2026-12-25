@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { ContextCompaction } from '@solus/contracts/types'
 import { encodePathAsFolder, stripInjectedContext } from '../utils'
+import { isClaudeLoginError } from '../auth-failure'
 import { stripAttachedFileLines } from '@solus/contracts/injected-context'
 import { claudeToolResultText, parseClaudeTaskNotification } from './claude-subagent-protocol'
 import { storeToolResultImages } from '../../../data/assets/transcript-images'
@@ -295,7 +296,7 @@ function assistantBlockRow(
       content: block.text,
       parentToolUseId,
       timestamp,
-      ...(error === 'authentication_failed' && { loginRefused: true as const }),
+      ...(isClaudeLoginError(error) && { loginRefused: true as const }),
     }
   }
   if (block.type === 'tool_use') {

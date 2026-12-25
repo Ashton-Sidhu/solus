@@ -2,6 +2,7 @@ import * as schemas from './schemas'
 import * as queries from './queries'
 import { sessionTurnDiffSchema } from '../session-repositories'
 import type { ApiOperation } from '../openapi-document'
+import { hostRunPageSchema, hostRunQuerySchema, hostRunRequestSchema, hostRunSchema } from '../service-runs'
 
 export const solusApiOperations = {
   getOpenApiDocument: {
@@ -91,6 +92,26 @@ export const solusApiOperations = {
     method: 'post', path: '/session-admissions/:sessionId/turns', tag: 'Session admissions', summary: 'Report that a person sent a prompt to a session', scope: 'sessions:admit',
     description: 'Only a host that acts for a person uses this operation. The session becomes active again. You can send the same request again.',
     status: 204,
+  },
+
+  startRun: {
+    method: 'post', path: '/runs', tag: 'Runs', summary: 'Start a run of an agent on this host', scope: 'runs:write',
+    description: 'The run acts for you and works on the host that answers. It starts a session or continues one. The prompt is your own prompt in the session. Read the run with getRun until it ends. Only a host answers: the Solus API of an organization answers 404. A service that cannot call the host uses `POST /v1/runs` of Solus Cloud.',
+    body: hostRunRequestSchema, response: hostRunSchema, status: 202, idempotencyKey: 'required', location: true, errors: [403, 404],
+  },
+  listRuns: {
+    method: 'get', path: '/runs', tag: 'Runs', summary: 'List your runs on this host, newest first', scope: 'runs:read',
+    query: hostRunQuerySchema, response: hostRunPageSchema, status: 200, errors: [404],
+  },
+  getRun: {
+    method: 'get', path: '/runs/:runId', tag: 'Runs', summary: 'Get a run', scope: 'runs:read',
+    description: 'An ended run has its result: the last reply, the outputs, and the object that fits `output.schema`.',
+    response: hostRunSchema, status: 200, errors: [404],
+  },
+  cancelRun: {
+    method: 'post', path: '/runs/:runId/cancel', tag: 'Runs', summary: 'Cancel a run', scope: 'runs:write',
+    description: 'The host stops the work of the run. A run that ended stays as it is. You can send the same request again.',
+    response: hostRunSchema, status: 202, errors: [404],
   },
 
   listMyNotifications: {

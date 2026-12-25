@@ -39,11 +39,11 @@
   class="hover-rail flex flex-col {side === 'right' ? 'items-start' : 'items-end'}"
   class:is-right={side === "right"}
   class:is-touch={runtime.isTouchDevice}
+  {title}
 >
   {#if timeLines.length > 0}
     <span
-      class="hover-rail-time max-w-full text-conversation-gutter {side === 'right' ? 'text-left' : 'text-right'}"
-      {title}
+      class="hover-rail-time text-conversation-gutter {side === 'right' ? 'text-left' : 'text-right'}"
     >
       {#each timeLines as line, i (i)}{#if i > 0}{" "}{/if}<span class="whitespace-nowrap">{line}</span>{/each}
     </span>
@@ -72,6 +72,7 @@
     bottom: 0.375rem;
     margin-right: calc(0.625rem + var(--hover-rail-clear, 0rem));
     width: max-content;
+    min-width: min-content;
     max-width: calc(var(--transcript-gutter, 3rem) - 0.875rem - var(--hover-rail-indent, 0rem));
     gap: 0.25rem;
     opacity: 0;
@@ -137,5 +138,16 @@
     background: color-mix(in oklch, var(--chart-3) 14%, transparent);
     color: color-mix(in oklch, var(--chart-3) 62%, var(--foreground));
     opacity: 1;
+  }
+
+  /* Full width leaves only the transcript padding. Keep the time on hover. */
+  :global(:root[data-conversation-width="full"]) .hover-rail {
+    margin-inline: 0;
+  }
+  :global(:root[data-conversation-width="full"]) .hover-rail-time {
+    display: none;
+  }
+  :global(:root[data-conversation-width="full"]) .hover-rail-copy {
+    width: 1rem;
   }
 </style>

@@ -3,9 +3,8 @@
   import FileIcon from "./file-icon/FileIcon.svelte";
   import { getSurfaceContext, hasSurfaceContext } from "../../contexts/app/surface-context.svelte";
   import { fileDrag } from "../../lib/file-drag";
-  import { getMarkdownImageContext } from "../conversation/lib/markdown-image";
+  import { getMarkdownImageContext, previewChatFile } from "../conversation/lib/markdown-image";
   import FileChipMenu from "../conversation/FileChipMenu.svelte";
-  import { requestFilePreview } from "../../lib/filePreview";
   import { COMMIT_HASH_RE, codeSpanFileTarget, codeSpanWebUrl, leadingDirs, parentDir } from "./lib/code-span-path";
   import { localApi } from "@solus/client-core/local-api";
   import { boldTextInCodeSpan } from "@solus/document-model/markdown";
@@ -36,11 +35,7 @@
   }
 
   function handleFileClick() {
-    requestFilePreview({
-      path: filePath,
-      line: fileLine,
-      tabId: workspace!.focusedChatTabId ?? workspace!.activeTabId,
-    });
+    if (workspace) previewChatFile({ path: filePath, line: fileLine }, host, workspace.focusedChatTabId ?? workspace.activeTabId);
   }
 
 </script>

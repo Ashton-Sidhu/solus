@@ -11,6 +11,7 @@
   import AddMachineCard from "../AddMachineCard.svelte";
   import HostProvidersCard from "../HostProvidersCard.svelte";
   import ContinueHostCard from "../ContinueHostCard.svelte";
+  import ProductFeedbackCard from "../ProductFeedbackCard.svelte";
   import CloudMachineCard from "../CloudMachineCard.svelte";
   import AgentPlanDecision from "./AgentPlanDecision.svelte";
   import { toasts } from "../../../lib/toasts";
@@ -67,6 +68,15 @@
       {tabId}
       request={request.question}
       ask={request.question.continueHost}
+      answer={(questionId, answers) => api.respondQuestion(ctx, ref.sessionId, questionId, answers).catch(answerRefused)}
+    />
+  {/key}
+{:else if request.kind === "question" && request.question.kind === "product-feedback" && request.question.productFeedback}
+  {#key request.question.questionId}
+    <ProductFeedbackCard
+      {tabId}
+      request={request.question}
+      ask={request.question.productFeedback}
       answer={(questionId, answers) => api.respondQuestion(ctx, ref.sessionId, questionId, answers).catch(answerRefused)}
     />
   {/key}

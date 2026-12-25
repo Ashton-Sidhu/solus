@@ -7,7 +7,7 @@ import { useSessionStore } from "@solus-mobile/features/conversation/use-session
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { Listeners } from "@solus-mobile/lib/listeners";
 import { isSteerableStatus } from "@solus/contracts/types";
-import type { SessionQueueSnapshot } from "@solus/contracts/session-queue";
+import { canEditQueuedPrompt, type SessionQueueSnapshot } from "@solus/contracts/session-queue";
 import { type StaticScreenProps, useNavigation } from "@react-navigation/native";
 import { queuedRunEditBlockedReason } from "@solus-mobile/lib/client/queuedRunEdit";
 import { Image } from "expo-image";
@@ -176,7 +176,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           canPromoteToSteer,
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === entry.queueId,
-          isGuestMessage: entry.suggestedBy !== undefined,
+          isOwnMessage: canEditQueuedPrompt(entry),
           text: entry.text,
         });
         const title =
@@ -255,6 +255,9 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                             {`${entry.suggestedBy.displayName}  `}
                           </Text>
                         )}
+                        {entry.sender?.kind === "service" ? (
+                          <Text className="font-t3-medium">{`${entry.sender.name}  `}</Text>
+                        ) : null}
                         {title}
                       </Text>
                     </View>

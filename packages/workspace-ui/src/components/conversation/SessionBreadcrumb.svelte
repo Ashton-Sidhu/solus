@@ -498,8 +498,8 @@
                   {#if taskSyncOps.length}
                     <span
                       class="ml-1 size-1.5 shrink-0 rounded-full {failedTaskSyncOps.length
-                        ? 'bg-red-500'
-                        : 'bg-amber-500'}"
+                        ? 'bg-(--solus-danger)'
+                        : 'bg-(--solus-warning)'}"
                       title={taskSyncLabel}
                       role="img"
                       aria-label={taskSyncLabel}

@@ -17,7 +17,7 @@ import { getIndexedSession, indexedTaskFolderDirectories } from '../../db/sessio
 import { membersOf } from '../../files/project-members'
 import {
   addRepository, createTaskFolder, findTaskFolderContaining, listTaskFolders, planTaskFolder, removeTaskFolder, renameBranch, restoreTaskFolder, taskFolderBaseRef,
-  type TaskFolderPlan, type TaskFolderProgress, type TaskFolderRecord, type TaskFolderRemoval,
+  type TaskFolderPlan, type TaskFolderProgress, type TaskFolderRecord, type TaskFolderRemoval, type WorktreeStarts,
 } from '../../git/task-folders'
 import { captureWorktreeBranchNaming, capturedWorktreeBranchNamer, resolveWorktreeBranchNamer } from '../../git/worktree-branch-name'
 import { COMMIT_HASH, getDefaultBranch, type WorktreeSetupStage, type WorktreeStageUpdate } from '../../git/worktree-manager'
@@ -44,6 +44,7 @@ export interface CreateSessionTaskFolder {
   exactBranch?: string
   baseBranch: string | null
   siblingBaseBranch?: string | null
+  starts?: WorktreeStarts
   signal?: AbortSignal
   onRepository?: TaskFolderProgress
 }
@@ -55,7 +56,7 @@ export interface CreatedSessionTaskFolder {
 
 const messageOf = (error: Parameters<typeof String>[0]): string => (error instanceof Error ? error.message : String(error))
 
-function checkoutsOf(taskFolder: TaskFolder): { repositoryPath: string; worktreePath: string }[] {
+export function checkoutsOf(taskFolder: TaskFolder): { repositoryPath: string; worktreePath: string }[] {
   return [
     ...(taskFolder.primaryIsWorktree ? [{ repositoryPath: taskFolder.primaryRepositoryPath, worktreePath: taskFolder.primaryPath }] : []),
     ...taskFolder.repositories,
@@ -191,6 +192,7 @@ export class SessionTaskFolders {
       branch: firstName,
       baseBranch: options.baseBranch,
       siblingBaseBranch: options.siblingBaseBranch,
+      starts: options.starts,
       sessionId,
       signal: options.signal,
       onRepository: options.onRepository,

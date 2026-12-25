@@ -37,7 +37,7 @@ export function followHostUser(attribution: Attribution): Attribution {
   if (!settings || account.current().kind === 'signed-out') return attribution
   const follow = (user: User): User => user.id.kind === 'local' && user.id.localId === settings.localId ? hostUser() ?? user : user
   if (attribution.kind === 'user') return { kind: 'user', user: follow(attribution.user) }
-  if ((attribution.kind === 'agent' || attribution.kind === 'automation') && attribution.for) return { ...attribution, for: follow(attribution.for) }
+  if ((attribution.kind === 'agent' || attribution.kind === 'automation' || attribution.kind === 'service') && attribution.for) return { ...attribution, for: follow(attribution.for) }
   return attribution
 }
 
@@ -51,7 +51,7 @@ const creatorRowSchema = z.object({ created_by: z.string() })
 
 export async function actingPersonKey(by: Attribution, db: Db): Promise<string> {
   if (by.kind === 'user') return userKey(by.user.id)
-  if ((by.kind === 'agent' || by.kind === 'automation') && by.for) return userKey(by.for.id)
+  if ((by.kind === 'agent' || by.kind === 'automation' || by.kind === 'service') && by.for) return userKey(by.for.id)
   if (by.kind === 'agent') return (await sessionOwner(db, by.sessionId)) ?? hostUserKey()
   if (by.kind === 'automation') {
     const row = creatorRowSchema.nullish().parse(getDb().prepare('SELECT created_by FROM automations WHERE id = ?').get(by.automationId))

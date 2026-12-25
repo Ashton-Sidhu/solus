@@ -5,6 +5,8 @@ const offsets = new FileReadingPositions<{ top: number; left: number }>()
 
 export const textPagePositions = new FileReadingPositions<{ index: number; revision: string }>()
 
+export const previewFilePaths = new FileReadingPositions<string>()
+
 export async function readPositionedFile(
   read: (page: NonNullable<FilePreviewRequest['textPage']>) => Promise<FilePreviewResult>,
   scope: string,

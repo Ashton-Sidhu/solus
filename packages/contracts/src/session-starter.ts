@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { SessionPlace, SessionStarter, SessionStarterFromHost } from './types'
+import type { SessionOrigin, SessionPlace, SessionStarter, SessionStarterFromHost } from './types'
 
 export const sessionPlaceSchema: z.ZodType<SessionPlace> = z.enum(['chat', 'project'])
 
@@ -12,6 +12,7 @@ export const sessionStarterSchema: z.ZodType<SessionStarter> = z.discriminatedUn
   }),
   z.strictObject({ kind: z.literal('automation'), automationId: id, runId: id }),
   z.strictObject({ kind: z.literal('webhook'), webhookId: id, deliveryId: id }),
+  z.strictObject({ kind: z.literal('service'), installationId: id, serviceName: id, runId: id }),
   z.strictObject({ kind: z.literal('session'), sessionId: id, hostLabel: z.string().min(1).max(256).optional() }),
 ])
 
@@ -23,6 +24,10 @@ export const sessionStarterFromHostSchema: z.ZodType<SessionStarterFromHost> = z
 
 export function hostStarterOf(startedBy: SessionStarter | null | undefined): SessionStarterFromHost | null {
   return startedBy?.kind === 'session' && startedBy.hostLabel ? { ...startedBy, hostLabel: startedBy.hostLabel } : null
+}
+
+export function sessionOriginOf(startedBy: SessionStarter | null | undefined): SessionOrigin | null {
+  return startedBy?.kind === 'service' ? startedBy : hostStarterOf(startedBy)
 }
 
 export function parseStoredStarter(json: string | null): SessionStarter | null {

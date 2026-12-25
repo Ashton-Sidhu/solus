@@ -183,7 +183,7 @@ export class ThreadListState {
     this.receiveAttention(hostId, rows.flatMap((row) => (row.attention ? [row.attention] : [])));
   }
 
-  private syncShellActivity(hostId: string, rows: readonly SessionShellRow[]): void {
+  syncShellActivity(hostId: string, rows: readonly SessionShellRow[]): void {
     const keys: string[] = [];
     for (const { record, agentActivity } of rows) {
       const key = threadKey(hostId, record.sessionId);

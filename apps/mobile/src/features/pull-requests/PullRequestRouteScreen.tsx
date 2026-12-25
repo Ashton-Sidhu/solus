@@ -156,7 +156,7 @@ function PullRequestIdentity(props: { readonly screen: PullRequestScreen }) {
       <View className="flex-row flex-wrap items-center gap-2">
         <PullRequestStatusMenu screen={props.screen} />
         <PullRequestApproveAction screen={props.screen} />
-        <PullRequestDiffStats additions={pr.additions} deletions={pr.deletions} compact />
+        {!pr.listSummary ? <PullRequestDiffStats additions={pr.additions} deletions={pr.deletions} compact /> : null}
         {pr.changedFiles !== null ? (
           <Text className="text-2xs text-foreground-muted">
             {gt("{count, plural, one {{count} file} other {{count} files}}", {
@@ -283,15 +283,17 @@ function PullRequestOverview(props: {
         layout={PR_POSITION_LAYOUT}
         onLayout={(event) => props.onDescriptionLayout(event.nativeEvent.layout.y)}
       >
-        <PullRequestDescription
-          markdown={props.description.body}
-          onTaskListChange={props.description.toggleTask}
-          collapse={{
-            expanded: props.descriptionExpanded,
-            onExpandedChange: props.onDescriptionExpandedChange,
-            onCollapse: props.onDescriptionCollapse,
-          }}
-        />
+        {!screen.detail.overview.pullRequest.listSummary ? (
+          <PullRequestDescription
+            markdown={props.description.body}
+            onTaskListChange={props.description.toggleTask}
+            collapse={{
+              expanded: props.descriptionExpanded,
+              onExpandedChange: props.onDescriptionExpandedChange,
+              onCollapse: props.onDescriptionCollapse,
+            }}
+          />
+        ) : null}
       </Animated.View>
     </View>
   );

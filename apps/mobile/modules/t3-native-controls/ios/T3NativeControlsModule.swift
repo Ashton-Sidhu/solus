@@ -15,7 +15,7 @@ public final class T3NativeControlsModule: Module {
   private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange", "filePreviewAttach")
+    Events("videoPlaybackChange")
     Constants {
       if #available(iOS 26.0, *) {
         return [
@@ -56,6 +56,10 @@ public final class T3NativeControlsModule: Module {
       ViewName("ScrollEdgeBleed")
     }
 
+    View(T3HtmlPreviewView.self) {
+      ViewName("HtmlPreview")
+    }
+
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches") { (privateKey: Data, publicKey: Data) in
@@ -94,20 +98,18 @@ public final class T3NativeControlsModule: Module {
       let viewer = T3NativeImageViewer(
         identifier: identifier, sources: self.presentationSources, sourceIdentifiers: sourceIdentifiers,
         onFinish: { [weak self] in self?.setFinishedFilePreview(identifier) },
-        completion: { [weak self] error in
+        completion: { [weak self] selection in
           if self?.imageViewer?.identifier == identifier { self?.imageViewer = nil }
-          if let error { promise.reject(error) } else { promise.resolve(nil) }
+          promise.resolve(selection)
         }
       )
       self.imageViewer = viewer
       viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
     }.runOnQueue(.main)
 
-    AsyncFunction("setFilePreviewAttachTitle") { (identifier: String, title: String?) in
+    AsyncFunction("setFilePreviewActions") { (identifier: String, attach: String?, annotate: String?, editable: [Int]) in
       guard let viewer = self.imageViewer, viewer.identifier == identifier else { return }
-      viewer.setAttachAction(title: title) { [weak self] index in
-        self?.sendEvent("filePreviewAttach", ["identifier": identifier, "index": index])
-      }
+      viewer.setActions(attach: attach, annotate: annotate, editable: Set(editable))
     }.runOnQueue(.main)
 
     Function("isFilePreviewFinished") { (identifier: String) -> Bool in

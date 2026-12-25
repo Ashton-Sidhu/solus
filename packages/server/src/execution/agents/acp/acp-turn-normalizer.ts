@@ -241,6 +241,14 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return false
   }
 
+  kindOf(toolCallId: string): AcpToolCall['kind'] {
+    return this.tools.get(toolCallId)?.kind
+  }
+
+  endOpenTools(status: 'completed' | 'failed'): NormalizedEvent[] {
+    return Array.from(this.tools).flatMap(([toolCallId, tool]) => tool.done ? [] : this.updateTool({ toolCallId, status }, false))
+  }
+
   *runningCommands(isCommand: AcpBackgroundCommand): IterableIterator<{ id: string; command: string }> {
     for (const [toolCallId, tool] of this.tools) {
       if (tool.status === 'in_progress' && !tool.done && !tool.parent && !tool.transcriptOnly &&

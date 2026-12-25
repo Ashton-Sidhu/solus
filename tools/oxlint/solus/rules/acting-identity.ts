@@ -43,6 +43,8 @@ const hostNameFiles = new Map([
   ['packages/server/src/execution/sessions/restart-recovery.ts', 'recovery of the host’s own runs'],
   ['packages/server/src/execution/sessions/managed-worktree-cleanup.ts', 'removes only local Solus checkouts on an opted-in, unshared personal host'],
   ['packages/server/src/execution/orchestration/orchestrate-sessions.ts', 'the orchestrator stops and answers as the host'],
+  ['packages/server/src/execution/service-runs/service-runs.ts', 'the claim and the reports of service runs are the host’s; each run works in the scope of its sponsor'],
+  ['packages/server/src/execution/service-runs/hosted-run.ts', 'the host stops a run and refuses its requests; its turn works as its sponsor'],
   ['packages/server/src/execution/automations/automation-runner.ts', 'a system automation is the host’s'],
   ['packages/server/src/execution/webhooks/webhook-runtime.ts', 'a webhook of the host’s own user, or of no person, is the host’s'],
   ['packages/server/src/apps/app-signal-runtime.ts', 'a signal action of an app of the host’s own user is the host’s'],
@@ -108,13 +110,13 @@ export const actingIdentityRule = defineRule({
     },
     messages: {
       ambientEnv:
-        'Start this process through the launch point (`launchProcess(file, args)`). process.env carries the host’s keys and tokens into a member’s process (plans/019-acting-identity.md).',
+        'Start this process through the launch point (`launchProcess(file, args)`). process.env carries the host’s keys and tokens into a member’s process.',
       spreadLaunch:
-        'Launch options are data, not spawn options: Node ignores `user`, and the process would run as the server. Run `launchedProcess(launch, file, args)` (or `launchProcess(file, args)`) and pass its `file`, `args`, and `env` (docs/plans/member-isolation.md §3).',
+        'Launch options are data, not spawn options: Node ignores `user`, and the process would run as the server. Run `launchedProcess(launch, file, args)` (or `launchProcess(file, args)`) and pass its `file`, `args`, and `env`.',
       envWithoutUser:
-        'Start this process through the launch point (`launchProcess(file, args)` or `launchedProcess(await currentIdentity().launchOptions(), file, args)`) instead of an identity’s environment alone: where each member is their own user, the process must run as them (docs/plans/member-isolation.md §3).',
+        'Start this process through the launch point (`launchProcess(file, args)` or `launchedProcess(await currentIdentity().launchOptions(), file, args)`) instead of an identity’s environment alone: where each member is their own user, the process must run as them.',
       hostName:
-        '{{name}} acts as the host. Use the acting scope for work done for a person, or add this file to the reviewed list in tools/oxlint/solus/rules/acting-identity.ts with its reason (plans/019-acting-identity.md).',
+        '{{name}} acts as the host. Use the acting scope for work done for a person, or add this file to the reviewed list in tools/oxlint/solus/rules/acting-identity.ts with its reason.',
     },
   },
   create(context) {

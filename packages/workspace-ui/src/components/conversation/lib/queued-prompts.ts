@@ -123,7 +123,3 @@ export function queuedEntryModel(
   const label = modelName(prompt.provider, prompt.modelConfig?.modelId) ?? providerName(prompt.provider)
   return label ? { mark: providerMark(prompt.provider), label } : null
 }
-
-export function canEditQueuedPrompt(prompt: Pick<OutboundPrompt, 'suggestedBy'>): boolean {
-  return !prompt.suggestedBy
-}

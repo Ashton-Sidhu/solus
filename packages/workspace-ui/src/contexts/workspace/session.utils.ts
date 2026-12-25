@@ -49,6 +49,9 @@ const SOLUS_TOOL_LABELS = new Map([
   ['inspect_app', 'Inspect app'],
   ['retry_app_run', 'Retry app run'],
   ['set_app_signal_action', 'Set app signal action'],
+  ['delegate_task', 'Delegate task'],
+  ['task_status', 'Check task status'],
+  ['task_cancel', 'Cancel task'],
   ['solus_session_start', 'Start sessions'],
   ['solus_session_send', 'Send to session'],
   ['codex_subagent', 'Codex subagent'],
@@ -111,6 +114,7 @@ export function toPermissionRequest(event: Extract<NormalizedEvent, { type: 'per
   }
   if (event.turnAuthor) request.turnAuthor = event.turnAuthor
   if (event.supportsFeedback) request.supportsFeedback = true
+  if (event.subagent) request.subagent = event.subagent
   return request
 }
 
@@ -124,6 +128,7 @@ export function toQuestionRequest(event: Extract<NormalizedEvent, { type: 'quest
   if (event.hostProviders) request.hostProviders = event.hostProviders
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
   if (event.continueHost) request.continueHost = event.continueHost
+  if (event.productFeedback) request.productFeedback = event.productFeedback
   if (event.responseMode) request.responseMode = event.responseMode
   if (event.turnAuthor) request.turnAuthor = event.turnAuthor
   return request

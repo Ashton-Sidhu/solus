@@ -816,7 +816,11 @@ export class SessionOpening {
     const open = (options: CreateTabOptions, cwd: string): SessionDraft => target
       ? this.workspace.drafts.openSessionDraft({ ...options, target }, cwd)
       : this.workspace.drafts.createSessionDraft(options, cwd)
-    if (choice?.path) return open({ ...task, serverId: choice.serverId }, choice.path)
+    if (choice?.path) {
+      const draft = open({ ...task, serverId: choice.serverId }, choice.path)
+      if (choice.serverId !== preferredServerId) this.workspace.drafts.useProviderHost(draft)
+      return draft
+    }
     const draft = open({ ...task }, choice ? '~' : (projectKey ?? '~'))
     if (choice && projectKey && isRepositoryKey(projectKey)) {
       draft.moveTo(dispatchTo(draft.run.location, choice.serverId, projectKey))

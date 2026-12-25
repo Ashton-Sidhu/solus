@@ -4,10 +4,10 @@ import {
   filterPullRequestRows,
   pullRequestListFolders,
   pullRequestListNotices,
-  rowsInFolders,
   type PullRequestListControls,
 } from "@solus-mobile/features/prs/lib/pull-request-list";
-import type { PullRequestListFilter } from "@solus-mobile/features/prs/pull-request-directory";
+import { isGithubAuthError } from "@solus-mobile/features/prs/lib/pr-presentation";
+import type { PullRequestFolder, PullRequestListFilter } from "@solus-mobile/features/prs/pull-request-directory";
 import { PullRequestListSelection } from "@solus-mobile/features/prs/pull-request-list-selection";
 import { shownValue } from "@solus-mobile/lib/host-query";
 import { keepEqual } from "@solus/client-core/keep-equal";
@@ -56,33 +56,36 @@ export function usePullRequestList(input: {
   readonly hostIds: readonly string[];
   readonly filter: PullRequestListFilter;
   readonly controls: PullRequestListControls;
-  readonly foldersByHost: ReadonlyMap<string, readonly string[]> | null;
+  readonly foldersByHost: ReadonlyMap<string, readonly PullRequestFolder[]> | null;
   readonly connectedHostIds: ReadonlySet<string>;
 }) {
   const { hostIds, filter, controls, foldersByHost, connectedHostIds } = input;
-  const [selection] = useState(() => new PullRequestListSelection(solus.pullRequests));
+  const [selection] = useState(() => new PullRequestListSelection());
   const keys = useMemo(
-    () => hostIds.map((hostId) => solus.pullRequests.listKey(hostId, filter)),
-    [hostIds, filter],
+    () => hostIds.map((hostId) =>
+      solus.pullRequests.listKey(hostId, foldersByHost ? { ...filter, folders: foldersByHost.get(hostId) ?? [] } : filter),
+    ),
+    [hostIds, filter, foldersByHost],
   );
   const states = useHostQueryStates(solus.pullRequests.lists, keys);
   const listings = useMemo(
     () => hostIds.map((hostId, index) => ({ hostId, listing: states[index] ? shownValue(states[index]) : null })),
     [hostIds, states],
   );
-  const rows = useMemo(
-    () => (states.length ? selection.rows(hostIds, filter) : []),
-    [selection, states, hostIds, filter],
+  const rows = selection.rows(listings);
+  const readableHosts = useMemo(
+    () => new Set(hostIds.filter((id, index) => connectedHostIds.has(id) && states[index]?.kind !== "failed")),
+    [hostIds, connectedHostIds, states],
   );
   const shownRows = useMemo(
     () =>
       filterPullRequestRows(
-        rowsInFolders(rows, foldersByHost),
+        rows,
         controls,
         (hostId) => listings.find((entry) => entry.hostId === hostId)?.listing?.viewerLogin ?? null,
-        connectedHostIds,
+        readableHosts,
       ),
-    [rows, foldersByHost, controls, listings, connectedHostIds],
+    [rows, controls, listings, readableHosts],
   );
   const folders = useMemo(() => pullRequestListFolders(listings), [listings]);
   const notices = useMemo(() => pullRequestListNotices(listings), [listings]);
@@ -90,12 +93,11 @@ export function usePullRequestList(input: {
     const state = states[index];
     return state?.kind === "failed" ? [{ hostId, error: state.error, shown: state.value !== null }] : [];
   });
-  const hasPage = listings.some(({ hostId, listing }) =>
+  const hasPage = listings.some(({ listing }) =>
     listing?.projects.some(
       (project) =>
         project.kind === "page" &&
-        (!controls.projectPath || controls.projectPath === project.projectPath) &&
-        (!foldersByHost || foldersByHost.get(hostId)?.includes(project.projectPath)),
+        (!controls.projectPath || controls.projectPath === project.projectPath),
     ),
   );
   const listFailure = hasPage ? undefined : failures.find((failure) => !failure.shown);
@@ -103,20 +105,23 @@ export function usePullRequestList(input: {
   const [moreError, setMoreError] = useState<{ readonly keys: string; readonly error: Error } | null>(null);
   const keysJoined = keys.join("\n");
   const loadMoreError = moreError?.keys === keysJoined ? moreError.error : null;
-  const continuable = listings.flatMap(({ hostId, listing }) => {
+  const continuable = listings.flatMap(({ listing }, index) => {
     const paths = continuablePullRequestFolders(listing);
-    return paths.length ? [{ hostId, paths }] : [];
+    return paths.length ? [{ key: keys[index]!, paths }] : [];
   });
   const loadMore = async (isRetry = false) => {
     if (loadingMore || (loadMoreError && !isRetry) || continuable.length === 0) return;
     setLoadingMore(true);
     setMoreError(null);
     await Promise.all(
-      continuable.map(async ({ hostId, paths }) => {
-        for (const path of paths) await solus.pullRequests.loadMore(hostId, filter, path);
+      continuable.map(async ({ key, paths }) => {
+        for (const path of paths) {
+          await solus.pullRequests.loadMore(key, path);
+          if (solus.pullRequests.lists.stateOf(key).kind === "failed") break;
+        }
       }),
     );
-    const failed = keys.map(solus.pullRequests.lists.stateOf).find((state) => state.kind === "failed");
+    const failed = continuable.map(({ key }) => solus.pullRequests.lists.stateOf(key)).find((state) => state.kind === "failed");
     if (failed?.kind === "failed") setMoreError({ keys: keysJoined, error: failed.error });
     setLoadingMore(false);
   };
@@ -133,10 +138,14 @@ export function usePullRequestList(input: {
     shownRows,
     folders,
     notices,
-    failures: failures.filter((failure) => failure !== listFailure && failure.error !== loadMoreError),
+    failures: failures.filter((failure) =>
+      failure !== listFailure && failure.error !== loadMoreError && !isGithubAuthError(failure.error.message),
+    ),
     listFailure,
     hasPage,
-    isPending: rows.length === 0 && states.some((state) => state.kind === "loading" || state.kind === "idle"),
+    isPending: rows.length === 0 && states.some((state, index) =>
+      connectedHostIds.has(hostIds[index]!) && (state.kind === "loading" || state.kind === "idle"),
+    ),
     hasMore: continuable.length > 0,
     loadingMore,
     loadMoreError,

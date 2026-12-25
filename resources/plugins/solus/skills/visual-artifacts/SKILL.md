@@ -1,13 +1,13 @@
 ---
 name: visual-artifacts
-description: Read before any chart, diagram, table, comparison, or other visual in a reply or a saved work. Holds the design rules of a Solus render (theme tokens, colour meaning, layout, diagrams, charts), how to check it, and the React, TypeScript, and Tailwind path for an interactive tool or a saved work with state. Covers revisions, document embeds, sandbox limits, and sharing. For an app that lives in Solus (a tool, a tracker, a browser for the user's data, or something that runs on a schedule or a webhook), use the create-app skill. Use other work tools for prose and slides; use web-building skills only for a codebase to deploy.
+description: Read before creating or revising any chart, diagram, table, comparison, or other visual in a Solus reply or saved work. Covers design, theme tokens, HTML and React, preview, embedding, and sharing. Use create-app for persistent apps, trackers, and scheduled tools.
 ---
 
 # Visual artifacts
 
-Build a useful visual result, not a website around an answer. Start with what the user must inspect, compare, change, or copy. Use normal chat for short, linear answers.
+Start with what the user must inspect, compare, change, or copy. Use normal chat for short, linear answers.
 
-**An app is not an artifact.** When the user asks for something they keep and use, such as a tracker, a tool, a browser for their data, or a job that runs on a schedule or a webhook, load the create-app skill and build an app. It is a program on the host with a backend, its own data, and a UI in its own window, and it starts from that skill's starter app. The rules of this file do not apply to it.
+**Apps.** For an app, tracker, browser for user data, or job triggered by a schedule or webhook, follow the create-app skill instead. It provides the host backend, storage, and app UI.
 
 ## Choose the path
 
@@ -16,74 +16,38 @@ Build a useful visual result, not a website around an answer. Start with what th
 
 Both paths end the same way: check the page with `render_artifact` and `preview: true`, then show it in a fence or save it as a work ("Show and save").
 
-A visual that you add without a request gets the same care as one the user asked for. A quick diagram that is wrong or hard to read is worse than none.
+## Design for the question
 
-## Design
+Decide what the reader should notice in five seconds. Give that finding, relationship, or action the most visual weight. Choose the composition, type scale, spacing, colour, and interaction that make it easiest to see. A striking number, an annotated drawing, or a quiet table can each be the right focal point. Include only elements that help the reader understand or act.
 
-An artifact matches the theme of Solus, so that it reads as a part of the conversation or the document it is in. An app is different: the create-app skill has its rules.
+Choose a form that preserves what matters in the data. For simultaneous work, aligned lanes reveal overlap that totals hide. For a lookup, a well-spaced table can beat a custom chart. Invent a visual when it makes the answer clearer. Keep the main insight visible before interaction. Use interaction to explore details or test assumptions.
 
-Follow the user's direction, then the target product's real design system, then Solus integration. Read real tokens and components before showing a product's current UI. Scope product-specific styles to the preview. For Solus-native visuals, keep the outer body transparent, use clear spacing and thin borders, and avoid a marketing-page shell, gradients, glow, and heavy shadows.
+Follow the user's direction. When reproducing an existing product UI, inspect its real components and tokens and scope its styles to the mock-up.
 
-### Tokens and what each one means
+### Work within the live theme
 
-The frame supplies these tokens. They follow the user's light or dark mode live. Never use fixed colours, never override a token, and never force light mode.
+The frame supplies these CSS variables and updates them for light and dark mode. Use them as your palette. Combine them freely with opacity, `color-mix()`, fills, strokes, and layers. Keep each colour's meaning consistent within the visual. Do not hard-code colours, redefine host tokens, or force a theme.
 
-- Page and text: `--background` (the conversation around the frame), `--foreground` for body text and titles, `--muted-foreground` for descriptions and secondary text.
-- Surfaces: `--card` is the page itself, so a card shows by its border. `--muted`, `--secondary`, and `--code-background` are one neutral wash: chips, code, table heads, and the hover fill. `--popover` is for menus.
-- Lines: `--border` for hairlines and card edges, `--input` for field edges and stronger lines.
-- Selection: `--accent-surface` is the selected or current fill, a tint of the day blue of `--chart-1`. Hover is `--muted`, so a hovered row never looks selected.
-- Actions: `--primary` and `--primary-foreground` for solid buttons, `--accent` for the brand accent, `--ring` for focus. In a mock-up of a Solus screen, use `--brand` and `--brand-foreground` for solid buttons.
-- Status: `--destructive`, `--warning`, `--success`, `--info`, each with a `-foreground` for coloured text; `--destructive-surface` and `--warning-surface` for tinted boxes. Mark a warning or an error box with a 3px bar and an icon in its colour, and keep its title in body text: a tint alone reads as a plain box.
-- Categories: `--chart-1` to `--chart-6` (day blue, teal, dawn gold, night violet, dusk rose, terracotta). Use them for chart series, diagram zones, and legends, in that order. Tint a fill with `color-mix(in oklab, var(--chart-N) 8%, transparent)` and draw its edge at about 45%.
-- Shape and type: `--radius`, `--font-sans`, `--font-mono`.
+- Text and type use `--foreground`, `--muted-foreground`, `--font-sans`, and `--font-mono`. The base is 14px. Vary size and weight to create hierarchy. Keep labels at least 11px with readable contrast in both themes.
+- Data colours span `--chart-1` through `--chart-6`. Choose the subset and order that distinguish the data. Pair colour with words, position, or shape.
+- Surfaces and edges include `--background`, `--card`, `--muted`, `--secondary`, `--popover`, `--code-background`, `--border`, `--input`, and `--radius`. The card and page may share a colour.
+- Controls use `--primary` with `--primary-foreground`, `--accent`, `--accent-surface`, and `--ring`. Solus UI mock-ups also have `--brand` and `--brand-foreground`. Keep hover, selection, and keyboard focus distinct.
+- Use `--success`, `--info`, `--warning`, and `--destructive` for status, with matching `-foreground` tokens for text. Warnings and errors also have `-surface` tokens. Label the state explicitly.
 
-Hue carries meaning: blue is selection, amber is a warning, red is an error, and a chart colour is a category. Keep everything else neutral, so that the meaning stays clear.
+### Keep the result usable
 
-### Type
-
-The base stylesheet sets a 14px font. Use sentence-case labels and regular or medium weights; no text below 11px. A chart colour is too light for small text, so write labels in `--foreground` or `--muted-foreground`; a zone label can use its colour only at 11px semibold or larger. Use inline SVG for icons and give icon-only buttons an accessible name.
-
-### Layout
-
-Use the full width of the conversation, side pane, or share view. The usual preview widths of 736px and 1088px are test sizes. Do not set a fixed width or a maximum width on the root or diagram. You can limit the line length of prose with `max-width: 70ch` on a paragraph.
-
-The frame is borderless and aligned with the text around it: give `html`, `body`, and the outermost element no background colour (this overrides a style preference for a page background), no horizontal padding, and no outer card, border, or banner title.
-
-A box with its own background gets at least 16px padding and `var(--radius)` corners. Use flexible layouts, wrapping controls, and `min-width: 0`, not `screen.width`. Stack panels in a narrow frame. Provide labels, visible keyboard focus, and keyboard alternatives for dragging. Pair colour with labels or shapes.
-
-### Diagrams
-
-Use the full frame width for the drawing. Keep label sizes, line weights, and arrowheads consistent as the frame changes width. Give extra space to the nodes and the gaps between them.
-
-- For inline SVG, use `width: 100%`. Position nodes, labels, and connector endpoints from the same layout. Use percentages in an unscaled SVG, or use a `ResizeObserver` on the container to recalculate positions and match the `viewBox` to the rendered dimensions. Scaling a fixed `viewBox` also scales its text.
-- In a narrow frame, wrap labels or rearrange the nodes and reroute the connectors. Keep all labels at least 11px and the page free of horizontal scrolling.
-
-Show the real mechanism with real names: the components, the domains, the stores. Abstract slots make a weak diagram.
-
-- Draw each trust boundary or layer as a zone: a tint of one chart colour with white cards (`--card`) inside it.
-- Draw connectors in inline SVG with arrow markers. Do not use text arrows between boxes.
-- Number each connection with a small filled circle, and explain each number in a list under the diagram.
-- Route lines so that they do not cross where you can avoid it, and keep each number on its line.
-
-### Charts
-
-Give a chart a fixed pixel height. Show the details of a data point on hover: the series, the exact value with units, and the date or category. Show the same details on keyboard focus and touch selection. Do not rely on the browser's native tooltip. Keep the details inside the frame, and keep a summary or a data table.
-
-### Motion
-
-Use finite transitions only when they make a change clear, and respect reduced motion. No continuous decoration and no entrance effects on each input change.
+- Let the visual fill the available width. Keep `html`, `body`, and the outer element transparent and flush with the conversation, without horizontal padding or an enclosing card. Reflow content on narrow screens. Avoid shrinking text to fit.
+- Give controls accessible names, visible focus, and keyboard and touch access. Offer an alternative to dragging. Respect reduced motion and avoid continuous decoration.
+- Preserve the scale, units, and any gaps in the data. Make each exact value available with its series, category or date, and units. Where labels omit detail, reveal it on hover, keyboard focus, and touch selection. For example, a timeline can expose start, end, and duration for each run. Keep details inside the frame and include a summary or accessible data table.
+- Show real entities and relationships in diagrams. Make direction, sequence, or boundaries clear where relevant. Position connectors and labels from the same geometry as their nodes. For responsive SVG, recalculate positions on resize when scaling would make labels unreadable.
 
 ## Check
 
-Check each page with `render_artifact` and `preview: true` before you show it:
+Use `render_artifact` with `preview: true`. Inspect the rendered result at 736px and 1088px in both light and dark themes. Check diagrams and phone layouts at 390px too.
 
-- at the default width (736px, the narrowest usual column) and at `preview_width: 1088` for a wide layout
-- in `light` and `dark` with `preview_appearance`
-- in the console output: no errors and no missing images
+**Review the design.** Where does your eye land first? Can a reader see the main point in five seconds? Does the visual explain this particular subject? Look for competing emphasis, cramped labels, and repeated decoration. If a choice obscures the answer, change it and inspect the result again.
 
-For diagrams, also preview at 390px. Check that the drawing uses the available width, labels stay readable at the same size, and connectors meet their nodes at each width.
-
-After every change, preview again. Do not show a page that you changed after its last preview. Also check what applies: a representative control, reset, empty and boundary values, keyboard focus, chart details on hover, focus and touch, and values that match the data. Do not claim checks that you did not run. Do not create duplicate saved works for testing.
+**Verify the result.** Compare values and relationships with the source. Check contrast, wrapping, clipping, connector alignment, console errors, and missing assets. Exercise applicable controls, keyboard focus, touch and hover details, reset, empty states, and boundary values. Preview again after every change. Show only the checked version, claim only checks performed, and never save duplicate works to test.
 
 ## Show and save
 
@@ -112,7 +76,7 @@ Resolve this skill's directory from the path used to load it. Node.js 22 or late
 3. **Compile** inside the artifact directory with `npm run bundle`. It typechecks, compiles Tailwind, bundles with esbuild, inlines CSS and local assets, and writes `bundle.html`. It rejects separate chunks, external dependencies, and payloads over 8 MiB. A failed build keeps the last good bundle: do not deliver that stale file.
 4. **Check and show** the bundle with `render_artifact` and `html_path` set to `bundle.html`. Do not read the bundle into your output. To revise, compile again and call `update_work` with the new `bundle.html`.
 
-For a tool of controls, a preview, and selectable output, adapt one template: [design playground](templates/design-playground.md), [data explorer](templates/data-explorer.md), [concept map](templates/concept-map.md), [document critique](templates/document-critique.md), [diff review](templates/diff-review.md), or [code map](templates/code-map.md). Include reset and useful presets. Derive the preview and the output from the same state. Copy-back output must be a complete instruction or object, in a visible read-only `<textarea>` or selectable `<pre>`; a clipboard button needs a failure state.
+For tools with controls and selectable output, optional starting points include [design playground](templates/design-playground.md), [data explorer](templates/data-explorer.md), [concept map](templates/concept-map.md), [document critique](templates/document-critique.md), [diff review](templates/diff-review.md), or [code map](templates/code-map.md). Include reset and useful presets. Derive the preview and the output from the same state. Copy-back output must be a complete instruction or object, in a visible read-only `<textarea>` or selectable `<pre>`; a clipboard button needs a failure state.
 
 Source directories are build inputs. The saved HTML is the deliverable; do not promise that the source stays available.
 

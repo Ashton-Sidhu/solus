@@ -1,5 +1,6 @@
 import { checkBalancedHost, hostBalancePreference } from "@solus/client-core/host-balance";
 import { awaitsManagedCompute } from "@solus/client-core/known-host";
+import { checkoutWithProvider, runsAnyProvider } from "@solus/client-core/provider-checkout";
 import { isChat } from "@solus/contracts/chat";
 
 import { solus } from "../../runtime";
@@ -40,14 +41,8 @@ export async function balanceNewTask<T extends { readonly hostId: string }>(
     const hostId = target.hostId;
     if (candidates.has(hostId)) return [];
     const host = solus.registry.host(hostId);
-    if (
-      !host ||
-      awaitsManagedCompute(host.uplink) ||
-      solus.connections.state(hostId)?.readiness !== "ready"
-    )
-      return [];
     const connection = solus.connections.connection(hostId);
-    if (!connection || !solus.connections.may(hostId, "host.sessions.start")) return [];
+    if (!host || !connection || !startsOn(hostId)) return [];
     const preference = hostBalancePreference(hostBalancing, host);
     const agents = connection.facts.value("machine")?.agents;
     if (
@@ -68,4 +63,44 @@ export async function balanceNewTask<T extends { readonly hostId: string }>(
   )
     return candidate.target;
   return undefined;
+}
+
+function startsOn(hostId: string): boolean {
+  const host = solus.registry.host(hostId);
+  return (
+    !!host &&
+    !awaitsManagedCompute(host.uplink) &&
+    solus.connections.state(hostId)?.readiness === "ready" &&
+    solus.connections.may(hostId, "host.sessions.start")
+  );
+}
+
+/** Keeps the first checkout unless its host is already known to run no provider and another checkout's host runs one. */
+export async function newTaskWithProvider<T extends NewTaskCheckout>(targets: readonly T[]): Promise<T | undefined> {
+  const [initial, ...others] = targets;
+  if (!initial) return undefined;
+  const facts = solus.connections.connection(initial.hostId)?.facts;
+  facts?.ensure("machine");
+  const known = facts?.value("machine")?.agents;
+  if (runsAnyProvider(known, initial.folderPath) !== false) return initial;
+  const { hostBalancing } = solus.personal.current();
+  const usable = others.filter((target) => {
+    const host = solus.registry.host(target.hostId);
+    return (
+      target.hostId !== initial.hostId &&
+      !!host &&
+      hostBalancePreference(hostBalancing, host) !== "manual" &&
+      startsOn(target.hostId)
+    );
+  });
+  const chosen = await checkoutWithProvider(
+    [initial, ...usable].map((target) => ({
+      target,
+      hostId: target.hostId,
+      path: target.folderPath,
+      scope: hostReadScope(target.hostId),
+    })),
+    async (hostId) => (await solus.connections.connection(hostId)?.facts.when("machine"))?.agents,
+  );
+  return chosen && chosen.scope === hostReadScope(chosen.hostId) ? chosen.target : initial;
 }

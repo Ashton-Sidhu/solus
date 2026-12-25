@@ -16,6 +16,7 @@
   import AgentStateMark from "../conversation/AgentStateMark.svelte";
   import { agentMarkShowsElapsed } from "../conversation/lib/agent-link";
   import { openAgentSession } from "../conversation/agent-conversation/lib/agent-conversation";
+  import PanelRows from "./PanelRows.svelte";
   import PanelSection from "./PanelSection.svelte";
   import MenuRow, { PANEL_ROW_ICON_SIZE } from "./MenuRow.svelte";
   import LineageWorkflow from "./LineageWorkflow.svelte";
@@ -184,7 +185,7 @@
       {@render content()}
     </ArtifactCard>
   {:else if onToggle}
-    <PanelSection title="Agents" {collapsed} {onToggle} {onResizePointerDown}>
+    <PanelSection sectionId="agents" title="Agents" {collapsed} {onToggle} {onResizePointerDown}>
       {@render content()}
     </PanelSection>
   {/if}
@@ -228,28 +229,32 @@
         {/if}
       </div>
     {/each}
-    {#if hasLive}
-      {@render rowList(running, runningCount, () => (expandedRunningCount = runningCount + RAIL_AGENTS_PAGE_COUNT))}
-    {/if}
-    {#if previous.length > 0}
-      {#if hasLive}
-        <button
-          type="button"
-          class="flex h-8 w-full min-w-0 cursor-pointer items-center overflow-hidden rounded-lg px-2 text-left text-chrome-dense font-medium text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring {surface === 'threads' ? 'gap-2.5' : 'gap-2'}"
-          aria-expanded={previousOpen}
-          data-testid="rail-agents-previous"
-          onclick={togglePrevious}
-        >
-          <span class="inline-flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
-            <ChevronRightIcon size={14} class={previousOpen ? 'rotate-90' : ''} />
-          </span>
-          <span class="min-w-0 flex-1 truncate">Previous agents</span>
-        </button>
-      {/if}
-      {#if !hasLive || previousOpen}
-        {@render rowList(previous, previousCount, () => (expandedPreviousCount = previousCount + RAIL_AGENTS_PAGE_COUNT))}
-      {/if}
-    {:else if !hasLive && rows.length > 0}
+    <PanelRows section="agents" {hiddenItems} enabled={surface === "rail"}>
+      {#snippet children(id)}
+        {#if id === "agents.running" && hasLive}
+          {@render rowList(running, runningCount, () => (expandedRunningCount = runningCount + RAIL_AGENTS_PAGE_COUNT))}
+        {:else if id === "agents.previous" && previous.length > 0}
+          {#if hasLive}
+            <button
+              type="button"
+              class="flex h-8 w-full min-w-0 cursor-pointer items-center overflow-hidden rounded-lg px-2 text-left text-chrome-dense font-medium text-(--solus-text-tertiary) hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring {surface === 'threads' ? 'gap-2.5' : 'gap-2'}"
+              aria-expanded={previousOpen}
+              data-testid="rail-agents-previous"
+              onclick={togglePrevious}
+            >
+              <span class="inline-flex size-4 shrink-0 items-center justify-center" aria-hidden="true">
+                <ChevronRightIcon size={14} class={previousOpen ? 'rotate-90' : ''} />
+              </span>
+              <span class="min-w-0 flex-1 truncate">Previous agents</span>
+            </button>
+          {/if}
+          {#if !hasLive || previousOpen}
+            {@render rowList(previous, previousCount, () => (expandedPreviousCount = previousCount + RAIL_AGENTS_PAGE_COUNT))}
+          {/if}
+        {/if}
+      {/snippet}
+    </PanelRows>
+    {#if !previous.length && !hasLive && rows.length > 0}
       <p class="m-0 px-2.5 py-1 text-chrome-dense text-(--solus-text-tertiary)">
         {isPanelItemShown(hiddenItems, "agents.previous") ? "No previous agents." : "No running agents."}
       </p>

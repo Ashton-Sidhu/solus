@@ -3,7 +3,7 @@
   "info": {
     "title": "Solus API",
     "version": "1.0.0",
-    "description": "Read and change the works, sessions, links, notifications, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records."
+    "description": "Read and change the works, sessions, links, notifications, runs, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records."
   },
   "servers": [
     {
@@ -41,6 +41,10 @@
     {
       "name": "Insights",
       "description": "Measurements of agent turns. Only the Solus API of an organization has them."
+    },
+    {
+      "name": "Runs",
+      "description": "Agent work that a program starts on a host and reads until it ends. Only a host has them."
     },
     {
       "name": "Session admissions",
@@ -692,14 +696,15 @@
             "name": "scope",
             "in": "query",
             "required": false,
-            "description": "`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions.",
+            "description": "`list` gives the sessions of the caller’s list. `all` also gives the archived and settled sessions. `pinned` gives the pinned sessions. `archived` gives the sessions that the caller archived.",
             "schema": {
               "default": "list",
               "type": "string",
               "enum": [
                 "list",
                 "all",
-                "pinned"
+                "pinned",
+                "archived"
               ]
             }
           },
@@ -1740,6 +1745,327 @@
         ]
       }
     },
+    "/v1/runs": {
+      "post": {
+        "operationId": "startRun",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Start a run of an agent on this host",
+        "description": "The run acts for you and works on the host that answers. It starts a session or continues one. The prompt is your own prompt in the session. Read the run with getRun until it ends. Only a host answers: the Solus API of an organization answers 404. A service that cannot call the host uses `POST /v1/runs` of Solus Cloud.",
+        "x-required-scope": "runs:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRun"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "get": {
+        "operationId": "listRuns",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "List your runs on this host, newest first",
+        "x-required-scope": "runs:read",
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "query",
+            "required": false,
+            "description": "Only the runs of this session.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "externalId",
+            "in": "query",
+            "required": false,
+            "description": "Only the runs of the sessions with this name.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "waiting_for_host",
+                "starting",
+                "queued",
+                "running",
+                "waiting_for_input",
+                "rate_limited",
+                "completed",
+                "failed",
+                "cancelled",
+                "expired"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runs/{runId}": {
+      "get": {
+        "operationId": "getRun",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Get a run",
+        "description": "An ended run has its result: the last reply, the outputs, and the object that fits `output.schema`.",
+        "x-required-scope": "runs:read",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/runs/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelRun",
+        "tags": [
+          "Runs"
+        ],
+        "summary": "Cancel a run",
+        "description": "The host stops the work of the run. A run that ended stays as it is. You can send the same request again.",
+        "x-required-scope": "runs:write",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RunId"
+          },
+          {
+            "$ref": "#/components/parameters/SolusOrganization"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The request succeeded.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "oauth": []
+          },
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/me/notifications": {
       "get": {
         "operationId": "listMyNotifications",
@@ -2377,6 +2703,15 @@
           "$ref": "#/components/schemas/Id"
         }
       },
+      "RunId": {
+        "name": "runId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "^run_[0-9a-f]{32}$"
+        }
+      },
       "Limit": {
         "name": "limit",
         "in": "query",
@@ -2827,6 +3162,31 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "service"
+              },
+              "installationId": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "for": {
+                "$ref": "#/components/schemas/User"
+              }
+            },
+            "required": [
+              "kind",
+              "installationId",
+              "name"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "upstream"
               },
               "provider": {
@@ -2851,7 +3211,7 @@
             ]
           }
         ],
-        "description": "Who did something: a person, the agent of a session and the person it worked for, an automation, an upstream system, or Solus."
+        "description": "Who did something: a person, the agent of a session and the person it worked for, an automation, a service outside Solus, an upstream system, or Solus."
       },
       "CreateLink": {
         "type": "object",
@@ -4730,6 +5090,57 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "machine.deletion_planned"
+              },
+              "deletesAt": {
+                "type": "number"
+              },
+              "service": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "sessions": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                }
+              },
+              "otherSessions": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "kind",
+              "deletesAt",
+              "service",
+              "sessions"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "service.client_secret_rotated"
+              },
+              "service": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "kind",
+              "service"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "app.signal"
               },
               "signal": {
@@ -4820,6 +5231,8 @@
           "pr.guide_ready",
           "pr.lens_ready",
           "automation.finished",
+          "machine.deletion_planned",
+          "service.client_secret_rotated",
           "app.signal"
         ]
       },
@@ -4999,6 +5412,40 @@
             "properties": {
               "kind": {
                 "type": "string",
+                "const": "machine"
+              },
+              "hostId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "hostId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "service"
+              },
+              "installationId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "installationId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
                 "const": "app"
               },
               "appId": {
@@ -5080,7 +5527,14 @@
               "rate_limited",
               "internal_error",
               "not_supported",
-              "unavailable"
+              "unavailable",
+              "run_session_not_found",
+              "run_session_conflict",
+              "run_session_busy",
+              "run_request_invalid",
+              "run_limit_reached",
+              "project_not_found",
+              "project_ambiguous"
             ],
             "description": "The stable code of the problem type. Use it to choose what to do."
           },
@@ -5222,6 +5676,394 @@
           }
         ]
       },
+      "Run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[0-9a-f]{32}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting_for_host",
+              "starting",
+              "queued",
+              "running",
+              "waiting_for_input",
+              "rate_limited",
+              "completed",
+              "failed",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "session": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "externalId": {
+                "description": "Null when the session has no name. An administrator who is not the sponsor gets null.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created": {
+                "type": "boolean",
+                "description": "True when this run made the session."
+              }
+            },
+            "required": [
+              "id",
+              "externalId",
+              "created"
+            ]
+          },
+          "hostId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9]{16,32}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "project",
+                  "repository"
+                ]
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "repository": {
+                "description": "Null with `kind: \"none\"`. Also null for an administrator who is not the sponsor and cannot see the project.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "isolation": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "worktree",
+                      "shared"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Null with `kind: \"none\"`."
+              }
+            },
+            "required": [
+              "kind",
+              "projectId",
+              "repository",
+              "isolation"
+            ]
+          },
+          "agent": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "description": "Omitted: the agent in the settings of the person that the run acts for, for a new session.",
+                "$ref": "#/components/schemas/AgentProvider"
+              },
+              "modelId": {
+                "description": "Omitted: the model of the session, or the default model of the person for this agent.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reasoningEffort": {
+                "description": "Omitted: the effort of the session, or the effort of the person for this model.",
+                "type": "string",
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "ultra",
+                  "persistent",
+                  "ultracode"
+                ]
+              },
+              "permissionMode": {
+                "description": "Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.",
+                "type": "string",
+                "enum": [
+                  "supervised",
+                  "accept-edits",
+                  "auto",
+                  "full-access",
+                  "plan"
+                ]
+              }
+            },
+            "description": "Requested agent settings. The host applies defaults for omitted fields."
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "maxDurationSeconds": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "maxDurationSeconds"
+            ]
+          },
+          "metadata": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An administrator who is not the sponsor gets null."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelRequested": {
+            "type": "boolean"
+          },
+          "inputRequest": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "permission",
+                      "question",
+                      "plan"
+                    ]
+                  },
+                  "title": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "An administrator who is not the sponsor gets null."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "title"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the agent asks for while the run waits."
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 65536,
+                    "description": "The last reply of the agent."
+                  },
+                  "structured": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": {}
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The object that fits `output.schema`."
+                  },
+                  "outputs": {
+                    "maxItems": 200,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "pull_request",
+                            "changed_files",
+                            "document"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 500
+                        },
+                        "url": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 2048
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "title",
+                        "url"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "text",
+                  "structured",
+                  "outputs"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the end. It is also null for an administrator who is not the sponsor."
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "enum": [
+                      "host_lost",
+                      "host_restarted",
+                      "machine_failed",
+                      "admission_refused",
+                      "agent_sign_in_required",
+                      "agent_not_available",
+                      "tools_not_available",
+                      "policy_refused",
+                      "repository_not_available",
+                      "ref_not_found",
+                      "workspace_dirty",
+                      "session_busy",
+                      "session_ended",
+                      "session_moved",
+                      "input_requested",
+                      "input_not_answered",
+                      "time_limit",
+                      "output_not_valid",
+                      "output_check_timed_out",
+                      "output_check_failed",
+                      "agent_error",
+                      "not_started_in_time"
+                    ]
+                  },
+                  "detail": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "An administrator who is not the sponsor gets null."
+                  }
+                },
+                "required": [
+                  "code",
+                  "detail"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "session",
+          "hostId",
+          "workspace",
+          "agent",
+          "limits",
+          "metadata",
+          "createdAt",
+          "startedAt",
+          "endedAt",
+          "cancelRequested",
+          "inputRequest",
+          "result",
+          "error"
+        ]
+      },
       "RunNotificationAction": {
         "type": "object",
         "properties": {
@@ -5240,6 +6082,34 @@
           {
             "actionId": "approve"
           }
+        ]
+      },
+      "RunPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Run"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The `cursor` of the next page. It is null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "Session": {
@@ -5537,6 +6407,37 @@
                       "kind",
                       "webhookId",
                       "deliveryId"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "service"
+                      },
+                      "installationId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "serviceName": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "runId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "installationId",
+                      "serviceName",
+                      "runId"
                     ],
                     "additionalProperties": false
                   },
@@ -6903,6 +7804,321 @@
           "snoozeNote"
         ],
         "description": "The place of the session in the caller’s list. Other people do not see it."
+      },
+      "StartRun": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The Solus id of a session to continue. Through Solus Cloud: a session that this installation started. On a host: a session that you can send prompts to.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "externalId": {
+                "description": "Your name of the session. Solus starts the session with the first run that has this name, and each later run continues it. Do not send `id` with it.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "title": {
+                "description": "The title of a new session.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "onBusy": {
+                "default": "queue",
+                "description": "What to do when the session works. `queue`: after the present work. `steer`: give the prompt to the present work. `reject`: refuse the run.",
+                "type": "string",
+                "enum": [
+                  "queue",
+                  "steer",
+                  "reject"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "input": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200000
+              },
+              "attachments": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "mediaType": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "pattern": "^[\\w.+-]+\\/[\\w.+-]+$"
+                    },
+                    "data": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "The content of the file in base64."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "mediaType",
+                    "data"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          },
+          "workspace": {
+            "description": "Where a new session works. Omitted: in no project.",
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "project",
+                  "repository"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^(?!-)[^\\s\\\\~^:?*[\\0]+$",
+                "description": "A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit."
+              },
+              "projectId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "repository": {
+                "description": "A repository, such as `github.com/acme/web`. Solus finds the project that has it.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "checkouts": {
+                "description": "The ref of each repository. Omit it for the default branch. In a session that exists, a new ref moves the worktree.",
+                "minItems": 1,
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "repository": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "pattern": "^(?!-)[^\\s\\\\~^:?*[\\0]+$",
+                      "description": "A branch, a tag, a full ref such as `refs/pull/12/head`, or a commit."
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "ref"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "isolation": {
+                "description": "`worktree`: the session has its own copy of the files. `shared`: it works in the folder of the host. The default is `worktree`.",
+                "type": "string",
+                "enum": [
+                  "worktree",
+                  "shared"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "agent": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "provider": {
+                "description": "Omitted: the agent in the settings of the person that the run acts for, for a new session.",
+                "$ref": "#/components/schemas/AgentProvider"
+              },
+              "modelId": {
+                "description": "Omitted: the model of the session, or the default model of the person for this agent.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "reasoningEffort": {
+                "description": "Omitted: the effort of the session, or the effort of the person for this model.",
+                "type": "string",
+                "enum": [
+                  "none",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "ultra",
+                  "persistent",
+                  "ultracode"
+                ]
+              },
+              "permissionMode": {
+                "description": "Not above the maximum of the installation, for a run of a service. Omitted: the mode of the session, or the default mode of the person, not above that maximum.",
+                "type": "string",
+                "enum": [
+                  "supervised",
+                  "accept-edits",
+                  "auto",
+                  "full-access",
+                  "plan"
+                ]
+              },
+              "instructions": {
+                "description": "Your standing instructions for the session. A new value replaces the old one.",
+                "type": "string",
+                "maxLength": 32768
+              },
+              "onInputRequest": {
+                "default": "wait",
+                "description": "What to do when the agent asks for a permission or an answer. `wait`: the person that the run acts for answers in Solus. `deny`: refuse and continue. `fail`: end the run.",
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "deny",
+                  "fail"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "tools": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "mcpServers": {
+                "default": [],
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "bearerToken": {
+                      "description": "Sent only to this MCP server.",
+                      "type": "string",
+                      "maxLength": 32768,
+                      "pattern": "^[\\x21-\\x7e]+$"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "env": {
+            "default": {},
+            "description": "Environment variables for this run only. Commands can print their values.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 128,
+              "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 32768
+            }
+          },
+          "output": {
+            "description": "A JSON Schema of an object. `result.structured` then has an object that fits it. At most 64 KiB, with no reference to another document, no recursion, and no `pattern`.",
+            "type": "object",
+            "properties": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "object"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "schema"
+            ],
+            "additionalProperties": false
+          },
+          "limits": {
+            "default": {},
+            "type": "object",
+            "properties": {
+              "maxDurationSeconds": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 86400
+              }
+            },
+            "additionalProperties": false
+          },
+          "metadata": {
+            "default": {},
+            "description": "Solus gives it back with the run and does not use it.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": false
       },
       "UpdateNotification": {
         "type": "object",

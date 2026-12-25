@@ -34,6 +34,10 @@ export class AcpTerminalState {
     return this.visible.size > 0
   }
 
+  get hasOtherWork(): boolean {
+    return this.otherWork
+  }
+
   get pending(): boolean {
     return this.otherWork || this.hasCommands
   }

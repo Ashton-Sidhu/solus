@@ -24,7 +24,7 @@
 
   const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? serverId);
   const missingNames = $derived(missingSecretNames(secrets ?? []));
-  // The host's vault (docs/plans/password-vault.md §7.1): only its machine owner reads it, so others see no menu.
+  // The host's vault: only its machine owner reads it, so others see no menu.
   const vaultChoices = $derived(vaultSecretChoices(vaultStore.items(serverId)));
   onMount(() => void vaultStore.load(serverId));
 

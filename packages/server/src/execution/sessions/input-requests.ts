@@ -1,6 +1,7 @@
 import { questionReply } from '@solus/contracts/question-history'
 import { addMachineOutcomeAnswers, hostProvidersSkipAnswers } from '@solus/contracts/add-machine'
 import { cloudMachineAnswers } from '@solus/contracts/cloud-machine-card'
+import { productFeedbackAnswers } from '@solus/contracts/product-feedback'
 import { CONTINUE_HOST_LABEL_KEY, parseContinueHostAnswers } from '@solus/contracts/session-continuation'
 import { createLogger } from '../../logger'
 import { captureServerEvent } from '../../analytics'
@@ -261,7 +262,8 @@ export class InputRequests {
   async declineForMessage(sessionId: string, actor: Actor): Promise<void> {
     declineSecretRequests(sessionId)
     for (const event of [...(this.rt.activeSessions.get(sessionId)?.pendingInputEvents ?? [])]) {
-      if (event.type === 'permission_request' && event.toolName !== 'ExitPlanMode') {
+      // A sub-agent's request belongs to the session, not to the turn this message answers.
+      if (event.type === 'permission_request' && event.toolName !== 'ExitPlanMode' && !event.subagent) {
         const deny = event.options.find((option) => option.kind === 'deny')
         if (deny) this.respondToPermission(sessionId, event.questionId, deny.id, undefined, actor)
       } else if (event.type === 'question_request' && event.kind === 'host-link') {
@@ -270,6 +272,8 @@ export class InputRequests {
         await this.respondToQuestion(sessionId, event.questionId, hostProvidersSkipAnswers(), actor)
       } else if (event.type === 'question_request' && event.kind === 'cloud-machine') {
         await this.respondToQuestion(sessionId, event.questionId, cloudMachineAnswers({ status: 'declined' }), actor)
+      } else if (event.type === 'question_request' && event.kind === 'product-feedback') {
+        await this.respondToQuestion(sessionId, event.questionId, productFeedbackAnswers({ status: 'declined' }), actor)
       } else if (event.type === 'question_request' && (event.kind === 'mcp_form' || event.kind === 'mcp_url')) {
         await this.respondToQuestion(sessionId, event.questionId, { __action: 'decline' }, actor)
       } else continue

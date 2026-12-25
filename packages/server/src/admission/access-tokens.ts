@@ -2,6 +2,7 @@ import { createPublicKey, verify as verifySignature, type KeyObject } from 'cryp
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { z } from 'zod'
+import { RUN_TOKEN_TTL_SECONDS, hostRunAudience, runTokenClaimsSchema, type RunTokenClaims } from '@solus/contracts/service-runs'
 import { ACCESS_TOKEN_TTL_SECONDS, accessTokenClaimsSchema, tokenAudiences, type AccessTokenClaims } from '@solus/contracts/uplink'
 import { createLogger } from '../logger'
 
@@ -21,9 +22,17 @@ export type TokenRejection =
   | 'not-linked'
   | 'revoked'
 
-export type TokenVerdict =
-  | { ok: true; claims: AccessTokenClaims }
+export type TokenVerdict<Claims = AccessTokenClaims> =
+  | { ok: true; claims: Claims }
   | { ok: false; reason: TokenRejection }
+
+interface TokenRules<Claims> {
+  schema: z.ZodType<Claims>
+  audience: string
+  lifeSeconds: number
+}
+
+type TimedClaims = Pick<AccessTokenClaims, 'iss' | 'aud' | 'iat' | 'exp'>
 
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
 
@@ -38,7 +47,7 @@ export interface AccessTokenVerifierOptions {
 
 export const JWKS_REFRESH_MIN_INTERVAL_MS = 60_000
 const IAT_SKEW_MS = 120_000
-const MAX_TOKEN_LIFE_SECONDS = ACCESS_TOKEN_TTL_SECONDS + 60
+const TOKEN_LIFE_SLACK_SECONDS = 60
 
 const headerSchema = z.object({ alg: z.literal('ES256'), kid: z.string().min(1) })
 const jwkSchema = z.object({
@@ -72,16 +81,24 @@ export class AccessTokenVerifier {
     return this.options.audience
   }
 
-  async verify(token: string): Promise<TokenVerdict> {
+  verify(token: string): Promise<TokenVerdict> {
+    return this.check(token, { schema: accessTokenClaimsSchema, audience: this.options.audience, lifeSeconds: ACCESS_TOKEN_TTL_SECONDS })
+  }
+
+  verifyRun(token: string, hostId: string): Promise<TokenVerdict<RunTokenClaims>> {
+    return this.check(token, { schema: runTokenClaimsSchema, audience: hostRunAudience(hostId), lifeSeconds: RUN_TOKEN_TTL_SECONDS })
+  }
+
+  private async check<Claims extends TimedClaims>(token: string, { schema, audience, lifeSeconds }: TokenRules<Claims>): Promise<TokenVerdict<Claims>> {
     const now = this.options.now?.() ?? Date.now()
     const parts = token.split('.')
     if (parts.length !== 3) return { ok: false, reason: 'malformed' }
     const [headerPart, payloadPart, signaturePart] = parts
     let header: z.infer<typeof headerSchema>
-    let claims: AccessTokenClaims
+    let claims: Claims
     try {
       header = decodeJwtPart(headerPart, headerSchema)
-      claims = decodeJwtPart(payloadPart, accessTokenClaimsSchema)
+      claims = decodeJwtPart(payloadPart, schema)
     } catch {
       return { ok: false, reason: 'malformed' }
     }
@@ -100,10 +117,10 @@ export class AccessTokenVerifier {
     if (!valid) return { ok: false, reason: 'bad-signature' }
 
     if (claims.iss !== this.options.issuer) return { ok: false, reason: 'wrong-issuer' }
-    if (!tokenAudiences(claims).includes(this.options.audience)) return { ok: false, reason: 'wrong-audience' }
+    if (!tokenAudiences(claims).includes(audience)) return { ok: false, reason: 'wrong-audience' }
     if (claims.exp * 1000 <= now) return { ok: false, reason: 'expired' }
     if (claims.iat * 1000 > now + IAT_SKEW_MS) return { ok: false, reason: 'not-yet-valid' }
-    if (claims.exp - claims.iat > MAX_TOKEN_LIFE_SECONDS) return { ok: false, reason: 'too-long-lived' }
+    if (claims.exp - claims.iat > lifeSeconds + TOKEN_LIFE_SLACK_SECONDS) return { ok: false, reason: 'too-long-lived' }
     return { ok: true, claims }
   }
 

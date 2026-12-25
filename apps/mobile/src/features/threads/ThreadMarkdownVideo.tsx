@@ -16,13 +16,15 @@ export function ThreadMarkdownVideo(props: {
   readonly source: MediaVideoPreviewSource;
   readonly thumbnailKey?: string;
   readonly thumbnailVisible?: boolean;
+  readonly onOpen?: () => void;
+  readonly expanded?: boolean;
   readonly onPlaybackStart?: () => void;
   readonly borderRadius?: number;
 }) {
   const gt = useGT();
   const { source } = props;
   const feedVisible = useContext(ThreadMediaVisibleContext);
-  const visible = props.thumbnailVisible ?? feedVisible;
+  const visible = props.expanded || (props.thumbnailVisible ?? feedVisible);
   const thumbnailKey = props.thumbnailKey ?? mediaVideoThumbnailKey(source);
   const asset = useAssetUrlState(
     solus.assetUrls,
@@ -48,6 +50,9 @@ export function ThreadMarkdownVideo(props: {
       thumbnailKey={thumbnailKey}
       thumbnailVisible={visible}
       visible={visible}
+      onOpen={props.onOpen}
+      expanded={props.expanded}
+      autoPlay={props.expanded}
       onPlaybackStart={props.onPlaybackStart}
       unavailable={"resource" in source && asset._tag === "Failure"}
       unavailableDetail={

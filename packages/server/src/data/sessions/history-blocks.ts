@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { selectWork, type HistoryWorkIndex } from './conversation-turns'
 import type { Activity } from '@solus/contracts/activity'
 import { startsHistoryTurn, type HistoryBlock, type SessionHistoryPage, type SessionLoadMessage, type WireSessionLoadMessage } from '@solus/contracts/session-history'
 
@@ -13,6 +14,7 @@ interface CachedManifestBlock {
 }
 
 interface CachedManifestEntry {
+  work?: HistoryWorkIndex
   layoutRevision?: number
   before: SessionHistoryPage['before']
   historyRevision: SessionHistoryPage['historyRevision']
@@ -114,11 +116,12 @@ export class HistoryPageManifests {
       .digest('hex')
   }
 
-  resume(key: string, known: readonly string[], layoutRevision: number): SessionHistoryPage | null {
+  resume(key: string, known: readonly string[], layoutRevision: number, workKeys?: string[]): SessionHistoryPage | null {
     const entry = this.pages.get(key)
     if (!entry || (entry.layoutRevision !== undefined && entry.layoutRevision !== layoutRevision)) return null
     this.pages.delete(key)
     this.pages.set(key, entry)
+    if (workKeys) return entry.work ? selectWork(entry.work, workKeys, entry.before) : null
     const hashes = new Set(known)
     const messages: WireSessionLoadMessage[] = []
     const historyBlocks: HistoryBlock[] = []
@@ -139,7 +142,8 @@ export class HistoryPageManifests {
     }
   }
 
-  remember(key: string, { result: page, bytes }: PreparedBlocks, rows: SessionHistoryPage['messages'], layoutRevision: number): void {
+  remember(key: string, { result: page, bytes }: PreparedBlocks, rows: SessionHistoryPage['messages'], layoutRevision: number, work?: HistoryWorkIndex): void {
+    bytes += work?.bytes ?? 0
     if (bytes > MAX_MANIFEST_ENTRY_BYTES) return
     if (!page.historyBlocks || page.historyBlocks.length > 128 || rows.some(row => row.agentConversationResults?.some(result => result.messageId))) return
     const blocks: CachedManifestBlock[] = []
@@ -163,6 +167,7 @@ export class HistoryPageManifests {
       historyRevision: page.historyRevision,
       turnDiffs: page.turnDiffs,
       blocks,
+      work,
       bytes,
     })
     this.totalBytes += bytes

@@ -7,7 +7,7 @@ import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { User } from '@solus/contracts/user'
 import type { AutomationTrigger, ContextCompaction, PermissionOption, PromptDelivery, PromptSender, PromptVia, QuestionAnswer, StatusCardState, WorkType } from '@solus/contracts/types'
 import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
-import type { RelaySource, UpdateLine } from '@solus/contracts/session-exchange'
+import type { RelaySource } from '@solus/contracts/session-exchange'
 import type { AgentItem } from './agent-cards'
 import type { MessageAttachment } from './message-attachments'
 import type { ArtifactRender } from './artifacts'
@@ -25,8 +25,7 @@ type TranscriptContent =
   | { kind: 'review'; id: string; target: ReviewGuideTarget; state: ReviewState }
   | { kind: 'thought'; id: string; text: string }
   | { kind: 'answer'; id: string; answer: QuestionAnswer }
-  | { kind: 'relay'; id: string; sources: RelaySource[] }
-  | { kind: 'update'; id: string; line: UpdateLine }
+  | { kind: 'relay'; id: string; sources: RelaySource[]; joinsTurn: boolean }
   | { kind: 'inline_html'; id: string; html: string; title: string }
   | { kind: 'document'; id: string; workId: string; workType: WorkType; title: string; contentVersion?: number; content?: string }
   | { kind: 'automation'; id: string; automationId?: string; name: string; trigger?: AutomationTrigger; enabled?: boolean }

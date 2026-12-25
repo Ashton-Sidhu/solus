@@ -23,8 +23,4 @@ The setting applies to new turns of that Claude instance in all projects on this
 
 **Reset to host settings** also removes this project choice.
 
-## How it works
-
-Solus gives `autoMemoryEnabled: false` to Claude Code as a flag setting for each turn. A flag setting has priority over the user and project `settings.json` files. Solus does not delete notes that Claude saved before. Codex and Google Antigravity do not have this setting.
-
-The mobile app does not show this setting. It shows only the account name and the config folder of a Claude instance. A choice that you make on desktop or web applies to sessions that you start from mobile too, because the host applies it.
+Turning off auto memory leaves existing notes in place. Changes you make on desktop or web also apply to sessions you start on mobile.

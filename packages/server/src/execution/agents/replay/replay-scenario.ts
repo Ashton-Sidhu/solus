@@ -110,17 +110,24 @@ export function streamChunks(text: string): string[] {
 
 const ID_FIELD_PATTERN = /"(toolId|toolUseId|parentToolUseId|planToolUseId|taskId|questionId)":"(?=[^"])/g
 
+const ENVIRONMENT_PATTERN = /<env:([A-Za-z_][A-Za-z0-9_]*)>/g
+
 export interface ReplayLive {
   workspace: string
+  environment: Readonly<Record<string, string>>
   turnKey: string
 }
 
 export function materializeEvent(event: NormalizedEvent, live: ReplayLive): NormalizedEvent {
-  const workspace = JSON.stringify(live.workspace).slice(1, -1)
+  const inJson = (value: string): string => JSON.stringify(value).slice(1, -1)
   const text = JSON.stringify(event)
-    .replaceAll('<workspace>', workspace)
+    .replaceAll('<workspace>', () => inJson(live.workspace))
+    .replace(ENVIRONMENT_PATTERN, (_text, name: string) => inJson(live.environment[name] ?? ''))
     .replace(ID_FIELD_PATTERN, `"$1":"${live.turnKey}-`)
   const materialized = replayEventSchema.parse(JSON.parse(text))
+  if ((materialized.type === 'text_chunk' || materialized.type === 'assistant_message') && materialized.messageId) {
+    return { ...materialized, messageId: `${live.turnKey}-${materialized.messageId}` }
+  }
   if (materialized.type === 'status_card') {
     return { ...materialized, card: { ...materialized.card, id: `${live.turnKey}-${materialized.card.id}` } }
   }

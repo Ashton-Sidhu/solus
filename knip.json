@@ -1,0 +1,67 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreDependencies": [
+    "@solus/.*",
+    "@geist-fonts/.*",
+    "playwright"
+  ],
+  "ignore": [
+    "resources/**",
+    "plans/**",
+    "**/generated/**",
+    "electron.vite.config.*.mjs",
+    "apps/desktop/src/main/browser/phone-passkey-prompt.js",
+    "apps/desktop/src/preload/phone-passkeys.cjs"
+  ],
+  "ignoreWorkspaces": [
+    "apps/mobile",
+    "apps/site"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "apps/desktop/src/main/{boot,index}.ts",
+        "apps/desktop/src/main/browser/phone-passkey-prompt.js",
+        "apps/desktop/src/preload/*.{ts,cjs}",
+        "apps/standalone-server/src/index.ts",
+        "scripts/**/*.{ts,js,mjs,cjs}",
+        "tests/**/*.ts"
+      ],
+      "project": [
+        "apps/desktop/**/*.{ts,svelte,js,cjs}",
+        "apps/standalone-server/**/*.ts",
+        "scripts/**/*.{ts,js,mjs,cjs}",
+        "tests/**/*.ts"
+      ]
+    },
+    "apps/client": {
+      "entry": [
+        "index.html",
+        "src/main.ts",
+        "public/sw.js"
+      ]
+    },
+    "apps/cli": {
+      "entry": [
+        "src/index.ts"
+      ]
+    },
+    "packages/lab": {
+      "entry": [
+        "src/**/*.ts",
+        "scenarios/**/*.ts"
+      ]
+    },
+    "packages/client-core": {
+      "entry": [
+        "kubb.config.ts"
+      ]
+    },
+    "packages/server": {
+      "entry": [
+        "drizzle.*.config.ts"
+      ]
+    },
+    "packages/*": {}
+  }
+}

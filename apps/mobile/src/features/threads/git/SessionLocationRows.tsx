@@ -16,6 +16,7 @@ import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { HostResourceSection } from "./HostResourceSection";
 import { solus } from "../../../runtime";
 
 export function SessionLocationRows(props: {
@@ -43,7 +44,7 @@ export function SessionLocationRows(props: {
   const checkoutLabel = checkout?.kind === "worktree" ? gt("Worktree") : gt("Folder");
   const badge = checkout && !isPanelRowVisible(hidden, "environment.checkout") ? checkoutLabel : undefined;
   const hostLabel = hostName || gt("Host unavailable");
-  return (
+  const details = (
     <ListSection
       title={gt("Session details")}
       trailing={
@@ -101,6 +102,26 @@ export function SessionLocationRows(props: {
           />
         ) : null;
       })}
+      {editing ? (
+        <ListRowLayout
+          label={gt("Host resources")}
+          accessory={
+            <ThemedSwitch
+              accessibilityLabel={gt("Host resources")}
+              value={isPanelRowVisible(hidden, "resources")}
+              onValueChange={(value) => {
+                solus.personal.set({ projectPanelHiddenItems: withPanelRowShown(hidden, "resources", value) });
+              }}
+            />
+          }
+        />
+      ) : null}
     </ListSection>
+  );
+  return (
+    <>
+      {details}
+      {!editing && isPanelRowVisible(hidden, "resources") ? <HostResourceSection key={props.hostId} hostId={props.hostId} /> : null}
+    </>
   );
 }

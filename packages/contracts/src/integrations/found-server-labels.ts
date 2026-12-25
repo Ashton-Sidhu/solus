@@ -132,6 +132,10 @@ function placeTool(place: FoundPlace): string {
   return place.file === 'mcp-json' ? 'Claude Code' : configFileLabel(place.file)
 }
 
+export function removablePlaces(server: FoundServer): FoundPlace[] {
+  return server.foundIn.filter((place): place is FoundPlace => place.kind === 'file' && place.canDelete === true)
+}
+
 export function foundFileActions(server: FoundServer): FoundFileAction[] {
   const actions: FoundFileAction[] = []
   for (const place of server.foundIn) {
@@ -139,8 +143,7 @@ export function foundFileActions(server: FoundServer): FoundFileAction[] {
     const change = place.turnedOff ? 'turn-on' : 'turn-off'
     actions.push({ place, change, label: `${change === 'turn-on' ? 'Turn on' : 'Turn off'} in ${placeTool(place)}` })
   }
-  for (const place of server.foundIn) {
-    if (place.kind !== 'file' || !place.canDelete) continue
+  for (const place of removablePlaces(server)) {
     actions.push({ place, change: 'delete', label: `Delete from ${place.file === 'mcp-json' ? '.mcp.json' : configFileLabel(place.file)}` })
   }
   return actions
@@ -150,7 +153,7 @@ export function foundDeleteQuestion(name: string, place: FoundPlace): string {
   return `Delete ${name} from ${place.path}? ${placeTool(place)} no longer loads it.`
 }
 
-export const FOUND_FOOTER_TEXT = 'Found in agent config files. Add one to give it to Claude and Codex.'
+export const FOUND_FOOTER_TEXT = 'Entries come from agent config files and local ports. Several ports can lead to the same server.'
 
 export const NO_FOUND_SERVERS_TEXT = 'No MCP servers were found in the config files of this host or running on it.'
 

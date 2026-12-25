@@ -37,12 +37,20 @@ export interface Checkout {
 
 export type TaskFolderProgress = (repositoryPath: string, stage: WorktreeSetupStage, update: WorktreeStageUpdate) => void
 
+export interface WorktreeStart {
+  base: string
+  commit: string
+}
+
+export type WorktreeStarts = ReadonlyMap<string, WorktreeStart>
+
 export interface CreateTaskFolderOptions {
   baseFolder: string
   member?: ProcessUser | null
   branch: string
   baseBranch: string | null
   siblingBaseBranch?: string | null
+  starts?: WorktreeStarts
   sessionId?: string
   signal?: AbortSignal
   onRepository?: TaskFolderProgress
@@ -185,7 +193,8 @@ async function checkOutAll(record: TaskFolderRecord, options: CreateTaskFolderOp
       if (failures.length > 0) return
       try {
         const isPrimary = record.primaryIsWorktree && checkout.repositoryPath === record.primaryRepositoryPath
-        const baseBranch = !isPrimary && options.siblingBaseBranch !== undefined ? options.siblingBaseBranch : options.baseBranch
+        const otherBase = !isPrimary && options.siblingBaseBranch !== undefined ? options.siblingBaseBranch : options.baseBranch
+        const baseBranch = options.starts?.get(checkout.repositoryPath)?.base ?? otherBase
         await checkOut(checkout, { name: record.branch, exists: false }, { baseBranch, onRepository: options.onRepository, signal })
         made.push(checkout)
       } catch (error) {
@@ -231,6 +240,10 @@ async function createWithCommand(command: string, plan: TaskFolderPlan, record: 
     throw new Error(`The worktree layout command did not make the working folder ${record.primaryPath}.`)
   }
   record.repositories = adopted.filter((repository) => repository !== primary)
+  for (const { repositoryPath, worktreePath } of adopted) {
+    const start = options.starts?.get(repositoryPath)
+    if (start) await runAsync('git', ['reset', '--hard', start.commit], worktreePath, { signal: options.signal, timeout: 0 })
+  }
   putTaskFolder(record)
 }
 

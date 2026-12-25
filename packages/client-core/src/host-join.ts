@@ -71,6 +71,7 @@ function uplinkOf(host: DirectoryHost, directoryUrl: string): KnownHostUplink {
   if (host.ownerUserId) uplink.ownerUserId = host.ownerUserId
   if (host.hasManagedCompute) uplink.hasManagedCompute = true
   if (host.managedState) uplink.managedState = host.managedState
+  if (host.serviceMachine) uplink.serviceMachine = { ...host.serviceMachine }
   return uplink
 }
 

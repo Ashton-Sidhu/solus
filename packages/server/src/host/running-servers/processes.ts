@@ -1,8 +1,13 @@
+import { execFile } from 'node:child_process'
 import { readFile, readlink } from 'node:fs/promises'
-import { basename } from 'node:path'
+import { basename, win32 } from 'node:path'
 import { z } from 'zod'
 import { RUNNING_SERVER_PROVIDER_ENV, RUNNING_SERVER_SESSION_ENV, RUNNING_SERVER_TERMINAL_ENV } from '@solus/contracts/running-servers'
 import { runAsync } from '../../git/exec'
+import { createLogger } from '../../logger'
+import { resolveResourceMonitorPath } from '../resource-monitor'
+
+const log = createLogger('RunningServers', 'processes.ts')
 
 type LaunchProvider = 'codex' | 'claude-code'
 
@@ -17,6 +22,7 @@ export interface ProcessFacts {
   commandId: string | null
   tagsRead?: boolean
   launchDirectory?: string
+  workingDirectory?: string
   agentOwned?: boolean
   provider?: LaunchProvider
   protected: boolean
@@ -65,14 +71,19 @@ export function parseWindowsProcesses(output: string): Map<number, ProcessFacts>
   const rows = z.union([z.array(windowsProcessSchema), windowsProcessSchema]).parse(JSON.parse(output))
   const facts = new Map<number, ProcessFacts>()
   const agents = new Map<number, LaunchProvider>()
-  for (const row of Array.isArray(rows) ? rows : [rows]) {
+  const table = Array.isArray(rows) ? rows : [rows]
+  const startedAt = new Map(table.map((row) => [row.ProcessId, Date.parse(row.CreationDate ?? '')]))
+  for (const row of table) {
+    // Windows keeps the parent id after the parent exits, and can then give that id to a newer process.
+    const isReusedParent = (startedAt.get(row.ParentProcessId) ?? NaN) > (startedAt.get(row.ProcessId) ?? NaN)
+    const parentPid = isReusedParent ? 0 : row.ParentProcessId
     const command = row.CommandLine ?? row.Name
     const agent = agentCommandName(command)
     if (agent === 'codex' || agent === 'claude') agents.set(row.ProcessId, agent === 'claude' ? 'claude-code' : agent)
     const sessionId = /SOLUS_SESSION_ID\s*=\s*['"]([\w-]+)['"]/.exec(command)?.[1] ?? null
     const terminalId = /SOLUS_TERMINAL_ID\s*=\s*['"]([\w-]+)['"]/.exec(command)?.[1] ?? null
     const launchDirectory = /SOLUS_TERMINAL_CWD\s*=\s*'((?:[^']|'')*)'/.exec(command)?.[1].replace(/''/g, "'")
-    facts.set(row.ProcessId, { pid: row.ProcessId, parentPid: row.ParentProcessId, groupId: 0, identity: row.CreationDate ?? '', name: row.Name, sessionId, terminalId, commandId: null, launchDirectory, protected: [process.pid, process.ppid].includes(row.ProcessId) || row.ParentProcessId === process.pid || agent !== undefined })
+    facts.set(row.ProcessId, { pid: row.ProcessId, parentPid, groupId: 0, identity: row.CreationDate ?? '', name: row.Name, sessionId, terminalId, commandId: null, launchDirectory, protected: [process.pid, process.ppid].includes(row.ProcessId) || parentPid === process.pid || agent !== undefined })
   }
   attributeWindowsAgents(facts, agents)
   return facts
@@ -98,7 +109,7 @@ function attributeWindowsAgents(facts: Map<number, ProcessFacts>, agents: Map<nu
 
 export async function processFacts(): Promise<Map<number, ProcessFacts>> {
   if (process.platform === 'win32') {
-    return parseWindowsProcesses(await runAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n="CreationDate";e={$_.CreationDate.ToString("o")}},Name,CommandLine | ConvertTo-Json -Compress'], process.cwd(), { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }))
+    return parseWindowsProcesses(await runAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n="CreationDate";e={$_.CreationDate.ToUniversalTime().ToString("o")}},Name,CommandLine | ConvertTo-Json -Compress'], process.cwd(), { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }))
   }
   return parseProcessFacts(await runAsync('ps', ['-Aww', '-o', 'pid=,ppid=,pgid=,lstart=,args='], process.cwd(), { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }))
 }
@@ -128,8 +139,48 @@ export async function readProcessTags(facts: Map<number, ProcessFacts>, pids: nu
       fact.terminalId = new RegExp(`(?:^|\\s)${RUNNING_SERVER_TERMINAL_ENV}=([^\\s]+)`).exec(line)?.[1] ?? null
       fact.commandId = /(?:^|\s)CODEX_TOOL_CALL_ID=([^\s]+)/.exec(line)?.[1] ?? null
     }
-  }
+  } else if (process.platform === 'win32' && pids.length) applyWindowsOrigins(facts, await readWindowsOrigins(pids))
   inheritProcessTags(facts, pids)
+}
+
+const windowsOriginsSchema = z.array(z.object({
+  pid: z.number(),
+  startedAtUnixSeconds: z.number(),
+  workingDirectory: z.string().nullable(),
+  tags: z.tuple([z.string().nullable(), z.string().nullable(), z.string().nullable(), z.string().nullable()]).nullable(),
+}))
+type WindowsOrigin = z.output<typeof windowsOriginsSchema>[number]
+
+async function readWindowsOrigins(pids: number[]): Promise<WindowsOrigin[]> {
+  const path = resolveResourceMonitorPath()
+  if (!path) return []
+  try {
+    const output = await new Promise<string>((resolve, reject) => {
+      execFile(path, ['--origins', ...pids.map(String)], { timeout: 5000, maxBuffer: 8 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+        if (error) reject(error)
+        else resolve(stdout)
+      }).stdin?.end()
+    })
+    return windowsOriginsSchema.parse(JSON.parse(output))
+  } catch (error) {
+    log.warn('windows_process_origins_failed', { error: error instanceof Error ? error.message : String(error) })
+    return []
+  }
+}
+
+export function applyWindowsOrigins(facts: Map<number, ProcessFacts>, origins: readonly WindowsOrigin[]): void {
+  for (const origin of origins) {
+    const fact = facts.get(origin.pid)
+    if (!fact || Math.floor(Date.parse(fact.identity) / 1000) !== origin.startedAtUnixSeconds) continue
+    if (origin.workingDirectory) fact.workingDirectory = win32.resolve(origin.workingDirectory)
+    if (!origin.tags) continue
+    const [sessionId, provider, terminalId, commandId] = origin.tags
+    fact.tagsRead = true
+    fact.sessionId = sessionId ?? fact.sessionId
+    fact.provider = launchProvider(provider) ?? fact.provider
+    fact.terminalId = terminalId ?? fact.terminalId
+    fact.commandId = commandId
+  }
 }
 
 function launchProvider(tag: string | null | undefined): LaunchProvider | undefined {

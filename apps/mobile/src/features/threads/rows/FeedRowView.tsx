@@ -95,6 +95,6 @@ function TurnCard({
     case "outputs":
       return <ToolOutputs ids={row.itemIds} />;
     case "gallery":
-      return <GalleryRow ids={row.itemIds} />;
+      return <GalleryRow key={row.key} ids={row.itemIds} contentWidth={workEnv.contentWidth} />;
   }
 }

@@ -124,7 +124,7 @@
             <div class="flex flex-wrap gap-x-5 gap-y-2 text-xs">
               {#each localHost.platforms as platform (platform.platform)}
                 <span class="inline-flex items-start gap-1.5 {platform.available ? '' : 'text-muted-foreground'}">
-                  {#if platform.available}<Check class="mt-px size-3 text-emerald-600 dark:text-emerald-400" />{:else}<Minus class="mt-px size-3" />{/if}
+                  {#if platform.available}<Check class="mt-px size-3 text-(--solus-success)" />{:else}<Minus class="mt-px size-3" />{/if}
                   <span>
                     {platform.platform === "ios" ? "iOS" : "Android"} {platform.available ? "available" : "unavailable"}
                     {#if !platform.available && platform.reason}<span class="block text-muted-foreground">{platform.reason}</span>{/if}

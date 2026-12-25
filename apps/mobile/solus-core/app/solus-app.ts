@@ -25,7 +25,6 @@ import { HostRegistry } from '../features/hosts/host-registry'
 import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { previewHost, type HostPreview, type PreviewResult } from '../features/hosts/lib/pair-input'
 import { ThreadDirectory, type PresumedHost } from '../features/threads/thread-directory'
-import { COLD_HISTORY_TURNS, INITIAL_HISTORY_TURNS } from '@solus/client-core/session-history-page'
 import { prioritizeWarmRecords } from '@solus/client-core/session-history-warmer'
 import { HistoryPrefetch } from '../features/threads/history-prefetch'
 import { noteSessionPress } from '../features/conversation/lib/open-timing'
@@ -41,7 +40,6 @@ import { NativeNotificationHub } from '../features/notifications/notification-hu
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
 import { HideViewedFilesPreference } from '../features/prs/pull-request-viewed-filter'
 import { ReviewSections } from '../features/review/review-sections'
-import { AppearancePreference, type AppearanceMode } from '../features/settings/appearance'
 import { HostSettings } from '../features/settings/host-settings'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
@@ -88,7 +86,6 @@ import { removeKeysWithPrefix, type KeyValueStore, type SecretStore } from '../p
 
 
 export interface PlatformAdapters {
-  isIOS?: boolean
   storage: KeyValueStore
   secrets: SecretStore
   fetch: typeof fetch
@@ -103,13 +100,12 @@ export interface PlatformAdapters {
   cloudOrigin?: string
   accountAuthorizer?: BrowserAuthorizer
   accountCrypto?: Pick<OAuthSessionDeps, 'randomBytes' | 'sha256'>
-  applyAppearance?(mode: AppearanceMode): void
   settingsSyncEnvironment?: DocumentSyncEnvironment
   appVersion?: string
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
   offlineCache?: OfflineCacheDatabase
   sessionShellStore?: SessionShellStore
-  waitForSessionShellWrite?(): Promise<void> | undefined
+  waitForScrollIdle?(): Promise<void> | undefined
 }
 
 export interface LastRoute {
@@ -215,7 +211,6 @@ export class SolusApp {
   readonly personal: PersonalSettingsStore
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
-  readonly appearance: AppearancePreference
   readonly hostSettings: HostSettings
   readonly settingsSync: SettingsSync
   readonly forwardedHosts: ForwardedHosts
@@ -312,7 +307,11 @@ export class SolusApp {
     })
     this.registry.changes.subscribe(() => this.cloudSessions.followSessionSource())
     this.offlineCache = new OfflineCache(platform.offlineCache ?? memoryOfflineCacheDatabase())
-    this.sessionCache = new MobileSessionCache(this.offlineCache, () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]))
+    this.sessionCache = new MobileSessionCache(
+      this.offlineCache,
+      () => this.presumedScope ?? JSON.stringify([this.account.syncAccount, this.account.organizationId]),
+      platform.waitForScrollIdle,
+    )
     this.cloudHistory = new CloudHistory(this.cloudSessions, this.sessionCache)
     this.connections.changes.subscribe(() => { if (this.cloudSessions.recordCount > 0) this.cloudSessions.changes.notify() })
     this.runHosts = new SessionRunHosts({
@@ -321,12 +320,13 @@ export class SolusApp {
     })
     this.shells = new SessionShells({
       store: platform.sessionShellStore,
-      waitForWrite: platform.waitForSessionShellWrite,
+      onActivity: (hostId, rows) => this.threadList.syncShellActivity(hostId, rows),
+      waitForWrite: platform.waitForScrollIdle,
       scope: () => this.sessionCache.scope(),
       connectionFor: (hostId) => this.connections.connection(hostId),
       completedDays: () => this.personal.current().sidebarCompletedRetentionDays,
     })
-    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+    this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.nameOf(hostId), this.runHosts, this.cloudSessions, this.sessionCache, (hostId, path) => this.projects.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
       restoreSync: (hostId) => {
         const snapshot = this.shells.restoreSync(hostId, this.connections.nameOf(hostId))
         if (!snapshot) return null
@@ -355,6 +355,7 @@ export class SolusApp {
     })
     this.historyPrefetch = new HistoryPrefetch({
       cache: this.sessionCache,
+      isOpen: (hostId, sessionId) => this.openConversation(hostId, sessionId) !== null,
       connection: (hostId) => this.connections.connection(hostId),
       inForeground: () => this.connections.inForeground,
     })
@@ -364,7 +365,6 @@ export class SolusApp {
     this.hideViewedFiles = new HideViewedFilesPreference(storage)
     this.personal = new PersonalSettingsStore(storage)
     this.personal.changes.subscribe(() => this.shells.followCompletedDays())
-    this.appearance = new AppearancePreference(this.personal, (mode) => platform.applyAppearance?.(mode))
     const followFoundHostAnswers = () => this.registry.setFoundHostAnswers(this.personal.current().foundHostAnswers)
     this.personal.changes.subscribe(followFoundHostAnswers)
     followFoundHostAnswers()
@@ -554,7 +554,6 @@ export class SolusApp {
   }
 
   async load(onLocalReady?: () => void): Promise<void> {
-    this.appearance.applySaved()
     await Promise.all([this.registry.load(), this.account.load()]).finally(() => {
       this.presumedScope = null
       this.accountRead = true
@@ -749,14 +748,14 @@ export class SolusApp {
       return
     }
     const cache = this.sessionCache.forHost(hostId)
-    if (!cache.historySync(sessionId) && cache.hasHistoryKey(sessionId) !== false) {
+    const hasHistory = cache.hasHistoryKey(sessionId)
+    if (hasHistory !== false) {
       void cache.warmMemory(sessionId).catch(() => {})
     }
     const savedAt = cache.historySavedAt(sessionId)
     const isFresh = savedAt !== undefined && savedAt >= thread.record.lastActivityAt
     if (isFresh || thread.record.status === 'running') return
-    const turnLimit = cache.hasHistoryKey(sessionId) === false ? COLD_HISTORY_TURNS : INITIAL_HISTORY_TURNS
-    void this.historyPrefetch.prefetch(hostId, thread.record, turnLimit)
+    void this.historyPrefetch.prefetch(hostId, thread.record)
   }
 
   private scheduleHydrateHistory(hostId: string, sessionIds: readonly string[]): void {
@@ -793,7 +792,6 @@ export class SolusApp {
     const store = new ConversationStore({ hostId, ...target }, {
       onSessionView: (sessionId, view) => this.threadList.adoptReadState(hostId, connection, sessionId, view),
       sessionCache: this.sessionCache.forHost(hostId),
-      isIOS: this.platform.isIOS,
       hasReplacement: () => this.conversations.has(key),
       connection,
       taskApi: (taskHostId) => {
@@ -854,7 +852,7 @@ export class SolusApp {
     if (wasRecent) {
       wasRecent()
       this.recent.delete(store)
-      controller.retained = false
+      controller.resume()
     }
     this.readers.set(store, (this.readers.get(store) ?? 0) + 1)
     return () => {
@@ -867,7 +865,7 @@ export class SolusApp {
         this.closeConversation(store)
         return
       }
-      controller.retained = true
+      controller.retain()
       const close = () => this.closeConversation(store)
       const stops = [
         connection.onReset(close),
@@ -957,6 +955,8 @@ export class SolusApp {
       this.warmedShells.clear()
       for (const timer of this.warmTimers.values()) clearTimeout(timer)
       this.warmTimers.clear()
+      this.historyPrefetch.warmer.stop()
+      this.sessionCache.reset()
       for (const timer of this.hydrateTimers.values()) clearTimeout(timer)
       this.hydrateTimers.clear()
       this.hydratedHosts.clear()
@@ -1021,6 +1021,7 @@ export class SolusApp {
     this.hydratedHosts.delete(hostId)
     this.threads.forgetHost(hostId)
     this.historyPrefetch.warmer.cancel(hostId)
+    this.sessionCache.forgetHost(hostId)
     this.runHosts.forgetHost(hostId)
     this.threadList.forgetHost(hostId)
     this.threadList.forgetQueued(hostId)

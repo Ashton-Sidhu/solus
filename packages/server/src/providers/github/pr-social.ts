@@ -179,7 +179,7 @@ export async function changePrReaction(
   return runGithubRequest(
     'change_pr_reaction',
     target.host,
-    await githubCredentials().clients(target.host),
+    await githubCredentials().clients(target.host, undefined, `${target.owner}/${target.repo}`),
     (client) => changeGithubPrReaction(client, target, number, targetId, content, add)
   )
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Settings → Vault (docs/plans/password-vault.md §10): the credentials that
+  /** Settings → Vault: the credentials that
    *  the machine owner of one host keeps for agents and apps. The items show
    *  names only; a value crosses the connection only for a reveal, a typed
    *  value, or an imported value. */

@@ -135,6 +135,10 @@ export const settingsDefinitions = {
   "appearance.section-theme": {
     label: "Theme",
   },
+  "appearance.section-color-theme": {
+    label: "Color theme",
+    description: "Pick a palette for light and dark mode. They can differ.",
+  },
   "appearance.section-layout": {
     label: "Layout",
   },
@@ -417,6 +421,10 @@ export const settingsDefinitions = {
   "organization.default-setup-script": {
     label: "Default setup script",
     description: "The script a new cloud host runs when it starts.",
+  },
+  "organization.services": {
+    label: "Services",
+    description: "The outside services that work for you. See and revoke them in the Solus console.",
   },
   "organization.leave": {
     label: "Leave organization",

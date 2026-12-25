@@ -9,11 +9,12 @@ import { answersForOwnSessions, readsSessionsFromSolusApi, type SessionHomeConne
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import { isSolusApiId, organizationIdOfSolusApiId } from '@solus/contracts/uplink'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
-import type { AgentId, SessionMeta, SessionRecordListFilter, SessionSearchResult } from '@solus/contracts/types'
+import type { AgentId, SessionMeta, SessionRecord, SessionRecordListFilter, SessionSearchResult } from '@solus/contracts/types'
 import { localProjectParts } from '@solus/client-core/project-identity'
 import { CHATS_GROUP_KEY, foldersStore } from '../../../../contexts/projects/folders.store.svelte'
 import { hosts } from '../../../../contexts/hosts/hosts.svelte'
 import { serversStore } from '../../../../contexts/connections/servers.store.svelte'
+import { sessionListStore } from '../../../../contexts/workspace/session-list.store.svelte'
 import { savesSessionsToCloud } from '../../../../lib/organization-filter'
 import { toasts } from '../../../../lib/toasts'
 import { activeSince, type PickerFilters } from './picker-filters'
@@ -95,6 +96,7 @@ function openOnRunner(session: SessionMeta, serviceId: string, hosts: Pick<Conve
   return !!runner
 }
 
+const RECENT_PAGE_SIZE = 200
 const DEBOUNCE_MS = 180
 const SEARCH_FAILURE_TOAST_ID = 'session-search-incomplete'
 const CHATS = { chats: true } as const
@@ -188,49 +190,81 @@ export class ConversationSearch {
 }
 
 export class RecentSessions {
-  sessions = $state<SessionMeta[]>([])
+  sessions = $state.raw<SessionMeta[]>([])
   loading = $state(false)
   indexing = $state(false)
   error = $state<string | null>(null)
   asked = $state<number | null>(null)
   passedOver = $state(0)
   private requestId = 0
-  private scope: string | null | undefined = undefined
+  private scope: string | null | undefined
+  private exhaustive = false
+  private byHost = new Map<string, SessionMeta[]>()
 
   constructor(
     private readonly hosts: ConversationSearchHosts<Pick<HostApi, 'sessionRecordList'>> = registryHosts,
     private readonly scopesOnHost: ScopesOnHost = checkoutScopesOnHost,
+    private readonly cached = (serverId: string) => sessionListStore.recordsForHost(serverId),
   ) {}
 
-  async load(projectRoot: string | null): Promise<void> {
+  private metas(serverId: string, records: SessionRecord[]): SessionMeta[] {
+    const sessions = records.filter(record => !record.parentSessionId && !record.delegation).map(sessionMetaFromRecord)
+    if (isSolusApiId(serverId)) for (const session of sessions) openOnRunner(session, serverId, this.hosts)
+    else stampSessionMetas(sessions, serverId)
+    return sessions
+  }
+
+  private filtersFor(serverId: string, projectRoot: string | null): SessionRecordListFilter[] {
+    if (!projectRoot) return [{ scope: 'all' }]
+    if (projectRoot === CHATS_GROUP_KEY) return [{ ...CHATS, scope: 'all' }]
+    return this.scopesOnHost(serverId, projectRoot).map(scope => 'repositoryKey' in scope
+      ? { repositoryKey: scope.repositoryKey, scope: 'all' }
+      : { projectPath: scope.projectRoot, includeWorktrees: true, scope: 'all' })
+  }
+
+  async load(projectRoot: string | null, exhaustive: boolean): Promise<void> {
+    if (projectRoot === this.scope && (!exhaustive || this.exhaustive)) return
     const requestId = ++this.requestId
-    if (projectRoot !== this.scope) this.sessions = []
+    const newScope = projectRoot !== this.scope
     this.scope = projectRoot
+    this.exhaustive = exhaustive
     this.loading = true
     const serverIds = this.hosts.searchServerIds()
-    const perHost = await Promise.all(
-      serverIds.map(async (serverId): Promise<{ sessions: SessionMeta[]; indexing: boolean; error?: string; passedOver?: boolean }> => {
-        const filters: SessionRecordListFilter[] = !projectRoot ? [{ scope: 'all' }]
-          : projectRoot === CHATS_GROUP_KEY ? [{ ...CHATS, scope: 'all' }]
-          : this.scopesOnHost(serverId, projectRoot).map(scope => 'repositoryKey' in scope
-            ? { repositoryKey: scope.repositoryKey, scope: 'all' }
-            : { projectPath: scope.projectRoot, includeWorktrees: true, scope: 'all' })
-        if (!filters.length) return { sessions: [], indexing: false, passedOver: true }
-        try {
-          const found = await Promise.all(filters.map(filter => this.hosts.apiFor(serverId).sessionRecordList(filter)))
-          const sessions = found.flatMap(list => list.records)
-            .filter(record => !record.parentSessionId && !record.delegation)
-            .map(sessionMetaFromRecord)
-          if (isSolusApiId(serverId)) for (const session of sessions) openOnRunner(session, serverId, this.hosts)
-          else stampSessionMetas(sessions, serverId)
-          return { sessions, indexing: found.some(list => list.indexing) }
-        } catch (error) {
-          return { sessions: [], indexing: false, error: error instanceof Error ? error.message : String(error) }
+    if (newScope) this.byHost.clear()
+    const publish = () => {
+      this.sessions = serverIds.flatMap(id => this.byHost.get(id) ?? [])
+    }
+    const requests = serverIds.map(async (serverId): Promise<{ indexing: boolean; error?: string; passedOver?: boolean }> => {
+      const filters = this.filtersFor(serverId, projectRoot)
+      if (!filters.length) return { indexing: false, passedOver: true }
+      if (newScope) {
+        const recent = this.cached(serverId).slice(0, RECENT_PAGE_SIZE).filter(record =>
+          filters.some(filter => filter.chats ? record.place === 'chat'
+            : filter.repositoryKey ? record.projectRemote === filter.repositoryKey
+            : !filter.projectPath || record.projectRoot === filter.projectPath || record.cwd === filter.projectPath))
+        this.byHost.set(serverId, this.metas(serverId, recent))
+      }
+      try {
+        const api = this.hosts.apiFor(serverId)
+        const found = await Promise.all(filters.map(filter => api.sessionRecordList(
+          exhaustive ? filter : { ...filter, limit: RECENT_PAGE_SIZE },
+        )))
+        if (requestId === this.requestId) {
+          this.byHost.set(serverId, this.metas(serverId, found.flatMap(list => list.records)))
+          publish()
         }
-      }),
-    )
+        return { indexing: found.some(list => list.indexing) }
+      } catch (error) {
+        if (requestId === this.requestId) {
+          this.byHost.delete(serverId)
+          publish()
+        }
+        return { indexing: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    })
+    if (newScope) publish()
+    const perHost = await Promise.all(requests)
     if (requestId !== this.requestId) return
-    this.sessions = perHost.flatMap((host) => host.sessions)
     this.indexing = perHost.some((host) => host.indexing)
     this.error = perHost.find((host) => host.error)?.error ?? null
     this.asked = serverIds.length
@@ -298,11 +332,11 @@ export interface PickerSearchInput {
   mode: PickerSearchMode
   filters: PickerFilters
   now: number
-  pullRequestProjects: readonly PullRequestSearchProject[]
+  pullRequestProjects: () => readonly PullRequestSearchProject[]
 }
 
 export class PickerSearches {
-  readonly sessions = new ConversationSearch()
+  readonly sessions = new ConversationSearch(registryHosts, 80)
   readonly everySession = new RecentSessions()
   readonly comments = new TaskCommentSearch()
   readonly pullRequests = new PullRequestSearch()
@@ -310,8 +344,12 @@ export class PickerSearches {
   update(input: PickerSearchInput): void {
     if (!listsSessions(input.resultType)) this.sessions.reset()
     else {
+      // The host index searches older sessions. Only browsing or filtering needs the full directory.
+      const exhaustive = (input.resultType === 'sessions' && !input.query.trim())
+        || input.filters.agent !== 'any' || input.filters.archive !== 'any'
+      void this.everySession.load(input.scope, exhaustive)
       this.sessions.search(input.query, input.scope, {
-        namesOnly: input.mode === 'keywords',
+        namesOnly: input.mode === 'keywords' || /^\p{L}$/u.test(input.query.trim()),
         activeSince: activeSince(input.filters, input.now),
         provider: input.filters.agent === 'any' ? undefined : input.filters.agent,
         serverId: input.filters.host === 'any' ? undefined : input.filters.host,
@@ -319,8 +357,8 @@ export class PickerSearches {
     }
     if (!listsTasks(input.resultType) || input.mode === 'keywords') this.comments.reset()
     else this.comments.search(input.query, input.scope)
-    if (!listsRecords(input.resultType, 'pullRequests') || (input.resultType === 'all' && !input.query.trim())) this.pullRequests.reset()
-    else this.pullRequests.search(input.query, input.pullRequestProjects)
+    if (!listsRecords(input.resultType, 'pullRequests') || (input.resultType === 'all' && input.query.trim().length < MIN_CONTENT_QUERY_LENGTH)) this.pullRequests.reset()
+    else this.pullRequests.search(input.query, input.pullRequestProjects())
   }
 
   reset(): void {

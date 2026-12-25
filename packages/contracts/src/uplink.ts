@@ -256,6 +256,11 @@ export const directoryHostSchema = z.object({
   organizationIds: z.array(z.string().min(1)),
   hasManagedCompute: z.boolean().optional().catch(undefined),
   managedState: managedHostLifecycleSchema.optional().catch(undefined),
+  serviceMachine: z.object({
+    serviceName: z.string(),
+    deletesAt: datetime.nullable(),
+    canKeep: z.boolean(),
+  }).optional().catch(undefined),
 })
 export type DirectoryHost = z.infer<typeof directoryHostSchema>
 
@@ -512,9 +517,20 @@ export const hostOrganizationsResponseSchema = z.object({
 })
 export type HostOrganizationsResponse = z.infer<typeof hostOrganizationsResponseSchema>
 
+export const MACHINE_USE_PEOPLE_MAX = 200
+export const machineSessionUseSchema = z.object({
+  userId: z.string().min(1).nullable(),
+  lastActivityAt: datetime,
+})
+export type MachineSessionUse = z.infer<typeof machineSessionUseSchema>
+
 export const hostActivityReportSchema = z.object({
   busy: z.boolean(),
   nextWakeAt: datetime.nullable(),
+  lastBusyAt: datetime.nullable().optional(),
+  running: z.boolean().optional(),
+  lastRunningAt: datetime.nullable().optional(),
+  sessionUse: z.array(machineSessionUseSchema).max(MACHINE_USE_PEOPLE_MAX).optional(),
 })
 export type HostActivityReport = z.infer<typeof hostActivityReportSchema>
 export const HOST_ACTIVITY_REPORT_TTL_MS = 90 * 60_000

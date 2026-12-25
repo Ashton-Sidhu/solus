@@ -23,6 +23,7 @@ const MAX_CURSOR_UPDATE_BYTES = 8 * 1024
 
 const toolStatusSchema = z.enum(['running', 'completed', 'error'])
 const rowSchema = z.object({
+  messageId: z.string().optional(),
   role: z.string(),
   content: z.string(),
   timestamp: z.number(),
@@ -34,7 +35,7 @@ const rowSchema = z.object({
   subagentType: z.string().optional(),
   parentToolUseId: z.string().optional(),
   sender: attributionSchema.transform((sender) =>
-    sender.kind === 'agent' || sender.kind === 'automation' ? sender : undefined,
+    sender.kind === 'agent' || sender.kind === 'automation' || sender.kind === 'service' ? sender : undefined,
   ).optional(),
   planContent: z.string().optional(),
   planToolUseId: z.string().optional(),
@@ -335,7 +336,7 @@ export class TurnHistory {
   record(event: NormalizedEvent): void {
     if (event.type === 'text_chunk') this.recordText(event)
     else if (event.type === 'assistant_message' && event.parentToolUseId) {
-      this.push({ role: 'assistant', content: event.text, parentToolUseId: event.parentToolUseId, timestamp: Date.now() })
+      this.push({ role: 'assistant', messageId: event.messageId, content: event.text, parentToolUseId: event.parentToolUseId, timestamp: Date.now() })
     } else if (event.type === 'user_message') {
       this.push({ role: 'user', content: event.text, sender: event.sender, timestamp: Date.now() })
     } else if (event.type === 'agent_conversation_update') this.recordExchange(event.update)
@@ -410,14 +411,28 @@ export class TurnHistory {
   private recordText(event: Extract<NormalizedEvent, { type: 'text_chunk' }>): void {
     if (event.parentToolUseId) return
     this.resultText += event.text
+    if (event.messageId !== this.text?.messageId) {
+      this.text = event.messageId
+        ? this.messages.findLast(row => row.role === 'assistant' && row.messageId === event.messageId) ?? null
+        : null
+    }
     if (!this.text) {
-      this.text = { role: 'assistant', content: '', timestamp: Date.now() }
+      this.text = { role: 'assistant', messageId: event.messageId, content: '', timestamp: Date.now() }
       this.messages.push(this.text)
     }
     this.text.content += event.text
   }
 
   private recordToolCall(event: Extract<NormalizedEvent, { type: 'tool_call' }>): void {
+    const launch = event.isSubagent ? this.tools.get(event.toolId) : undefined
+    if (launch) {
+      launch.isSubagent = true
+      launch.toolName = event.toolName
+      launch.toolStatus = 'running'
+      if (event.subagentType) launch.subagentType = event.subagentType
+      if (event.toolInput !== undefined) launch.toolInput = event.toolInput
+      return
+    }
     const row: SessionLoadMessage = { role: 'tool', content: event.content ?? '', toolName: event.toolName, toolId: event.toolId, toolStatus: 'running', timestamp: Date.now() }
     if (event.toolInput !== undefined) row.toolInput = event.toolInput
     if (event.parentToolUseId) row.parentToolUseId = event.parentToolUseId

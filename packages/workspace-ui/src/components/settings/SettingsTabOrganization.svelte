@@ -204,6 +204,11 @@
             >
           {/snippet}
         </SettingsRow>
+        <SettingsRow {...settingsDefinitions["organization.services"]}>
+          {#snippet control()}
+            <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => openConsole("services")}>Services</Button>
+          {/snippet}
+        </SettingsRow>
         {#if administers}
           <SettingsRow label="Audit log" description="Who changed what. In the Solus console.">
             {#snippet control()}

@@ -17,7 +17,7 @@ function addUsage(total: UsageData, usage: AcpPromptUsage): void {
   total.outputTokens = add(total.outputTokens, usage.outputTokens)
   total.cacheReadTokens = add(total.cacheReadTokens, usage.cachedReadTokens)
   total.cacheCreationTokens = add(total.cacheCreationTokens, usage.cachedWriteTokens)
-  total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens))
+  total.reasoningTokens = add(total.reasoningTokens, usage.thoughtTokens == null ? null : Math.min(usage.thoughtTokens, usage.outputTokens ?? usage.thoughtTokens))
 }
 
 export class AcpPromptSilentError extends Error {
@@ -39,6 +39,8 @@ type PromptAnswer = Promise<AcpStopReason | null>
 type PromptResult = { stopReason: AcpStopReason } | { error: Error }
 
 export class AcpPrompt {
+  private usageOwed = 0
+  private usageReports = 0
   private foreground = false
   private idle: PromptResult | null = null
   private latest: PromptAnswer | null = null
@@ -64,6 +66,25 @@ export class AcpPrompt {
 
   get hasSent(): boolean {
     return this.latest !== null
+  }
+
+  get isWaiting(): boolean {
+    return this.latest !== null && !this.settled
+  }
+
+  get usageCoverage() {
+    return { reports: this.usageReports, owed: this.usageOwed }
+  }
+
+  recordForegroundUsage(usage: AcpPromptUsage | null): void {
+    this.usageOwed++
+    this.takeUsage(usage)
+  }
+
+  private takeUsage(usage: AcpPromptUsage | null | undefined): void {
+    if (!this.isCurrent() || !usage || ![usage.inputTokens, usage.outputTokens, usage.thoughtTokens, usage.cachedReadTokens, usage.cachedWriteTokens].some(value => value != null)) return
+    this.usageReports++
+    addUsage(this.usage, usage)
   }
 
   progress(): void {
@@ -96,6 +117,7 @@ export class AcpPrompt {
     }
     this.idle = null
     this.settled = false
+    if (!this.watch.v2) this.usageOwed++
     const answer = this.dispatch(blocks, files)
     if (!this.latest) this.progress()
     this.latest = answer
@@ -115,7 +137,7 @@ export class AcpPrompt {
           return null
         }
         const parsed = promptResultSchema.parse(result)
-        if (parsed.usage && this.isCurrent()) addUsage(this.usage, parsed.usage)
+        this.takeUsage(parsed.usage)
         return parsed.stopReason
       })
     const before = this.dispatching

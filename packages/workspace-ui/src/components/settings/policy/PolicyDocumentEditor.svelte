@@ -10,6 +10,7 @@
   import EditorField from "../../code-editor/EditorField.svelte";
   import PolicyBlocksEditor from "./PolicyBlocksEditor.svelte";
   import PolicyOutsideApps from "./PolicyOutsideApps.svelte";
+  import PolicyServices from "./PolicyServices.svelte";
   import { checkPolicyText, differenceLine, policyText } from "./lib/policy-editor";
   import { editDifferences, exportChoice, readImport, type PendingImport } from "./lib/policy-document-editor";
   import { blockDocument } from "./lib/policy-blocks";
@@ -95,6 +96,12 @@
   </div>
 
   <PolicyOutsideApps
+    document={check.ok ? check.document : null}
+    {readOnly}
+    onChange={(document) => onChange?.(policyText(document))}
+  />
+
+  <PolicyServices
     document={check.ok ? check.document : null}
     {readOnly}
     onChange={(document) => onChange?.(policyText(document))}

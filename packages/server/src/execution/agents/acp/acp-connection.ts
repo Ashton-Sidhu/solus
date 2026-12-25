@@ -43,6 +43,8 @@ export interface AcpRequestLimits {
   timeoutMs?: number
 }
 
+const withdrawnRequestSchema = z.looseObject({ requestId: z.union([z.string(), z.number()]) })
+
 const messageSchema = z.looseObject({
   jsonrpc: z.literal('2.0').optional(),
   id: z.union([z.number(), z.string()]).nullish(),
@@ -62,7 +64,7 @@ export interface AcpStreams {
 
 export interface AcpConnectionHandlers {
   onNotification(method: string, params: JsonValue | undefined): void
-  onRequest(method: string, params: JsonValue | undefined): Promise<JsonValue>
+  onRequest(method: string, params: JsonValue | undefined, withdrawn: AbortSignal): Promise<JsonValue>
   onStderrLine?(line: string): void
   onClose?(error: AcpConnectionClosedError): void
 }
@@ -76,6 +78,7 @@ interface OpenRequest {
 export class AcpConnection {
   private nextId = 1
   private readonly open = new Map<number, OpenRequest>()
+  private readonly answering = new Map<number | string, AbortController>()
   private buffer = ''
   private closedError: AcpConnectionClosedError | null = null
   private readonly stderrTail: string[] = []
@@ -192,6 +195,11 @@ export class AcpConnection {
       void this.answer(id, method, parsed.params)
       return
     }
+    if (method === '$/cancel_request') {
+      const withdrawn = withdrawnRequestSchema.safeParse(parsed.params)
+      if (withdrawn.success) this.answering.get(withdrawn.data.requestId)?.abort()
+      return
+    }
     if (method !== undefined) {
       this.handlers.onNotification(method, parsed.params)
       return
@@ -206,12 +214,16 @@ export class AcpConnection {
   }
 
   private async answer(id: number | string, method: string, params: JsonValue | undefined): Promise<void> {
+    const withdrawn = new AbortController()
+    this.answering.set(id, withdrawn)
     try {
-      const result = await this.handlers.onRequest(method, params)
+      const result = await this.handlers.onRequest(method, params, withdrawn.signal)
       this.write({ jsonrpc: '2.0', id, result })
     } catch (error) {
       const code = error instanceof AcpRequestError ? error.code : -32603
       this.write({ jsonrpc: '2.0', id, error: { code, message: error instanceof Error ? error.message : String(error) } })
+    } finally {
+      this.answering.delete(id)
     }
   }
 }

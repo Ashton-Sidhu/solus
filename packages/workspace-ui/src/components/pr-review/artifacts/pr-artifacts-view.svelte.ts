@@ -1,6 +1,10 @@
 import type { PrArtifact, PrArtifactContent } from '@solus/contracts/pr-artifacts'
 import type { PullRequest } from '../../../contexts/prs/pull-request.svelte'
 
+function versionKey({ artifact }: PrArtifactContent): string {
+  return `${artifact.number}:${artifact.updatedAt}`
+}
+
 function newestFirst(artifacts: readonly PrArtifact[]): PrArtifact[] {
   return [...artifacts].sort((a, b) => Date.parse(b.updatedAt ?? '') - Date.parse(a.updatedAt ?? '') || a.number - b.number)
 }
@@ -12,12 +16,14 @@ export class PrArtifactsView {
   content = $state<PrArtifactContent | null>(null)
   contentError = $state<string | null>(null)
   isDeleting = $state(false)
+  previewedVersion = $state<string | null>(null)
 
   readonly artifacts = $derived.by(() => {
     const artifacts = this.pullRequest.artifacts
     return artifacts ? newestFirst(artifacts) : null
   })
   readonly selected = $derived(this.artifacts?.find((artifact) => artifact.number === this.selectedNumber) ?? null)
+  readonly isPreviewing = $derived(this.content !== null && this.previewedVersion === versionKey(this.content))
 
   constructor(private readonly pullRequest: PullRequest) {}
 
@@ -50,6 +56,10 @@ export class PrArtifactsView {
     } catch (error) {
       if (this.selectedNumber === artifact.number) this.contentError = error instanceof Error ? error.message : String(error)
     }
+  }
+
+  togglePreview(): void {
+    this.previewedVersion = this.isPreviewing || !this.content ? null : versionKey(this.content)
   }
 
   async delete(artifact: PrArtifact): Promise<string | null> {

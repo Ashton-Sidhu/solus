@@ -3,6 +3,8 @@ import type { LegendListRef } from "@legendapp/list/react-native";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useApp, useListened } from "@solus-mobile/app/app-context";
 import type { FeedRow, TurnFoldRow } from "@solus-mobile/features/conversation/feed/feed-rows";
+import type { ConversationMeta } from "@solus-mobile/features/conversation/conversation-store";
+import type { SessionOrigin } from "@solus/contracts/types";
 import { useFeedRows, useFeedSummary } from "@solus-mobile/features/conversation/feed/use-feed";
 import { artifactHtmlRender } from "@solus-mobile/features/conversation/lib/artifacts";
 import type { AgentItem } from "@solus-mobile/features/conversation/lib/agent-cards";
@@ -76,7 +78,7 @@ import {
   DisclosureRow,
   feedContentEnd,
   FeedGapControl,
-  FeedLoadEarlierControl,
+  FeedHistoryHeader,
   FeedMediaVisibility,
   FeedPlaceholder,
   FeedScrollView,
@@ -87,8 +89,9 @@ import { useMarkdownStyles } from "./rows/markdown-styles";
 import type { MessageForkPoint, MessageRowEnvironment } from "./rows/message-environment";
 import { useMessageMedia } from "./rows/use-message-link-handlers";
 import type { WorkRowEnvironment } from "./rows/work-environment";
+import { useOptionalConversationMeta } from "./rows/work-meta";
 import { fixedWorkRowHeight } from "./rows/work-sizing";
-import { ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
+import { SessionOriginDivider, ThreadStatusLine, type ThreadStatusLineModel } from "./thread-context-divider";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { watchShownPage } from "./threadForkNavigation";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -160,6 +163,8 @@ const RowSlotsContext = createContext<RowSlots>({ setupRowKey: null, setup: null
 const FEED_PADDING_TOP = 12;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
 const MEDIA_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 };
+const selectShownOrigin = (meta: ConversationMeta): SessionOrigin | null =>
+  meta.history.hasMoreHistory || meta.historyGapOrdinal !== null ? null : meta.startedBy;
 
 function GapSlot(props: { readonly rowKey: string }) {
   const slots = use(RowSlotsContext);
@@ -231,8 +236,14 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   useTurnResources(scope);
   const rows = useFeedRows(feed);
   const summary = useFeedSummary(feed);
+  const origin = useOptionalConversationMeta(scope.store, selectShownOrigin, null);
   const app = useApp();
   const [startedAsDraft] = useState(() => props.suppressEmptyPlaceholder === true);
+  // LegendList removes its alignment spacer before it mounts prepended rows. Keep the
+  // paged layout for this session so the last page can't move the visible reply.
+  const hasMoreHistory = props.historyControls?.hasMoreHistory === true;
+  const [paged, setPaged] = useState(hasMoreHistory);
+  if (hasMoreHistory && !paged) setPaged(true);
   const gt = useGT();
   const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
@@ -716,7 +727,8 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     () => (hasGap && onLoadGap ? <FeedGapControl onLoad={onLoadGap} /> : null),
     [hasGap, onLoadGap],
   );
-  const setupRowKey = setupRowIndex >= 0 ? rows[setupRowIndex]!.key : null;
+  const firstPrompt = rows[setupRowIndex];
+  const setupRowKey = firstPrompt?.key ?? null;
   const rowSlots = useMemo<RowSlots>(
     () => ({ setupRowKey, setup: setupNode, gapRowKey: gapRowKey ?? null, gap: gapNode }),
     [setupRowKey, setupNode, gapRowKey, gapNode],
@@ -736,7 +748,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     [gapRowKey, items, contentWidth, workRowSizing, feed, detailRevision],
   );
   const { textSizeKey } = workRowSizing;
-  const hasArtifacts = rows.some((row) => row.kind === "artifact" || row.kind === "works");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowKey });
   useLayoutEffect(() => {
     const previous = previousRowGeometry.current;
@@ -747,10 +758,14 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
     )
       return;
     previousRowGeometry.current = { textSizeKey, contentWidth, gapRowKey };
-    if (previous.textSizeKey !== textSizeKey || previous.gapRowKey !== gapRowKey || hasArtifacts) {
+    if (
+      previous.textSizeKey !== textSizeKey ||
+      previous.gapRowKey !== gapRowKey ||
+      rows.some((row) => row.kind === "artifact" || row.kind === "works")
+    ) {
       listRef.current?.clearCaches({ mode: "sizes" });
     }
-  }, [textSizeKey, contentWidth, hasArtifacts, gapRowKey, listRef]);
+  }, [textSizeKey, contentWidth, rows, gapRowKey, listRef]);
   const listExtraData = useMemo(() => ({ gapRowKey, detailRevision }), [gapRowKey, detailRevision]);
 
   const hasQueued = rows.some((row) => row.kind === "queued-prompt");
@@ -811,7 +826,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
             keyExtractor={feedRowKey}
             getItemType={feedRowType}
             getFixedItemSize={getFixedItemSize}
-            drawDistance={hasArtifacts ? 1400 : 500}
+            drawDistance={500}
             {...(retainedMediaRowKey ? { alwaysRender: { keys: [retainedMediaRowKey] } } : {})}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="none"
@@ -822,6 +837,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               : {})}
             scrollToOverflowEnabled
             estimatedItemSize={180}
+            alignItemsAtEnd={paged}
             initialScrollAtEnd={!startedAsDraft}
             onItemSizeChanged={handleItemSizeChanged}
             scrollEventThrottle={16}
@@ -829,7 +845,13 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
               <>
                 {usesNativeAutomaticInsets ? null : <View style={{ height: topContentInset }} />}
                 {setupRowIndex < 0 ? setupNode : null}
-                {props.historyControls ? <FeedLoadEarlierControl {...props.historyControls} /> : null}
+                <FeedHistoryHeader
+                  key={feedSessionKey}
+                  paged={paged}
+                  history={props.historyControls}
+                  firstPromptId={firstPrompt?.kind === "user" ? firstPrompt.itemId : null}
+                  origin={origin ? <SessionOriginDivider origin={origin} iconColor={iconSubtleColor} /> : null}
+                />
               </>
             }
             ListFooterComponent={

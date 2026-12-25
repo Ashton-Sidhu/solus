@@ -2,16 +2,16 @@ import { z } from 'zod'
 import { MAX_VIDEO_UPLOAD_BYTES } from '@solus/contracts/media-types'
 import type { BrowserRecordingEncoder, BrowserRecordingSize } from './surface-driver'
 
-
-const FRAME_RATE = 25
+const FRAME_RATE = 30
 
 const MIME_TYPES = ['video/mp4;codecs=avc1', 'video/mp4']
 
-export const RECORDING_MAX_BITRATE = 1_200_000
-const RECORDING_MIN_BITRATE = 500_000
+// Favor legible text during motion. The recorder stops at the size limit on busy pages.
+export const RECORDING_MAX_BITRATE = 8_000_000
+const RECORDING_MIN_BITRATE = 6_000_000
 
 export function recordingBitrate(size: BrowserRecordingSize): number {
-  const scaled = size.width * size.height * FRAME_RATE * 0.05
+  const scaled = size.width * size.height * FRAME_RATE * 0.1
   return Math.round(Math.min(RECORDING_MAX_BITRATE, Math.max(RECORDING_MIN_BITRATE, scaled)))
 }
 

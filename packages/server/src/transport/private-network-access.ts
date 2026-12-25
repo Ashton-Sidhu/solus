@@ -1,5 +1,5 @@
 import type { RemoteAccessMode } from '@solus/contracts/host-api'
-import { isPrivateLanAddress } from './trusted-requesters'
+import { isPrivateLanAddress } from './web-page-requests'
 import { isLoopbackAddress } from './websocket'
 import { createLogger } from '../logger'
 

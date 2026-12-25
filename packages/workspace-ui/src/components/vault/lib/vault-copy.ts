@@ -3,7 +3,7 @@ import { DAY } from '../../../lib/duration'
 import { relativeTime } from '../../../lib/relative-time'
 import { matchesSearch } from '../../../lib/search-match'
 
-/** The words of the Vault page (docs/plans/password-vault.md §10). */
+/** The words of the Vault page. */
 
 export function protectionText(protection: VaultProtection): string {
   switch (protection) {

@@ -1,5 +1,5 @@
 /**
- * The native ACP blocks of the files attached to an Antigravity prompt (docs/plans/antigravity-provider.md §5.7).
+ * The native ACP blocks of the files attached to an Antigravity prompt.
  *
  * The audio, text, and PDF rules follow T3 Code (`pingdotgg/t3code` commit 72d473b6,
  * `apps/server/src/provider/acp/AntigravityAcpSupport.ts` `buildAntigravityPrompt`, with #39097, #39456, and #42594):

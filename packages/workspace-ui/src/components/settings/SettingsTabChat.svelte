@@ -3,7 +3,8 @@
   import { resizeImagesEnabled } from "../input/lib/prepare-image";
   import { settingVisible } from "@solus/client-core/settings-search";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  import { chatSettings as settingItems } from "./lib/settings-search-data";
+  import { chatPreferences } from "../../lib/chat-preferences.svelte";
+  import { chatInteractions, chatSettings as settingItems } from "./lib/settings-search-data";
   import type { ArtifactChipSize, ResponseStreamingMode } from "@solus/contracts/settings";
   import { getSettingsContext } from "../../contexts";
   import { Switch } from "../ui/switch";
@@ -43,6 +44,17 @@
       />
     {/snippet}
   </SettingsRow>
+  {#each chatInteractions as item (item.id)}
+    <SettingsRow label={item.label} description={item.description} visible={isVisible(item.id)}>
+      {#snippet control()}
+        <Switch
+          checked={chatPreferences[item.id].enabled}
+          onCheckedChange={chatPreferences[item.id].set}
+          aria-label={item.label}
+        />
+      {/snippet}
+    </SettingsRow>
+  {/each}
   <SettingsRow
     {...settingsDefinitions["chat.open-at-last-message"]}
     visible={isVisible("open-at-last-message")}

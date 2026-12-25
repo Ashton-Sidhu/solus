@@ -50,6 +50,8 @@ export function turnRefusalCopy(code: TurnRefusal, input: { signedIn: boolean; a
       return { title: 'This host cannot apply the policy', hint: '', action: 'none' }
     case 'APP_NOT_ALLOWED':
       return { title: 'This app is not allowed', hint: 'Your organization chooses which apps may use Solus.', action: 'none' }
+    case 'SERVICE_NOT_ALLOWED':
+      return { title: 'This service is not allowed', hint: 'Your organization chooses which services may start sessions.', action: 'none' }
   }
 }
 

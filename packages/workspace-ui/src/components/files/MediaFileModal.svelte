@@ -35,6 +35,12 @@
   );
   const image = new HostMediaUrl(() => request.mediaKind === "video" ? null : hostRequest);
   const src = $derived(hostRequest ? image.url : currentPath);
+  // While the next gallery image resolves, keep showing the last one so the viewer does not collapse and jump.
+  let lastSrc: string | null = null;
+  const shownSrc = $derived.by(() => {
+    if (src) lastSrc = src;
+    return image.hasFailed ? null : src ?? lastSrc;
+  });
 
   function navigate(event: KeyboardEvent) {
     if (gallery.paths.length < 2 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -87,14 +93,14 @@
   bind:this={dialog}
   {@attach ignoreOpeningClicks}
   aria-label={label}
-  class="no-drag @container m-0 size-full max-h-none max-w-none flex-col overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
+  class="no-drag @container m-0 size-full max-h-none max-w-none flex-col justify-center overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   {onclose}
   onkeydown={navigate}
   onclick={closeFromBackdrop}
 >
-  <div class="flex min-h-0 flex-1 pt-[max(0rem,calc(var(--solus-titlebar-height)-1rem))] [&_img]:rounded-lg [&_img]:bg-background">
+  <div class="flex min-h-0 [&_img]:rounded-lg [&_img]:bg-background {request.mediaKind === 'video' ? 'flex-1' : 'pt-[max(0rem,calc(var(--solus-titlebar-height)-0.75rem))]'}">
     {#if request.mediaKind === "video"}
-      <div class="flex min-h-0 min-w-0 flex-1 items-center justify-center p-4 [container-type:size]">
+      <div class="flex min-h-0 min-w-0 flex-1 items-center justify-center px-4 pt-[max(1rem,var(--solus-titlebar-height))] pb-4 [container-type:size]">
         <div data-viewer-part class="w-[min(100cqw,calc(100cqh*16/9))]">
           {#if hostRequest}
             <HostVideoPlayer request={hostRequest} {label} />
@@ -108,18 +114,18 @@
         <p>The host could not send this image.</p>
         <button type="button" class="mt-3 rounded-md px-3 py-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white" onclick={() => { void image.retry().catch(() => {}); }}>Try again</button>
       </div>
-    {:else if src}
-      {#key src}<ImageFilePreview {src} title={label} dragSource={() => mediaDragSource(hostRequest, src, label)} />{/key}
+    {:else if shownSrc}
+      <ImageFilePreview inModal src={shownSrc} title={label} dragSource={() => mediaDragSource(hostRequest, src, label)} />
     {:else}
       <p role="status" class="m-auto p-6 text-workspace-chrome text-white/70">Loading image…</p>
     {/if}
   </div>
 
   {#snippet imageActions()}
-    {#if src && !image.hasFailed}
-      <Button variant="ghost" size="lg" aria-label={copied ? "Image copied" : "Copy image"} onclick={copy}>
+    {#if !image.hasFailed}
+      <Button variant="ghost" size="lg" class="aria-disabled:opacity-50" aria-label={copied ? "Image copied" : "Copy image"} aria-disabled={!src} onclick={copy}>
         {#if copied}<Check />{:else}<Copy />{/if}
-        <span class={snapshot ? "@max-[52rem]:hidden" : "@max-[40rem]:hidden"}>{copied ? "Copied" : "Copy"}</span>
+        <span class="min-w-[3.25rem] text-left {snapshot ? '@max-[52rem]:hidden' : '@max-[40rem]:hidden'}">{copied ? "Copied" : "Copy"}</span>
       </Button>
     {/if}
     {#if !snapshot && request.mediaKind === "image"}

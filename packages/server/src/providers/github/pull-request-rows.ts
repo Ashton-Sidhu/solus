@@ -4,8 +4,9 @@ import { githubAutoMergeMethod, type PullRequestAccess } from './pull-request-ac
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
 import { MERGE_QUEUE_FIELDS, mergeQueueOf, type GithubQueueFields } from './merge-queue'
 
-export const NEEDS_REVIEW_FIELDS = `
-  fragment NeedsReviewFields on PullRequest {
+function rowFields(summary: boolean) {
+  const limit = summary ? 20 : 100
+  return `
     number
     url
     title
@@ -15,34 +16,32 @@ export const NEEDS_REVIEW_FIELDS = `
     createdAt
     updatedAt
     isDraft
-    labels(first: 100) { nodes { name color } }
-    additions
-    deletions
-    reviewRequests(first: 100) {
-      nodes {
-        requestedReviewer {
-          ... on User { login avatarUrl }
-        }
-      }
+    labels(first: ${limit}) { nodes { name color } }
+    reviewRequests(first: ${limit}) {
+      nodes { requestedReviewer { ... on User { login avatarUrl } } }
     }
-    assignees(first: 100) { nodes { login } }
-    body
+    assignees(first: ${limit}) { nodes { login } }
     baseRefName
     baseRefOid
     headRefName
-    changedFiles
+    ${summary ? '' : 'body additions deletions changedFiles'}
     mergeable
     mergeStateStatus
     reviewDecision
     latestReviews(first: 20) { totalCount nodes { isMinimized } }
-    baseRepository { nameWithOwner defaultBranchRef { name } }
-    headRepository { nameWithOwner name owner { login } }
-    ${MERGE_QUEUE_FIELDS}
+    headRepository { nameWithOwner }
+    ${summary ? 'isMergeQueueEnabled isInMergeQueue' : MERGE_QUEUE_FIELDS}
     autoMergeRequest { mergeMethod }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     ${STACK_MEMBERSHIP_FIELDS}
-  }
-`
+  `
+}
+
+const BASE_FIELDS = 'baseRepository { nameWithOwner defaultBranchRef { name } }'
+
+export const LISTING_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(true)} }`
+export const SEARCH_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(true)} ${BASE_FIELDS} }`
+export const NEEDS_REVIEW_FIELDS = `fragment NeedsReviewFields on PullRequest { ${rowFields(false)} ${BASE_FIELDS} }`
 
 export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQueueFields {
   number: number
@@ -55,23 +54,23 @@ export interface GqlNeedsReviewPullRequest extends GqlStackMembership, GithubQue
   updatedAt: string
   isDraft: boolean
   labels: { nodes: Array<{ name: string; color: string }> }
-  additions: number
-  deletions: number
+  additions?: number
+  deletions?: number
   reviewRequests: {
     nodes: Array<{ requestedReviewer: { login?: string; avatarUrl?: string } | null }>
   }
   assignees: { nodes: Array<{ login: string }> }
-  body: string
+  body?: string
   baseRefName: string
   baseRefOid: string
   headRefName: string
-  changedFiles: number
+  changedFiles?: number
   mergeStateStatus: string | null
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
   reviewDecision: 'APPROVED' | 'CHANGES_REQUESTED' | 'REVIEW_REQUIRED' | null
   latestReviews: GqlLatestReviews
-  baseRepository: { nameWithOwner: string; defaultBranchRef?: { name: string } | null } | null
-  headRepository: { nameWithOwner: string; name: string; owner: { login: string } } | null
+  baseRepository?: { nameWithOwner: string; defaultBranchRef?: { name: string } | null } | null
+  headRepository: { nameWithOwner: string } | null
   autoMergeRequest?: { mergeMethod: string | null } | null
   commits?: { nodes: Array<{ commit: { statusCheckRollup: { state: string } | null } } | null> }
 }
@@ -98,23 +97,19 @@ export function toNeedsReviewPullRequest(
   pr: GqlNeedsReviewPullRequest,
   repo: RepoRef,
   access: PullRequestAccess,
+  base = pr.baseRepository,
 ): PullRequest {
+  const fullName = pr.headRepository?.nameWithOwner
+  const [owner, name] = fullName?.split('/') ?? []
   return {
+    listSummary: pr.body === undefined,
     number: pr.number,
     url: pr.url,
     title: pr.title,
     headSha: pr.headRefOid,
     baseSha: pr.baseRefOid,
     baseRepo: repo,
-    headRepo: headRepoOf(
-      repo,
-      {
-        owner: pr.headRepository?.owner.login,
-        repo: pr.headRepository?.name,
-        fullName: pr.headRepository?.nameWithOwner,
-      },
-      pr.baseRepository?.nameWithOwner,
-    ),
+    headRepo: headRepoOf(repo, { owner, repo: name, fullName }, base?.nameWithOwner),
     author: pr.author?.login ?? '',
     authorAvatarUrl: pr.author?.avatarUrl ?? '',
     state: pr.state === 'OPEN' ? 'open' : pr.state === 'MERGED' ? 'merged' : 'closed',
@@ -122,17 +117,17 @@ export function toNeedsReviewPullRequest(
     updatedAt: pr.updatedAt,
     draft: pr.isDraft,
     labels: pr.labels.nodes,
-    additions: pr.additions,
-    deletions: pr.deletions,
+    additions: pr.additions ?? 0,
+    deletions: pr.deletions ?? 0,
     requestedReviewers: requestedReviewers(
       pr.reviewRequests.nodes.map((node) => node.requestedReviewer),
     ),
     assignees: pr.assignees.nodes.map(({ login }) => login),
-    body: pr.body,
+    body: pr.body ?? '',
     baseRef: pr.baseRefName,
-    defaultBranch: githubDefaultBranchOf(pr.baseRepository),
+    defaultBranch: githubDefaultBranchOf(base),
     headRef: pr.headRefName,
-    changedFiles: pr.changedFiles,
+    changedFiles: pr.changedFiles ?? null,
     mergeable: pr.mergeable === 'UNKNOWN' ? null : pr.mergeable === 'MERGEABLE',
     mergeStateStatus: pr.mergeStateStatus?.toLowerCase() ?? null,
     reviewStatus: reviewStatusOf(pr.reviewDecision, shownReviewCount(pr.latestReviews)),

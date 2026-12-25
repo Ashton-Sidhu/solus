@@ -500,9 +500,7 @@ function RepositoriesPickerScreen(props: {
     choices === null || choices.length === 0 ? null : (
       <View className="gap-3 pb-3">
         <Text textRole="footnote" className="px-1 text-foreground-muted">
-          {selection.needsChoice
-            ? gt("Choose the repositories this thread works on.")
-            : gt("Each gets its own worktree on the thread's branch.")}
+          {gt("Each gets its own worktree on the thread's branch.")}
         </Text>
         <View className="flex-row gap-2">
           <Button
@@ -514,7 +512,7 @@ function RepositoriesPickerScreen(props: {
           <Button
             label={gt("Select none")}
             size="compact"
-            disabled={!selection.needsChoice && selected.size === 0}
+            disabled={selected.size === 0}
             onPress={() => props.onChange([])}
           />
         </View>

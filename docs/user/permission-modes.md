@@ -12,6 +12,19 @@ a notice. The session keeps its selected mode. You can select Supervised or
 Auto-accept edits to use that mode on the next turn. Solus also applies its
 permission policy.
 
+## Codex managed requirements
+
+Your organization can limit Codex modes with `requirements.toml` or device
+management. The permission picker on desktop, web, and mobile then disables the
+modes that these requirements do not allow.
+
+If a session uses a mode that is not allowed, Codex runs the turn in Supervised.
+If Supervised is not allowed either, Codex uses the first allowed mode. The
+picker then shows the mode that the session uses. Solus reads the requirements
+when it starts Codex and when it refreshes the model list. If your Codex version
+cannot report its requirements, the picker offers all modes and Codex applies
+its own rules.
+
 ## Codex tool approvals
 
 When Codex asks to use a built-in Solus tool, select **Allow once** or **Deny**.

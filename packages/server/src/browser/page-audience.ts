@@ -6,6 +6,7 @@ import type { HostEventPublisher } from '../transport/events/host-event-publishe
 
 export interface BrowserClients {
   ids(): readonly string[]
+  connected(clientId: string): boolean
   principalOf(clientId: string): Principal
 }
 
@@ -27,20 +28,30 @@ export async function browserPageVisibleTo(principal: Principal, page: PageAcces
   return (await visibleBrowserPages(principal, [page])).length > 0
 }
 
-export function pageForViewer(principal: Principal, page: BrowserPage): BrowserPage {
-  return ownsBrowserPage(principal, page) ? page : { ...page, downloads: undefined }
+export function pageForViewer(principal: Principal, page: BrowserPage, controls = false): BrowserPage {
+  if (!ownsBrowserPage(principal, page)) return { ...page, downloads: undefined }
+  return controls && page.control?.controller === 'another-viewer'
+    ? { ...page, control: { ...page.control, controller: 'you' } }
+    : page
 }
 
 export class BrowserPagePublisher {
-  constructor(private readonly events: HostEventPublisher, private readonly clients: BrowserClients) {}
+  constructor(
+    private readonly events: HostEventPublisher,
+    private readonly clients: BrowserClients,
+    private readonly controls: (browserPageId: string, clientId: string) => boolean,
+  ) {}
 
   changed(page: BrowserPage): void {
-    if (!page.downloads?.length) {
+    if (!page.downloads?.length && page.control?.controller !== 'another-viewer') {
       void this.events.broadcast('browser.pageChanged', { page })
       return
     }
     for (const clientId of this.clients.ids()) {
-      void this.events.publish(clientId, 'browser.pageChanged', { page: pageForViewer(this.clients.principalOf(clientId), page) })
+      const controls = this.controls(page.browserPageId, clientId)
+      void this.events.publish(clientId, 'browser.pageChanged', {
+        page: pageForViewer(this.clients.principalOf(clientId), page, controls),
+      })
     }
   }
 
@@ -51,7 +62,8 @@ export class BrowserPagePublisher {
       const visible = new Set(await visibleBrowserPages(principal, pages))
       for (const page of pages) {
         if (visible.has(page)) {
-          void this.events.publish(clientId, 'browser.pageChanged', { page: pageForViewer(principal, page) })
+          const controls = this.controls(page.browserPageId, clientId)
+          void this.events.publish(clientId, 'browser.pageChanged', { page: pageForViewer(principal, page, controls) })
           continue
         }
         void this.events.publish(clientId, 'browser.pageClosed', { browserPageId: page.browserPageId })

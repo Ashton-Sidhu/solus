@@ -38,6 +38,7 @@ export interface ToastSpec {
 
 export interface ProgressToast {
   update(message: string): void
+  setAction(action: ToastAction | null): void
   success(message: string, opts?: ToastOptions): void
   error(message: string, opts?: ToastOptions): void
   info(message: string, opts?: ToastOptions): void
@@ -165,19 +166,31 @@ class ToastService {
 
   progress(message: string): ProgressToast {
     const active: ActiveToast = { settled: false }
+    let title = message
+    let action: ToastAction | null = null
 
-    const render = (title: string) => {
+    const render = () => {
       if (active.settled) return
+      const shownAction = action
       active.id = toast(title, {
         id: active.id,
         class: "solus-toast-progress",
         duration: Number.POSITIVE_INFINITY,
         closeButton: true,
         onDismiss: () => this.#settle(active, true),
+        action: shownAction
+          ? {
+              label: shownAction.label,
+              onClick: (event) => {
+                event.preventDefault()
+                shownAction.onAction()
+              },
+            }
+          : undefined,
       })
       this.#active.set(active.id, active)
     }
-    render(message)
+    render()
 
     const settleWith = (variant: ToastVariant, terminalMessage: string, opts?: ToastOptions) => {
       const slotId = active.settled ? undefined : active.id
@@ -186,7 +199,14 @@ class ToastService {
     }
 
     return {
-      update: (next: string) => render(next),
+      update: (next: string) => {
+        title = next
+        render()
+      },
+      setAction: (next) => {
+        action = next
+        render()
+      },
       success: (terminalMessage, opts) => settleWith("success", terminalMessage, opts),
       error: (terminalMessage, opts) => {
         const slotId = active.settled ? undefined : active.id

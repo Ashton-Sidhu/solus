@@ -171,7 +171,7 @@ export class ReplayBackend extends BaseAgentBackend implements AgentBackend {
     state.nextTurn += 1
 
     const history = new TurnHistory(request.prompt)
-    const live: ReplayLive = { workspace: resolveHomePath(request.cwd), turnKey: randomUUID().slice(0, 8) }
+    const live: ReplayLive = { workspace: resolveHomePath(request.cwd), turnKey: randomUUID().slice(0, 8), environment: request.environment ?? {} }
     const end = await this.playTurn(handle, nativeSessionId, turn, live, history)
     if (request.persistence === 'session') this.history.append(nativeSessionId, history.rows())
 

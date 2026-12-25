@@ -1,6 +1,6 @@
 # Continue on another host
 
-A person moves a started session to another of their hosts, and its next turn runs there. The host the session is on (the source) takes a checkpoint, pushes the session repository to the target, starts the target's sync, follows it, and writes `continued`; the target never dials the source. During a turn the continuation waits as `pending`; a prompt or **Keep here** cancels it; a failure leaves the session on the source. An agent asks for it with `continue_on_host`, and the person answers its card (`docs/plans/continue-on-another-host.md`).
+A person moves a started session to another of their hosts, and its next turn runs there. The host the session is on (the source) takes a checkpoint, pushes the session repository to the target, starts the target's sync, follows it, and writes `continued`; the target never dials the source. During a turn the continuation waits as `pending`; a prompt or **Keep here** cancels it; a failure leaves the session on the source. An agent asks for it with `continue_on_host`, and the person answers its card.
 
 ## Sub-features
 

@@ -34,6 +34,7 @@ export interface ProjectSetUpCaller {
 export interface ProjectSetUpDeps {
   prepareCheckout: PrepareDispatchCheckout
   folderList: () => Promise<string[]>
+  isWanted?: (repositoryKey: string) => boolean
   keptFolders: Pick<KeptFolders, 'clone'>
 }
 
@@ -184,6 +185,7 @@ async function setUp(request: ProjectSetUpRequest, caller: ProjectSetUpCaller, d
   const sharedProjectId = request.sharedProjectId ?? base.details?.sharedProjectId
   const organizationId = sharedProjectId ? sharedProjectCopy(sharedProjectId)?.organizationId ?? null : null
   for (const repository of sharedRepositories ?? withNamedRepositories({ ...base, roots: roots.roots }).details?.repositories ?? []) {
+    if (deps.isWanted && !deps.isWanted(keyOf(repository.repositoryKey))) continue
     await setUpRepository(repository, { organizationId, request, caller, deps, projectId: base.id, roots, finder, signal })
   }
   const project = await savedOverEdits({ ...base, roots: roots.roots }, stored, actor)

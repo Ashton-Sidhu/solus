@@ -1,4 +1,8 @@
-import type { QueueAttachment, SessionQueueMutation } from "@solus/contracts/session-queue";
+import {
+  canEditQueuedPrompt,
+  type QueueAttachment,
+  type SessionQueueMutation,
+} from "@solus/contracts/session-queue";
 import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { queuedComposer, queuedComposerContext } from "@solus-mobile/features/composer/composer-send";
@@ -47,7 +51,7 @@ export function beginHostQueuedRunEdit(
   const meta = store.metaSnapshotOf();
   if (meta.questions.some((question) => !question.expired)) return false;
   const entry = meta.queue.entries.find((item) => item.queueId === queueId);
-  if (!entry || entry.suggestedBy) return false;
+  if (!entry || !canEditQueuedPrompt(entry)) return false;
   const sessionId = controller.run.sessionId;
   const threadKey = scopedThreadKey(controller.hostId, sessionId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;

@@ -1,5 +1,5 @@
 /**
- * How an Antigravity turn really ended (docs/plans/antigravity-provider.md §5.6).
+ * How an Antigravity turn really ended.
  * agy reports an upstream API failure (a 502, a quota) as a chat message and
  * `end_turn`. Its session log ends that turn with an error step, so Solus reads
  * the steps that the turn added, read-only, from the session's own database.

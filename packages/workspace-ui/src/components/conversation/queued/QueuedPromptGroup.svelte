@@ -4,14 +4,14 @@
   import { getWorkspaceContext } from "../../../contexts";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { sendRateLimitedNow } from "../../../lib/rate-limit-actions";
-  import { canEditQueuedPrompt, queuedCaption, queuedEntryModel } from "../lib/queued-prompts";
+  import { queuedCaption, queuedEntryModel } from "../lib/queued-prompts";
   import { Button } from "../../ui/button";
   import ProviderMark from "../../ui/ProviderMark.svelte";
   import QueueEntryEditor from './QueueEntryEditor.svelte';
   import { QueueEdit } from './lib/queue-edit.svelte';
   import { QUEUED_EDIT_EXIT_NOTICE, queuedEditExit } from './lib/queued-edit-exit';
   import { toasts } from "../../../lib/toasts";
-  import type { SessionQueueMutation } from '@solus/contracts/session-queue';
+  import { canEditQueuedPrompt, type SessionQueueMutation } from '@solus/contracts/session-queue';
   import { isSteerableStatus } from '@solus/contracts/types';
   import UserMessageBubble from "../UserMessageBubble.svelte";
   import type { OutboundPrompt } from "@solus/contracts/types";
@@ -142,6 +142,7 @@
           attachments={prompt.attachments ?? (prompt.images && inlineImageAttachments(prompt.images))}
           deliveryState={prompt.state}
           author={prompt.author}
+          queuedSender={prompt.sender}
           suggestedBy={prompt.suggestedBy}
         />
       {/if}

@@ -5,6 +5,7 @@ import { relative, resolve } from 'path'
 import { resolveCheckoutLink } from './checkout-links'
 import type { FilePreviewRequest, FilePreviewResult, IpcContext } from '@solus/contracts/types'
 import { mediaTypeFor, mimeTypeFor } from '@solus/contracts/media-types'
+import { textEncodingOf } from '@solus/contracts/text-encoding'
 import { isInsideRoot } from '../paths'
 import { expandHome, startsAtHome } from './host-path'
 import { resolveProjectPathBySuffix } from './path-suffix-match'
@@ -23,14 +24,6 @@ export function projectRootForRequest(ctx: IpcContext, cwd?: string): string | n
       ? ctx.session.workingDirectory
       : undefined)
   return raw ? resolvePreviewPath(raw, undefined) : null
-}
-
-function isBinaryBuffer(buffer: Buffer): boolean {
-  const sampleLength = Math.min(buffer.length, 8000)
-  for (let index = 0; index < sampleLength; index++) {
-    if (buffer[index] === 0) return true
-  }
-  return false
 }
 
 const PREVIEW_MAX_BYTES = 1024 * 1024
@@ -133,10 +126,27 @@ async function readTextPreview(
       throw new Error('The file changed. Reload the preview.')
     }
     const sample = await readBytes(handle, Math.min(file.size, 8000))
-    if (isBinaryBuffer(sample)) return { ok: true, kind: 'binary', path: target, displayPath, size: file.size }
+    const encoding = textEncodingOf(sample)
+    if (encoding === 'binary' || (encoding === 'utf-8' && sample.includes(0))) {
+      return { ok: true, kind: 'binary', path: target, displayPath, size: file.size }
+    }
 
     const truncated = file.size > PREVIEW_MAX_BYTES
     const mimeType = mimeTypeFor(target)
+    if (encoding !== 'utf-8') {
+      const buffer = await readBytes(handle, Math.min(file.size, PREVIEW_MAX_BYTES))
+      if (textRevision(await handle.stat()) !== revision) throw new Error('The file changed. Reload the preview.')
+      let contents: string
+      try {
+        contents = new TextDecoder(encoding, { fatal: true }).decode(buffer, { stream: truncated })
+      } catch {
+        return { ok: true, kind: 'binary', path: target, displayPath, size: file.size }
+      }
+      return {
+        ok: true, kind: 'text', path: target, displayPath, contents, size: file.size,
+        isReadOnly: true, mimeType, ...(truncated && { truncated: true }),
+      }
+    }
     if (truncated && textPage) {
       const { contents, page } = await readTextPage(handle, file, textPage, revision)
       return { ok: true, kind: 'text', path: target, displayPath, contents, size: file.size,

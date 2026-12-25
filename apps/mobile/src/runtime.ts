@@ -21,7 +21,7 @@ export const solus = new SolusApp({
   ...expoPlatform,
   createTransport: createConversationTransport,
   sessionShellStore: sessionShellCache(clientDatabase),
-  waitForSessionShellWrite: () => isListScrolling() ? waitUntilScrollIdle() : undefined,
+  waitForScrollIdle: () => isListScrolling() ? waitUntilScrollIdle() : undefined,
 });
 configureComposerImages(solus.devicePreferences);
 export const nearby = new NearbyDiscovery(solus, expoPlatform.storage);

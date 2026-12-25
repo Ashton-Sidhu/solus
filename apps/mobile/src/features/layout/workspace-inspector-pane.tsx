@@ -1,5 +1,5 @@
 import { useGT } from "gt-react-native";
-import { useEffect, useRef, useState } from "react";
+import { Activity, useEffect, useRef, useState } from "react";
 import Animated, {
   cubicBezier,
   runOnJS,
@@ -33,6 +33,9 @@ export function WorkspaceInspectorPane(props: {
   const inspectorSupported = props.content !== undefined && inspectorWidth !== null;
   const inspectorVisible =
     inspectorSupported && panes.auxiliaryPaneVisible && (props.active ?? true);
+  const [opened, setOpened] = useState(false);
+  if (inspectorVisible && !opened) setOpened(true);
+  if (!inspectorSupported && opened) setOpened(false);
   const resizeStartWidth = useRef(0);
   const [resizing, setResizing] = useState(false);
 
@@ -100,7 +103,7 @@ export function WorkspaceInspectorPane(props: {
           onResizeEnd={endResize}
         />
       ) : null}
-      {inspectorSupported ? (
+      {inspectorSupported && opened ? (
         <Animated.View
           className="shrink-0 overflow-hidden"
           accessibilityElementsHidden={!inspectorVisible}
@@ -110,7 +113,9 @@ export function WorkspaceInspectorPane(props: {
           style={inspectorStyle}
         >
           <Animated.View className="flex-1" style={inspectorContentStyle}>
-            <InspectorPanes content={props.content} onClose={props.onClose} />
+            <Activity mode={inspectorVisible ? "visible" : "hidden"}>
+              <InspectorPanes content={props.content} onClose={props.onClose} />
+            </Activity>
           </Animated.View>
         </Animated.View>
       ) : null}

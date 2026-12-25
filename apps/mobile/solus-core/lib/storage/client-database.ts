@@ -57,16 +57,6 @@ export class ClientDatabase {
   private readonly clearTimeoutFn: typeof clearTimeout
 
   readonly offlineCache: OfflineCacheDatabase = {
-    getSync: (kind, hostId, key) => {
-      const connection = this.opened()
-      if (!connection) return null
-      try {
-        const row = connection.getFirstSync<{ payload: string; updated_at: number }>(OFFLINE_SELECT, kind, hostId, key)
-        return row ? { payload: row.payload, updatedAt: row.updated_at } : null
-      } catch {
-        return null
-      }
-    },
     get: async (kind, hostId, key) => {
       const row = (await this.opened()?.getAllAsync<{ payload: string; updated_at: number }>(OFFLINE_SELECT, kind, hostId, key))?.[0]
       return row ? { payload: row.payload, updatedAt: row.updated_at } : null

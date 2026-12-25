@@ -28,7 +28,7 @@ export function useReplyDestination() {
     const sourceKey = threadKey(source.environmentId, source.id);
     const readKeys = () => {
       const shown = displayed?.sidebar?.visible ? displayed.sidebar : (displayed?.home ?? displayed?.sidebar);
-      if (shown) return cardKeys(shown.items);
+      if (shown) return cardKeys(shown.readItems());
       const { selectedHostId, selectedFolderKey } = readOptions();
       const hostId = selectedHostId !== null && solus.registry.host(selectedHostId) ? selectedHostId : null;
       const scope = readListFolderScope(hostId, selectedFolderKey);

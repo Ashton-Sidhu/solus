@@ -8,7 +8,7 @@ export interface SecretRequestPrompt {
   reason: string
   delivery: 'ref' | 'file' | 'app'
   url?: string
-  /** The vault item the agent expects (docs/plans/password-vault.md §6): the picker selects it if it exists. */
+  /** The vault item the agent expects: the picker selects it if it exists. */
   item?: string
   /** The card may offer the vault's items and "Save to vault": the session is the machine owner's. */
   vault: boolean

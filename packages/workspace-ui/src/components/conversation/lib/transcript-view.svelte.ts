@@ -8,14 +8,14 @@ import { provideArtifactRevisions } from './artifact-revisions-context'
 import { ConversationArrival } from './conversation-arrival.svelte'
 import { ConversationFind } from './conversation-find.svelte'
 import type { ConversationViewState } from './conversation-view-state.svelte'
-import type { ConversationFindMatch } from './find'
+import { answeredQuestionDisclosureKey, type ConversationFindMatch } from './find'
 import { OlderHistoryLoader } from './older-history-loader.svelte'
 import { createEndFollow, scrollConversationTo, settleScroll, type EndFollow } from './response-scroll'
 import { provideTranscriptDisclosure } from './transcript-disclosure.svelte'
 import { revealTranscriptMatch } from './transcript-navigation'
 import { TranscriptSize } from './transcript-size.svelte'
 import type { TranscriptTurns } from './transcript-turns.svelte'
-import { hasVisibleTurnBody, type Turn } from './turns'
+import { answerKind, hasVisibleTurnBody, type Turn } from './turns'
 
 interface TranscriptViewOptions {
   viewState: ConversationViewState
@@ -218,11 +218,11 @@ export class TranscriptView {
     return turnId ? this.options.viewState.virtualizer.top(turnId) : undefined
   }
 
-  async revealMessage(messageId: string): Promise<void> {
-    const turnId = this.turnIdOf(messageId)
-    if (!turnId) return
+  async revealMessage(messageId: string, offset: number | undefined, cancelled: () => boolean): Promise<void> {
     this.follower?.release()
-    await this.options.viewState.virtualizer.reveal(turnId)
+    if (offset === undefined) return
+    const turnId = this.turnIdOf(messageId)
+    if (turnId) await this.options.viewState.virtualizer.reveal(turnId, offset, cancelled)
   }
 
   private async reveal(match: ConversationFindMatch, isWanted: () => boolean): Promise<string | null> {
@@ -231,6 +231,8 @@ export class TranscriptView {
     const messageId = match.target ? await openEarlierMatch?.(match.target, isReachable) : match.messageId
     if (!messageId || !isReachable()) return null
     this.follower?.release()
+    const message = this.options.visibleMessages().find((candidate) => candidate.id === messageId)
+    if (message && answerKind(message) === 'question') viewState.disclosure.forKey(answeredQuestionDisclosureKey(messageId)).expanded = true
     const resolved = { messageId, occurrence: match.occurrence }
     const revealed = await revealTranscriptMatch({
       match: resolved,

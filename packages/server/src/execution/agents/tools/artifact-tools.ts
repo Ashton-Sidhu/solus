@@ -8,7 +8,6 @@ import { writeAssetUpload } from '../../../data/assets/assets'
 import { agentReadablePath } from '../../../data/assets/attachment-store'
 import {
   HTML_PREVIEW_DEFAULT_WIDTH,
-  inlineHostImages,
   previewArtifactHtml,
   saveCheckPreview,
   type HtmlPreview,
@@ -18,7 +17,8 @@ import type { ArtifactLayout } from '@solus/contracts/artifact-page'
 import { dataDir, resolveHomePath } from '../../../platform/paths'
 import { agentToolImageFromDataUrl, type AgentTool, type AgentToolResult } from './agent-tool'
 import { createAgentWork, type WorkCreateCtx } from './work-tools'
-import { readWorkFile } from './work-file'
+import { readWorkFile, turnImages } from './work-file'
+import { inlineLocalImages } from '@solus/contracts/html-local-images'
 
 const log = createLogger('folio', 'artifact-tools.ts')
 
@@ -37,7 +37,6 @@ export interface ArtifactToolDeps {
   onArtifact?: OnArtifact
   ctx?: WorkCreateCtx
   preview?: typeof previewArtifactHtml
-  inlineImages?: typeof inlineHostImages
 }
 
 export const ARTIFACT_TOOL_NAME = 'render_artifact'
@@ -132,7 +131,7 @@ export async function executeArtifactTool(
     if (input.html && input.html_path) return { ok: false, text: 'render_artifact takes html or html_path, not both.' }
     let html = input.html
     if (input.html_path) {
-      const read = await readWorkFile('html_path', input.html_path, deps.ctx?.cwd ?? '~')
+      const read = await readWorkFile('html_path', input.html_path, deps.ctx)
       if ('error' in read) return { ok: false, text: `render_artifact error: ${read.error}` }
       html = read.body
     }
@@ -142,14 +141,15 @@ export async function executeArtifactTool(
     if (input.preview) {
       const preview = await (deps.preview ?? previewArtifactHtml)({
         html,
+        loadImage: turnImages(deps.ctx),
         width: input.preview_width,
         appearance: input.preview_appearance,
       })
       return await previewReport(title, preview)
     }
-    html = (await (deps.inlineImages ?? inlineHostImages)(html)).html
+    html = (await inlineLocalImages(html, turnImages(deps.ctx))).html
     const created = await createAgentWork(title, 'artifact', html, deps.ctx, false)
-    const checked = await saveCheckPreview(html, deps.preview)
+    const checked = await saveCheckPreview(html, turnImages(deps.ctx), deps.preview)
     const layout = await artifactLayoutStore.keepVersionLayout(created.workId, NEW_WORK_CONTENT_VERSION, checked)
     deps.onArtifact?.({ html, workId: created.workId, title: created.title, organizationId: created.organizationId, layout })
     const syncNote = created.foreignTaskId
