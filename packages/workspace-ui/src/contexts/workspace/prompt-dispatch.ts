@@ -588,6 +588,14 @@ export class PromptDispatch {
     this.heldSends.set(session.id, settled)
   }
 
+  unsentPrompt(session: Session): Message | undefined {
+    const message = session.messages.findLast((row) => row.role === 'user')
+    if (!message?.clientPromptId) return undefined
+    const isHeld = session.status === 'connecting' && this.heldSends.has(session.id)
+    return isHeld || sendOutbox.entriesFor(runHost(session.run)).some((record) => record.clientPromptId === message.clientPromptId)
+      ? message : undefined
+  }
+
   private sendAfterPaint(tabId: string, session: Session, send: () => void): void {
     const painted = afterPaint().then(() => {
       if (this.workspace.sessionFor(tabId) === session) send()

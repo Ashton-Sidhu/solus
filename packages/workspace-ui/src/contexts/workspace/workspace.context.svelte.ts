@@ -548,14 +548,20 @@ export class WorkspaceContext implements SurfaceContext {
     return this.registry.resolveTab(tabId)
   }
 
-  loadShownConversations(): void {
-    if (this.showsConversation && this.activeTabId) this.bootstrap.prioritizeTabHydration(this.activeTabId)
+  shownConversationTabIds(): Set<string> {
+    const tabIds = new Set<string>()
+    if (this.showsConversation && this.activeTabId) tabIds.add(this.activeTabId)
     const surfaceTabId = this.chatSurfaceTabId
-    if (surfaceTabId) this.bootstrap.prioritizeTabHydration(surfaceTabId)
+    if (surfaceTabId) tabIds.add(surfaceTabId)
     for (const { sessionId } of this.sessionWindows.all) {
       const tabId = this.tabIdForSession(sessionId)
-      if (tabId) this.bootstrap.prioritizeTabHydration(tabId)
+      if (tabId) tabIds.add(tabId)
     }
+    return tabIds
+  }
+
+  loadShownConversations(): void {
+    for (const tabId of this.shownConversationTabIds()) this.bootstrap.prioritizeTabHydration(tabId)
   }
 
   async openSessionWindow(tabId: string): Promise<void> {

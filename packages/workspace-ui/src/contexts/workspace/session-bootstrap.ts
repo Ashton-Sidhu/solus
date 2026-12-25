@@ -8,6 +8,10 @@ import { hostCatalog } from '@solus/client-core/host-catalog'
 import { makePrompt, makeSession, makeTab } from './session.factories'
 import { taskTargetFrom } from './session-draft.svelte'
 import { fitTranscriptToWatch } from './running-turn-fit'
+import { applyWatch, reloadMissedHistory } from './missed-history'
+import { TransportDisconnectedError } from '@solus/client-core/rpc-error'
+import { hasSessionStarted } from '../../lib/sessionUtils'
+import { toasts } from '../../lib/toasts'
 import { applyRuntimeConfig, followThreadProvider, nextMsgId, parentSessionIdOf } from './session.utils'
 import { initDraftState, loadCachedStart, loadDrafts, loadPersistedSessionDrafts, loadPersistedTabs, type PersistedTab, type PersistedTabs, type TabDrafts } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
@@ -32,6 +36,7 @@ export class SessionBootstrap {
   private materialized = false
   private snapshot: PersistedTabs | null = null
   private hydration: RestoredHydrationState | null = null
+  private readonly outOfDate = new WeakSet<Session>()
 
   constructor(private readonly workspace: WorkspaceContext) {}
 
@@ -55,8 +60,8 @@ export class SessionBootstrap {
   }
 
   prioritizeTabHydration(tabId: string): void {
-    if (!this.hydration?.pending.has(tabId)) return
-    void this.hydrateRestoredTab(tabId).catch(() => null)
+    if (this.hydration?.pending.has(tabId)) void this.hydrateRestoredTab(tabId).catch(() => null)
+    else void this.catchUp(tabId)
   }
 
   materializeTabs(): void {
@@ -147,55 +152,53 @@ export class SessionBootstrap {
     await activeHydration
   }
 
-  async resyncRuntime(serverId?: string): Promise<void> {
+  async resyncRuntime(serverId: string): Promise<void> {
     const ctx = this.workspace
-    const tabIds = ctx.tabOrder.filter((tabId) => !serverId || runHost(ctx.sessionFor(tabId)?.run) === serverId)
-    for (const tabId of tabIds) {
-      const sessionId = ctx.tabs[tabId]?.sessionId
-      if (!sessionId) continue
-      const session = ctx.sessions.byId[sessionId]
-      if (session) session.isStreamingText = false
-      delete ctx.lifecycle.turnSnapshots[sessionId]
-    }
-    const sessionIds = [...new Set(tabIds.map((tabId) => ctx.tabs[tabId]?.sessionId).filter(Boolean))]
-    await Promise.all(sessionIds.map(async (sessionId) => {
-      const session = ctx.sessions.byId[sessionId]
-      const tabId = ctx.tabIdsForSession(sessionId)[0]
-      if (!session || !tabId || session.forked) return
-
+    const shown = ctx.shownConversationTabIds()
+    const due: Promise<void>[] = []
+    for (const tabId of ctx.tabOrder) {
+      const session = ctx.sessionFor(tabId)
+      const hostId = runHost(session?.run)
+      if (!session || !hostId || isSolusApiId(hostId) || serverConnections.resolveId(hostId) !== serverId) continue
+      const isNeededNow = shown.has(tabId) || isSessionBusyStatus(session.status) || session.status === 'background'
       if (this.hydration?.pending.has(tabId)) {
-        await this.hydrateRestoredTab(tabId).catch(() => null)
-        return
+        if (isNeededNow) due.push(this.hydrateRestoredTab(tabId).catch(() => {}))
+        continue
       }
+      if (session.forked || !hasSessionStarted(session)) continue
+      session.isStreamingText = false
+      delete ctx.lifecycle.turnSnapshots[session.id]
+      this.outOfDate.add(session)
+      if (isNeededNow) due.push(this.catchUp(tabId))
+    }
+    await Promise.all(due)
+  }
 
-      const api = ctx.apiFor(tabId)
-      const afterEvent = ctx.eventReducer.cursorOf(sessionId)
-      const resumed = afterEvent ? await api.watchSession({ sessionId, attachRuntime: true, afterEvent }).catch(() => null) : null
-      const watched = resumed?.resumed ? resumed : await api.watchSession({
-        sessionId,
-        attachRuntime: true,
-      }).catch(() => null)
-      if (watched?.view && ctx.apiFor(tabId) === api) sessionListStore.adoptReadState(runHost(session.run), sessionId, watched.view)
-      if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
-      if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
-
-      void ctx.queue.refresh(tabId).catch(() => null)
-
-      const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: tabId, level: 'status', force: false }).catch(() => null)
-
-      const info = watched?.runtime ?? null
-      if (info) {
-        applyRuntimeConfig(session, info)
-        session.status = info.status
-        session.rateLimitInfo = info.rateLimitInfo
-        ctx.lifecycle.reconcileQueuedPrompts(tabId, info.queuedPrompts)
-      } else if (session.agentSessionId) {
-        session.status = 'idle'
-        session.rateLimitInfo = null
+  private async catchUp(tabId: string): Promise<void> {
+    const ctx = this.workspace
+    const session = ctx.sessionFor(tabId)
+    if (!session || ctx.eventReducer.heldHostOf(session.id) !== undefined || !this.outOfDate.delete(session)) return
+    const api = ctx.apiFor(tabId)
+    try {
+      const afterEvent = ctx.eventReducer.cursorOf(session.id)
+      const resumed = afterEvent ? await api.watchSession({ sessionId: session.id, attachRuntime: true, afterEvent }) : null
+      if (ctx.sessionFor(tabId) !== session) return
+      if (resumed?.resumed) applyWatch(ctx, tabId, session, resumed)
+      else await reloadMissedHistory(ctx, tabId, session)
+    } catch (error) {
+      this.outOfDate.add(session)
+      if (error instanceof TransportDisconnectedError) return
+      console.warn('[Solus] The missed part of a session did not load.', error)
+      const watched = await api.watchSession({ sessionId: session.id, attachRuntime: true }).catch(() => null)
+      if (ctx.sessionFor(tabId) !== session) return
+      if (watched) applyWatch(ctx, tabId, session, watched)
+      if (ctx.shownConversationTabIds().has(tabId)) {
+        toasts.error("Couldn't load what you missed in this session", { description: error instanceof Error ? error.message : String(error) })
       }
-      if (session.agentSessionId) void ctx.refreshThreadGoal(session.id)
-      await environmentRefresh
-    }))
+      return
+    }
+    void ctx.queue.refresh(tabId).catch(() => null)
+    await ctx.environment.refreshEnvironment(ctx, { sourceId: tabId, level: 'status', force: false }).catch(() => null)
   }
 }
 

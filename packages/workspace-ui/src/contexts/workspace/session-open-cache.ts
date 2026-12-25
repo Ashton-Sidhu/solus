@@ -25,13 +25,13 @@ export function canReusePaintedPage(
       || row.toolName?.endsWith('manage_automations')))
 }
 
-function sameMessageCore(existing: Message, incoming: Message): boolean {
+export function sameMessageContent(existing: Message, incoming: Message): boolean {
   return existing.role === incoming.role
-    && existing.timestamp === incoming.timestamp
     && existing.content === incoming.content
     && existing.toolId === incoming.toolId
     && existing.toolName === incoming.toolName
     && existing.toolStatus === incoming.toolStatus
+    && sameMessageAttachments(existing, incoming)
 }
 
 function sameArtifactBody(existing: Message, incoming: Message): boolean {
@@ -49,8 +49,8 @@ function sameMessageAttachments(existing: Message, incoming: Message): boolean {
     && existing.automationRef?.automationId === incoming.automationRef?.automationId
 }
 
-function sameMessagePrefixItem(existing: Message, incoming: Message): boolean {
-  return sameMessageCore(existing, incoming) && sameMessageAttachments(existing, incoming)
+export function sameMessagePrefixItem(existing: Message, incoming: Message): boolean {
+  return existing.timestamp === incoming.timestamp && sameMessageContent(existing, incoming)
 }
 
 function patchMessageEnrichments(existing: Message, next: Message): boolean {

@@ -81,7 +81,7 @@ export interface SessionTranscriptLoadArgs {
   serverId?: string
 }
 
-interface SessionTranscriptLoadResult {
+export interface SessionTranscriptLoadResult {
   messages: Message[]
   planIds: string[]
   progress: SessionProgress | null
