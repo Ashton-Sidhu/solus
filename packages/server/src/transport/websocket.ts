@@ -209,10 +209,12 @@ export function attachWebSocketTransport(
     }
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'
     else delete request.headers[VIA_TUNNEL_HEADER]
-    if (isLoopbackAddress(request.socket.remoteAddress)) delete request.headers['sec-websocket-extensions']
+    const viaTunnel = request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers)
+    // cloudflared, Tailscale Serve, and reverse proxies also connect from loopback, but their clients are on a network.
+    if (isLoopbackAddress(request.socket.remoteAddress) && !viaTunnel) delete request.headers['sec-websocket-extensions']
     const facts: UpgradeFacts = {
       address: request.socket.remoteAddress,
-      viaTunnel: request.headers[VIA_TUNNEL_HEADER] === '1' || isProxiedRequest(request.socket.remoteAddress, request.headers),
+      viaTunnel,
       isDirectConnection: isDirectConnection(request.socket.remoteAddress, request.headers, request.headers[VIA_TUNNEL_HEADER] === '1'),
       couldBeForgedByWebPage: couldBeForgedByWebPage(request.headers),
     }
