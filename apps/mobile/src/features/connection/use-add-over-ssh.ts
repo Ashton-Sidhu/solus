@@ -34,10 +34,9 @@ export function useSshRunners(): SshRunner[] {
   return sshRunnerChoices(connected, (hostId) => solus.connections.may(hostId, "host.local.reach"));
 }
 
-function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
-  if (outcome.kind === "forwarded") {
-    void solus.forwardedHosts.load(runnerHostId);
-    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.hostId, syncSettings);
+function afterAdded(outcome: SshAddOutcome, syncSettings: boolean | null) {
+  if (outcome.kind === "forwarded" && syncSettings !== null) {
+    solus.settingsSync.hostAdded(outcome.host.hostId, syncSettings);
   }
 }
 
@@ -86,12 +85,12 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     authSecret: answers.askAuth !== null ? fields.authSecret : "",
   };
 
-  const show = (outcome: SshAddOutcome, runnerHostId: string) => {
+  const show = (outcome: SshAddOutcome) => {
     if (outcome.kind === "ask-auth") answers.setAskAuth(outcome.message);
     else if (outcome.kind === "fix-key") answers.setKeyFix(outcome.message);
     else if (outcome.kind === "ask-target") answers.setError(outcome.message);
     else {
-      afterAdded(outcome, runnerHostId, syncSettings);
+      afterAdded(outcome, syncSettings);
       answers.setNote(outcome.note);
       return setPhase("done");
     }
@@ -134,7 +133,7 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     };
     try {
       const result = await (fixKey ? fixKeyAndRunSshAdd : runSshAdd)(connection, form, options);
-      if (mounted.current) show(sshAddOutcome(result, runner.label), runner.hostId);
+      if (mounted.current) show(sshAddOutcome(result, runner.label));
     } catch (error) {
       if (mounted.current) fail(error instanceof Error ? error.message : String(error));
     } finally {

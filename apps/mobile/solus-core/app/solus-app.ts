@@ -1,11 +1,10 @@
-import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { MobileSessionCache } from "../features/threads/session-cache"
 import { z } from 'zod'
 import { SendOutbox } from '@solus/client-core/send-outbox'
 import { pairServer, requestPairApproval, urlHost, type PairServerResult } from '@solus/client-core/pairing'
 import { askHostsToDiscover, mergeDiscovered } from '@solus/client-core/discovery-through-hosts'
 import type { WsTransportOptions } from '@solus/client-core/ws-transport'
-import { agentIdSchema, replaceModelProfiles, type DiscoveredServer } from '@solus/contracts/types'
+import { replaceModelProfiles, type DiscoveredServer } from '@solus/contracts/types'
 import { toBase64Url } from '@solus/contracts/host-identity'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { AddressReader } from '@solus/client-core/host-connection-check'
@@ -20,7 +19,6 @@ import type { RunSettings } from '../features/conversation/lib/ipc-context'
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
 import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { HostConnections, type HostConnection, type HostTransport } from '../features/hosts/host-connections'
-import { KeyboardCommands } from '../features/keyboard/keyboard-commands'
 import { HostRegistry } from '../features/hosts/host-registry'
 import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { previewHost, type HostPreview, type PreviewResult } from '../features/hosts/lib/pair-input'
@@ -36,12 +34,10 @@ import { ThreadListState } from '../features/threads/thread-list-state'
 import { SessionList } from '../features/sessions/session-list'
 import { SessionUndo } from '../features/sessions/session-undo'
 import { SessionShells, shellHostThreads, type SessionShellStore } from '../features/threads/session-shell'
-import { NativeNotificationHub } from '../features/notifications/notification-hub'
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
 import { HideViewedFilesPreference } from '../features/prs/pull-request-viewed-filter'
 import { ReviewSections } from '../features/review/review-sections'
 import { HostSettings } from '../features/settings/host-settings'
-import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
 import { canReadPairings } from '@solus/client-core/paired-hosts'
 import { Projects } from '../features/projects/projects'
@@ -71,7 +67,6 @@ import { IssueDirectory } from '../features/issues/issue-directory'
 import { IssueRecords } from '../features/issues/issue-records'
 import { IssueCommentDrafts } from '../features/issues/comment-drafts'
 import { memoryOfflineCacheDatabase, OfflineCache, type OfflineCacheDatabase } from '@solus/client-core/offline-cache'
-import { rememberNewThreadTarget } from '../features/threads/new-thread-targets'
 import { CheckoutFiles } from '../features/files/checkout-files'
 import { AssetUrls } from '../features/files/asset-urls'
 import type { Permission } from '@solus/contracts/permissions'
@@ -108,13 +103,6 @@ export interface PlatformAdapters {
   waitForScrollIdle?(): Promise<void> | undefined
 }
 
-export interface LastRoute {
-  hostId: string
-  projectPath: string
-  record?: ConversationTarget['record']
-}
-
-const LAST_ROUTE_KEY = 'solus.mobile.lastRoute'
 const LAST_SESSION_LIST_KEY = 'solus.mobile.lastSessionList'
 export const WARM_DELAY_MS = 400
 const lastSessionListSchema = z.object({
@@ -122,25 +110,6 @@ const lastSessionListSchema = z.object({
   hosts: z.array(z.object({ id: z.string().min(1), hostId: z.string().min(1), identityKey: z.string().optional() })),
 })
 const HOST_READ_WAIT_MS = 4_000
-const draftKey = (hostId: string, conversationKey: string) => `solus.mobile.draft.${hostId}/${conversationKey}`
-
-const lastRouteSchema = z.object({
-  hostId: z.string().min(1),
-  projectPath: z.string(),
-  record: z.object({
-    sessionId: z.string().min(1),
-    provider: agentIdSchema,
-    projectPath: z.string(),
-    cwd: z.string().nullable(),
-    model: z.string().nullable(),
-    reasoningEffort: reasoningEffortSchema.nullable(),
-    title: z.string().nullable(),
-    customTitle: z.string().nullable(),
-    projectRoot: z.string().nullable().optional(),
-    projectId: z.string().nullable().optional(),
-    size: z.number().nonnegative().optional(),
-  }).optional(),
-})
 
 export class SolusApp {
   private directoryOpens = new WeakMap<HostConnection, {
@@ -205,15 +174,12 @@ export class SolusApp {
   readonly liveActivity: LiveActivityPreference
   readonly devicePreferences: DevicePreferences
   readonly outbox: SendOutbox
-  readonly notifications: NativeNotificationHub
-  readonly keyboard = new KeyboardCommands()
   readonly sessionUndo = new SessionUndo()
   readonly personal: PersonalSettingsStore
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
   readonly hostSettings: HostSettings
   readonly settingsSync: SettingsSync
-  readonly forwardedHosts: ForwardedHosts
   readonly hostAccess: HostAccess
   readonly hostReach: HostReach
   readonly pairApprovals: PairApprovals
@@ -422,7 +388,6 @@ export class SolusApp {
       onHostsChange: (listener) => this.registry.changes.subscribe(listener),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId))
     this.projects = new Projects({
       opening: hostId => this.openingDirectory(hostId, 'projects')?.then(page => page?.projects ?? null, () => null),
       scope: () => this.sessionCache.scope(),
@@ -541,15 +506,6 @@ export class SolusApp {
       },
     })
     this.outbox = new SendOutbox(() => storage)
-    this.notifications = new NativeNotificationHub({
-      registry: this.registry,
-      connections: this.connections,
-      identity: () => {
-        const account = this.account.view
-        return account.kind === 'signed-in' ? `account:${account.identity.sub}` : 'device'
-      },
-      onUnreadRose: (hostId) => this.threads.load(hostId),
-    })
     this.registry.onHostRemoved((hostId) => this.cleanUpHost(hostId))
   }
 
@@ -643,31 +599,6 @@ export class SolusApp {
   private rememberHostCatalog(): void {
     if (!this.accountRead) return
     this.registry.saveCached(this.sessionCache.scope())
-  }
-
-  lastRoute(): LastRoute | null {
-    const route = this.storedRoute()
-    if (!route || this.registry.host(route.hostId)) return route
-    if (this.registry.listState() === 'ready') this.platform.storage.removeItem(LAST_ROUTE_KEY)
-    return null
-  }
-
-  private storedRoute(): LastRoute | null {
-    const raw = this.platform.storage.getItem(LAST_ROUTE_KEY)
-    if (!raw) return null
-    let decoded: ReturnType<typeof lastRouteSchema.safeParse> | null
-    try {
-      decoded = lastRouteSchema.safeParse(JSON.parse(raw))
-    } catch {
-      decoded = null
-    }
-    if (decoded?.success) return decoded.data
-    this.platform.storage.removeItem(LAST_ROUTE_KEY)
-    return null
-  }
-
-  rememberRoute(route: LastRoute): void {
-    this.platform.storage.setItem(LAST_ROUTE_KEY, JSON.stringify(route))
   }
 
   get canScanNearby(): boolean {
@@ -822,8 +753,6 @@ export class SolusApp {
     if (earlier) this.closeConversation(earlier)
     const moved = this.conversation(hostId, { record, movedFrom: controller.hostId, carriedTranscript: controller.model })
     if (!moved) return null
-    this.saveDraft(hostId, record.sessionId, this.draft(controller.hostId, record.sessionId))
-    this.saveDraft(controller.hostId, record.sessionId, '')
     this.closeConversation(store)
     return moved
   }
@@ -899,28 +828,6 @@ export class SolusApp {
     }
   }
 
-  draft(hostId: string, conversationId: string): string {
-    return this.platform.storage.getItem(draftKey(hostId, conversationId)) ?? ''
-  }
-
-  saveDraft(hostId: string, conversationId: string, text: string): void {
-    if (text) this.platform.storage.setItem(draftKey(hostId, conversationId), text)
-    else this.platform.storage.removeItem(draftKey(hostId, conversationId))
-  }
-
-  dispose(): void {
-    for (const timer of this.warmTimers.values()) clearTimeout(timer)
-    this.warmTimers.clear()
-    for (const timer of this.hydrateTimers.values()) clearTimeout(timer)
-    this.hydrateTimers.clear()
-    this.hydratedHosts.clear()
-    for (const store of this.conversations.values()) this.closeConversation(store)
-    this.conversations.clear()
-    this.accountSync.dispose()
-    this.history.dispose()
-    this.connections.disposeAll()
-  }
-
   newSessionId(): string {
     return this.platform.uuid()
   }
@@ -929,7 +836,6 @@ export class SolusApp {
     const sessionId = this.newSessionId()
     const store = this.conversation(hostId, { newSession: { sessionId, provider: this.personal.current().activeAgent, workingDirectory } })
     if (!store) throw new Error('This host cannot be reached now.')
-    rememberNewThreadTarget(hostId, { sessionId, provider: store.controller.run.provider, workingDirectory: store.controller.run.workingDirectory })
     void store.controller.send(prompt).catch(() => undefined)
     return sessionId
   }
@@ -950,7 +856,6 @@ export class SolusApp {
     if (this.sessionCacheScope !== undefined && this.sessionCacheScope !== scope) {
       this.directoryOpens = new WeakMap()
       for (const store of this.conversations.values()) this.closeConversation(store)
-      this.conversations.clear()
       this.shells.reset()
       this.warmedShells.clear()
       for (const timer of this.warmTimers.values()) clearTimeout(timer)
@@ -1027,7 +932,6 @@ export class SolusApp {
     this.threadList.forgetQueued(hostId)
     this.hostSettings.forgetHost(hostId)
     this.settingsSync.forgetHost(hostId)
-    this.forwardedHosts.forgetHost(hostId)
     this.projects.forgetHost(hostId)
     this.hostAccess.forgetHost(hostId)
     this.hostReach.forgetHost(hostId)
@@ -1054,8 +958,6 @@ export class SolusApp {
     this.atlassianCli.forgetHost(hostId)
     this.modelProfiles.delete(hostId)
     removeKeysWithPrefix(this.platform.storage, conversationOutboxPrefix(hostId))
-    removeKeysWithPrefix(this.platform.storage, `solus.mobile.draft.${hostId}/`)
-    if (this.storedRoute()?.hostId === hostId) this.platform.storage.removeItem(LAST_ROUTE_KEY)
   }
 }
 
