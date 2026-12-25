@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { cleanVoiceTranscript } from '@solus/server/transcription/clean-transcript'
 import type { VoiceTranscript, VoicePartial } from '@solus/contracts/voice-stream'
 
-export const NATIVE_OPERATIONS = { warm: 0, begin: 1, feed: 2, finish: 3, cancel: 4, batch: 5 } as const
+export const NATIVE_OPERATIONS = { warm: 0, begin: 1, feed: 2, finish: 3, batch: 5 } as const
 export type NativeOperation = keyof typeof NATIVE_OPERATIONS
 const responseSchema = z.object({
   id: z.number().int().nonnegative(),

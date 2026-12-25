@@ -139,7 +139,6 @@ public:
 
     void run(uint32_t operation, uint32_t id, const std::vector<float> &samples, const std::vector<std::string> &terms) {
         try {
-            if (operation == cancel) { clear(true); reply(id); return; }
             prepare();
             const bool reset_after = runner->model_profile().reset_session_after_run;
             if (operation == warm) { reply(id); return; }
@@ -188,10 +187,6 @@ int main(int argc, char **argv) {
     if (argc == 2 && std::strcmp(argv[1], "--probe") == 0) {
         if (transcribe_init_backends_default() != TRANSCRIBE_OK || !transcribe_backend_available(TRANSCRIBE_BACKEND_CPU)) return 1;
         std::cout << "solus-transcription/2 transcribe.cpp/" << transcribe_version() << " cpu-ready\n";
-        return 0;
-    }
-    if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
-        std::cout << "solus-transcription/2 transcribe.cpp/" << transcribe_version() << '\n';
         return 0;
     }
     if (argc != 2) { std::cerr << "Usage: solus-transcription MODEL.gguf\n"; return 2; }

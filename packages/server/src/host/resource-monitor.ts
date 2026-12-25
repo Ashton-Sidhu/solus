@@ -14,7 +14,7 @@ const MAX_LINE_BYTES = 8 * 1024 * 1024
 export type MonitorChild = ChildProcessByStdio<Writable, Readable, null>
 
 type MonitorCommand =
-  | { type: 'configure'; rootPid: number; sampleIntervalMs: number; externalProcesses: [] }
+  | { type: 'configure'; rootPid: number; sampleIntervalMs: number }
   | { type: 'setStreaming'; enabled: boolean }
   | { type: 'setSampleInterval'; sampleIntervalMs: number }
 
@@ -91,7 +91,7 @@ export class ResourceMonitor {
     this.child.stdin.on('error', () => {})
     this.child.stdout.setEncoding('utf8')
     this.child.stdout.on('data', (chunk: string) => this.receive(chunk))
-    this.send({ type: 'configure', rootPid: options.rootPid, sampleIntervalMs: options.sampleIntervalMs, externalProcesses: [] })
+    this.send({ type: 'configure', rootPid: options.rootPid, sampleIntervalMs: options.sampleIntervalMs })
     this.send({ type: 'setStreaming', enabled: true })
   }
 

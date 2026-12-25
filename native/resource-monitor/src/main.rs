@@ -18,31 +18,11 @@ use sysinfo::{
 const PROTOCOL_VERSION: u32 = 3;
 const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
 const MAX_SAMPLE_INTERVAL_MS: u64 = 60_000;
-const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
-const HISTORY_RETENTION_MS: u64 = 60 * 60_000;
-const MAX_HISTORY_SNAPSHOTS: usize = 3_600;
 const INPUT_QUEUE_CAPACITY: usize = 64;
-const MAX_HISTORY_RETAINED_ENTRIES: usize = 20_000;
-const MAX_HISTORY_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_PROCESS_NAME_BYTES: usize = 1_024;
 const MAX_PROCESS_COMMAND_BYTES: usize = 16 * 1_024;
 const MAX_PROCESS_STATUS_BYTES: usize = 256;
-const HISTORY_CHUNK_SNAPSHOTS: usize = 32;
 const TWO_STAGE_PROCESS_REFRESH: bool = cfg!(any(target_os = "linux", target_os = "macos"));
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExternalProcess {
-    pid: u32,
-    #[serde(default)]
-    start_time_ms: Option<u64>,
-}
-
-impl ExternalProcess {
-    fn estimated_history_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-    }
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -55,12 +35,6 @@ enum Command {
         version: u32,
         root_pid: u32,
         sample_interval_ms: u64,
-        #[serde(default)]
-        external_processes: Vec<ExternalProcess>,
-    },
-    SetExternalProcesses {
-        version: u32,
-        processes: Vec<ExternalProcess>,
     },
     SetSampleInterval {
         version: u32,
@@ -70,35 +44,14 @@ enum Command {
         version: u32,
         enabled: bool,
     },
-    SampleNow {
-        version: u32,
-        request_id: String,
-    },
-    ProcessTable {
-        version: u32,
-        request_id: String,
-    },
-    ReadHistory {
-        version: u32,
-        request_id: String,
-        window_ms: u64,
-    },
-    Shutdown {
-        version: u32,
-    },
 }
 
 impl Command {
     fn version(&self) -> u32 {
         match self {
             Self::Configure { version, .. }
-            | Self::SetExternalProcesses { version, .. }
             | Self::SetSampleInterval { version, .. }
-            | Self::SetStreaming { version, .. }
-            | Self::SampleNow { version, .. }
-            | Self::ProcessTable { version, .. }
-            | Self::ReadHistory { version, .. }
-            | Self::Shutdown { version } => *version,
+            | Self::SetStreaming { version, .. } => *version,
         }
     }
 }
@@ -140,7 +93,7 @@ enum IoSemantics {
     AllIo,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProcessSample {
     pid: u32,
@@ -161,33 +114,6 @@ struct ProcessSample {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessTableEntry {
-    pid: u32,
-    ppid: u32,
-    name: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ProcessTableEvent<'a> {
-    version: u32,
-    #[serde(rename = "type")]
-    event_type: &'static str,
-    request_id: &'a str,
-    processes: Vec<ProcessTableEntry>,
-}
-
-impl ProcessSample {
-    fn estimated_history_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            .saturating_add(self.name.len())
-            .saturating_add(self.command.len())
-            .saturating_add(self.status.len())
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct SnapshotEvent {
     version: u32,
     #[serde(rename = "type")]
@@ -198,45 +124,7 @@ struct SnapshotEvent {
     scanned_process_count: usize,
     retained_process_count: usize,
     inaccessible_process_count: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    request_id: Option<String>,
-    external_processes: Vec<ExternalProcess>,
     processes: Vec<ProcessSample>,
-}
-
-impl SnapshotEvent {
-    fn retained_entry_count(&self) -> usize {
-        self.processes
-            .len()
-            .saturating_add(self.external_processes.len())
-    }
-
-    fn estimated_history_bytes(&self) -> usize {
-        std::mem::size_of::<Self>()
-            .saturating_add(
-                self.processes
-                    .iter()
-                    .map(ProcessSample::estimated_history_bytes)
-                    .sum::<usize>(),
-            )
-            .saturating_add(
-                self.external_processes
-                    .iter()
-                    .map(ExternalProcess::estimated_history_bytes)
-                    .sum::<usize>(),
-            )
-    }
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct HistoryChunkEvent<'a> {
-    version: u32,
-    #[serde(rename = "type")]
-    event_type: &'static str,
-    request_id: &'a str,
-    done: bool,
-    snapshots: &'a [SnapshotEvent],
 }
 
 #[derive(Debug, Serialize)]
@@ -254,108 +142,6 @@ struct ErrorEvent {
 struct CollectorConfig {
     root_pid: u32,
     sample_interval: Option<Duration>,
-    external_processes: HashMap<u32, Option<u64>>,
-}
-
-#[derive(Default)]
-struct HistoryRecorder {
-    snapshots: VecDeque<SnapshotEvent>,
-    retained_entry_count: usize,
-    retained_bytes: usize,
-}
-
-impl HistoryRecorder {
-    fn record(&mut self, snapshot: &SnapshotEvent) {
-        self.record_with_limits(
-            snapshot,
-            MAX_HISTORY_SNAPSHOTS,
-            MAX_HISTORY_RETAINED_ENTRIES,
-            MAX_HISTORY_RETAINED_BYTES,
-        );
-    }
-
-    fn record_with_limits(
-        &mut self,
-        snapshot: &SnapshotEvent,
-        max_snapshots: usize,
-        max_retained_entries: usize,
-        max_retained_bytes: usize,
-    ) {
-        let clock_moved_backward = self
-            .snapshots
-            .back()
-            .is_some_and(|previous| previous.sampled_at_unix_ms > snapshot.sampled_at_unix_ms);
-        let mut retained = snapshot.clone();
-        retained.request_id = None;
-        self.retained_entry_count = self
-            .retained_entry_count
-            .saturating_add(retained.retained_entry_count());
-        self.retained_bytes = self
-            .retained_bytes
-            .saturating_add(retained.estimated_history_bytes());
-        self.snapshots.push_back(retained);
-        self.trim_to_limits(
-            snapshot.sampled_at_unix_ms,
-            max_snapshots,
-            max_retained_entries,
-            max_retained_bytes,
-            clock_moved_backward,
-        );
-    }
-
-    fn trim_to_limits(
-        &mut self,
-        now_ms: u64,
-        max_snapshots: usize,
-        max_retained_entries: usize,
-        max_retained_bytes: usize,
-        clock_moved_backward: bool,
-    ) {
-        if clock_moved_backward {
-            let mut future_entry_count = 0usize;
-            let mut future_bytes = 0usize;
-            self.snapshots.retain(|snapshot| {
-                let keep = snapshot.sampled_at_unix_ms <= now_ms;
-                if !keep {
-                    future_entry_count =
-                        future_entry_count.saturating_add(snapshot.retained_entry_count());
-                    future_bytes = future_bytes.saturating_add(snapshot.estimated_history_bytes());
-                }
-                keep
-            });
-            self.retained_entry_count =
-                self.retained_entry_count.saturating_sub(future_entry_count);
-            self.retained_bytes = self.retained_bytes.saturating_sub(future_bytes);
-        }
-
-        while self.snapshots.front().is_some_and(|snapshot| {
-            snapshot.sampled_at_unix_ms < now_ms.saturating_sub(HISTORY_RETENTION_MS)
-                || self.snapshots.len() > max_snapshots
-                || self.retained_entry_count > max_retained_entries
-                || self.retained_bytes > max_retained_bytes
-        }) {
-            if let Some(removed) = self.snapshots.pop_front() {
-                self.retained_entry_count = self
-                    .retained_entry_count
-                    .saturating_sub(removed.retained_entry_count());
-                self.retained_bytes = self
-                    .retained_bytes
-                    .saturating_sub(removed.estimated_history_bytes());
-            }
-        }
-    }
-
-    fn read(&self, window_ms: u64, now_ms: u64) -> Vec<SnapshotEvent> {
-        let started_at_ms = now_ms.saturating_sub(window_ms.min(HISTORY_RETENTION_MS));
-        self.snapshots
-            .iter()
-            .filter(|snapshot| {
-                snapshot.sampled_at_unix_ms >= started_at_ms
-                    && snapshot.sampled_at_unix_ms <= now_ms
-            })
-            .cloned()
-            .collect()
-    }
 }
 
 struct Collector {
@@ -382,36 +168,7 @@ impl Collector {
         self.cpu_baseline_refreshed_at = Some(Instant::now());
     }
 
-    fn process_table(&self) -> Vec<ProcessTableEntry> {
-        let mut process_table_system = System::new();
-        process_table_system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().without_tasks(),
-        );
-        let mut processes = process_table_system
-            .processes()
-            .iter()
-            .filter_map(|(pid, process)| {
-                let pid = pid.as_u32();
-                if pid == 0 {
-                    return None;
-                }
-                Some(ProcessTableEntry {
-                    pid,
-                    ppid: process.parent().map(Pid::as_u32).unwrap_or(0),
-                    name: truncate_utf8(
-                        process.name().to_string_lossy().into_owned(),
-                        MAX_PROCESS_NAME_BYTES,
-                    ),
-                })
-            })
-            .collect::<Vec<_>>();
-        processes.sort_by_key(|process| process.pid);
-        processes
-    }
-
-    fn sample(&mut self, config: &CollectorConfig, request_id: Option<String>) -> SnapshotEvent {
+    fn sample(&mut self, config: &CollectorConfig) -> SnapshotEvent {
         if let Some(delay) =
             remaining_cpu_measurement_delay(self.cpu_baseline_refreshed_at.take(), Instant::now())
         {
@@ -435,27 +192,7 @@ impl Collector {
                 (pid, ppid, process.start_time().saturating_mul(1_000))
             })
             .collect::<Vec<_>>();
-        let external_processes = config
-            .external_processes
-            .iter()
-            .filter_map(|(pid, expected_start_time_ms)| {
-                let (_, _, actual_start_time_ms) = rows
-                    .iter()
-                    .find(|(candidate_pid, _, _)| candidate_pid == pid)?;
-                matches_external_identity(*actual_start_time_ms, *expected_start_time_ms).then_some(
-                    ExternalProcess {
-                        pid: *pid,
-                        start_time_ms: Some(*actual_start_time_ms),
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        let mut roots = external_processes
-            .iter()
-            .map(|process| process.pid)
-            .collect::<HashSet<_>>();
-        roots.insert(config.root_pid);
-        let tracked = select_tracked_pids(&rows, &roots);
+        let tracked = select_tracked_pids(&rows, config.root_pid);
         let tracked_process_count = tracked.len();
         let process_details = if TWO_STAGE_PROCESS_REFRESH && !tracked.is_empty() {
             let monitor_pid = Pid::from_u32(std::process::id());
@@ -552,8 +289,6 @@ impl Collector {
                 tracked_process_count,
                 processes.len(),
             ),
-            request_id,
-            external_processes,
             processes,
         }
     }
@@ -593,16 +328,7 @@ fn remaining_cpu_measurement_delay(
         .filter(|delay| !delay.is_zero())
 }
 
-fn matches_external_identity(
-    actual_start_time_ms: u64,
-    expected_start_time_ms: Option<u64>,
-) -> bool {
-    expected_start_time_ms.is_none_or(|expected| {
-        actual_start_time_ms == expected - (expected % PROCESS_START_TIME_PRECISION_MS)
-    })
-}
-
-fn select_tracked_pids(rows: &[(u32, u32, u64)], roots: &HashSet<u32>) -> HashSet<u32> {
+fn select_tracked_pids(rows: &[(u32, u32, u64)], root_pid: u32) -> HashSet<u32> {
     let mut children_by_parent = HashMap::<u32, Vec<(u32, u64)>>::new();
     let mut start_time_by_pid = HashMap::<u32, u64>::new();
     for (pid, ppid, start_time_ms) in rows {
@@ -615,13 +341,10 @@ fn select_tracked_pids(rows: &[(u32, u32, u64)], roots: &HashSet<u32>) -> HashSe
 
     let mut tracked = HashSet::new();
     let mut visited_identities = HashSet::new();
-    let mut queue = roots
-        .iter()
-        .filter_map(|pid| {
-            start_time_by_pid
-                .get(pid)
-                .map(|start_time_ms| (*pid, *start_time_ms))
-        })
+    let mut queue = start_time_by_pid
+        .get(&root_pid)
+        .map(|start_time_ms| (root_pid, *start_time_ms))
+        .into_iter()
         .collect::<VecDeque<_>>();
 
     while let Some((pid, start_time_ms)) = queue.pop_front() {
@@ -714,14 +437,6 @@ fn spawn_input_reader() -> Receiver<Input> {
     receiver
 }
 
-fn sample_now_deadline(
-    current: Option<Instant>,
-    interval: Option<Duration>,
-    now: Instant,
-) -> Option<Instant> {
-    current.or_else(|| interval.map(|duration| now + duration))
-}
-
 fn write_event<T: Serialize>(writer: &mut impl Write, event: &T) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, event)?;
     writer.write_all(b"\n")?;
@@ -744,40 +459,6 @@ fn write_error(
             recoverable,
         },
     )
-}
-
-fn write_history(
-    writer: &mut impl Write,
-    request_id: &str,
-    snapshots: &[SnapshotEvent],
-) -> io::Result<()> {
-    if snapshots.is_empty() {
-        return write_event(
-            writer,
-            &HistoryChunkEvent {
-                version: PROTOCOL_VERSION,
-                event_type: "historyChunk",
-                request_id,
-                done: true,
-                snapshots,
-            },
-        );
-    }
-
-    let chunk_count = snapshots.len().div_ceil(HISTORY_CHUNK_SNAPSHOTS);
-    for (index, chunk) in snapshots.chunks(HISTORY_CHUNK_SNAPSHOTS).enumerate() {
-        write_event(
-            writer,
-            &HistoryChunkEvent {
-                version: PROTOCOL_VERSION,
-                event_type: "historyChunk",
-                request_id,
-                done: index + 1 == chunk_count,
-                snapshots: chunk,
-            },
-        )?;
-    }
-    Ok(())
 }
 
 fn main() -> io::Result<()> {
@@ -826,7 +507,6 @@ fn main() -> io::Result<()> {
 
     let receiver = spawn_input_reader();
     let mut collector = Collector::new();
-    let mut history = HistoryRecorder::default();
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
@@ -835,8 +515,7 @@ fn main() -> io::Result<()> {
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
             if let Some(current) = config.as_ref() {
                 if let Some(interval) = current.sample_interval {
-                    let event = collector.sample(current, None);
-                    history.record(&event);
+                    let event = collector.sample(current);
                     if streaming_enabled {
                         write_event(&mut writer, &event)?;
                     }
@@ -876,35 +555,15 @@ fn main() -> io::Result<()> {
                     Command::Configure {
                         root_pid,
                         sample_interval_ms,
-                        external_processes,
                         ..
                     } => {
                         let sample_interval = clamp_sample_interval(sample_interval_ms);
                         config = Some(CollectorConfig {
                             root_pid,
                             sample_interval,
-                            external_processes: external_processes
-                                .into_iter()
-                                .map(|process| (process.pid, process.start_time_ms))
-                                .collect(),
                         });
                         collector.prime_cpu_usage();
                         next_sample_at = sample_interval.map(|_| Instant::now());
-                    }
-                    Command::SetExternalProcesses { processes, .. } => {
-                        if let Some(current) = config.as_mut() {
-                            current.external_processes = processes
-                                .into_iter()
-                                .map(|process| (process.pid, process.start_time_ms))
-                                .collect();
-                        } else {
-                            write_error(
-                                &mut writer,
-                                "not-configured",
-                                "configure must be sent before external processes",
-                                true,
-                            )?;
-                        }
                     }
                     Command::SetSampleInterval {
                         sample_interval_ms, ..
@@ -926,52 +585,6 @@ fn main() -> io::Result<()> {
                     Command::SetStreaming { enabled, .. } => {
                         streaming_enabled = enabled;
                     }
-                    Command::SampleNow { request_id, .. } => {
-                        if let Some(current) = config.as_ref() {
-                            let event = collector.sample(current, Some(request_id));
-                            history.record(&event);
-                            write_event(&mut writer, &event)?;
-                            next_sample_at = sample_now_deadline(
-                                next_sample_at,
-                                current.sample_interval,
-                                Instant::now(),
-                            );
-                        } else {
-                            write_error(
-                                &mut writer,
-                                "not-configured",
-                                "configure must be sent before sampling",
-                                true,
-                            )?;
-                        }
-                    }
-                    Command::ProcessTable { request_id, .. } => {
-                        let event = ProcessTableEvent {
-                            version: PROTOCOL_VERSION,
-                            event_type: "processTable",
-                            request_id: &request_id,
-                            processes: collector.process_table(),
-                        };
-                        write_event(&mut writer, &event)?;
-                    }
-                    Command::ReadHistory {
-                        request_id,
-                        window_ms,
-                        ..
-                    } => {
-                        if config.is_some() {
-                            let snapshots = history.read(window_ms, unix_time_ms());
-                            write_history(&mut writer, &request_id, &snapshots)?;
-                        } else {
-                            write_error(
-                                &mut writer,
-                                "not-configured",
-                                "configure must be sent before reading history",
-                                true,
-                            )?;
-                        }
-                    }
-                    Command::Shutdown { .. } => return Ok(()),
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
