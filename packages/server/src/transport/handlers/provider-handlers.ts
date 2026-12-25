@@ -12,6 +12,7 @@ import { repoRootOrScope } from '../../git/ctx-paths'
 import type { CheckoutService } from '../../git/checkout-service'
 import { computePrInterdiff } from '../../git/interdiff'
 import { runAsync } from '../../git/exec'
+import { gitName } from '../../git/git-name'
 import { writeReviewCheckpoint } from '../../review/checkpoints'
 import { readPrGuidePatch, readPrGuideFileContents } from '../../review/pr-guide-diff'
 import { PlaneDisabledError } from '../../host/roles'
@@ -256,7 +257,7 @@ async function persistReviewCheckpoint(
   if (!checkpointBase) {
     try {
       const detail = await prIndex.pullRequest(repo, provider, number).read()
-      await runAsync('git', ['fetch', 'origin', detail.baseRef], repoRoot)
+      await runAsync('git', ['fetch', 'origin', gitName(detail.baseRef)], repoRoot)
       await runAsync('git', ['fetch', 'origin', `pull/${number}/head`], repoRoot)
       checkpointBase = await runAsync('git', ['merge-base', review.commitId, detail.baseSha], repoRoot)
     } catch {

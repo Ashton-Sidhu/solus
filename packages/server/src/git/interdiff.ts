@@ -266,7 +266,7 @@ export function anchorReviewThreads(
 async function gitDiff(cwd: string, from: string, to: string): Promise<string> {
   return runAsync(
     'git',
-    ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--no-color', '--find-renames', from, to],
+    ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--no-color', '--find-renames', '--end-of-options', from, to, '--'],
     cwd,
     { maxBuffer: MAX_DIFF_BYTES },
   )

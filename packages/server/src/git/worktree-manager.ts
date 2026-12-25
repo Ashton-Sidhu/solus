@@ -8,6 +8,7 @@ import { createLogger } from '../logger'
 import { dispatchStep } from '../execution/observability/session-emitter'
 import { gitCommitExists, gitOutputPath, runAsync, runStreamed } from './exec'
 import { GitProcessError } from './git-process'
+import { gitName } from './git-name'
 import { progressPercent } from '../execution/sessions/dispatch-repository'
 import type { StatusCardStep, StatusCardStepStatus } from '@solus/contracts/types'
 import type { WORKTREE_SETUP_STEPS } from '@solus/contracts/setup-card'
@@ -179,7 +180,7 @@ export async function createRestoredSessionWorktree(
 }
 
 export function prCheckoutBranch(prNumber: number, source: PrCheckoutSource): string {
-  return source.isFork ? `solus/pr-${prNumber}` : source.headRef
+  return source.isFork ? `solus/pr-${prNumber}` : gitName(source.headRef)
 }
 
 export async function fetchPrHead(
@@ -350,7 +351,7 @@ export async function createWorktree(
   const startedAt = Date.now()
   throwIfAborted(options.signal)
   const targetBranchStartedAt = Date.now()
-  const targetBranch = baseBranch || await dispatchStep<string>(
+  const targetBranch = gitName(baseBranch || await dispatchStep<string>(
     'default_branch',
     { projectPath, fn: 'getDefaultBranch', file: 'worktree-manager.ts' },
     async (annotate) => {
@@ -358,7 +359,7 @@ export async function createWorktree(
       annotate({ defaultBranch: resolved })
       return resolved
     },
-  )
+  ))
   const targetBranchMs = Date.now() - targetBranchStartedAt
   throwIfAborted(options.signal)
   const startPointStartedAt = Date.now()
@@ -492,7 +493,7 @@ function worktreeStartPoint(projectPath: string, targetBranch: string, options: 
 }
 
 async function worktreeBranch(projectPath: string, options: CreateWorktreeOptions, namer: Awaited<ReturnType<typeof resolveWorktreeBranchNamer>>): Promise<string> {
-  if (options.branch) return options.branch.name
+  if (options.branch) return gitName(options.branch.name)
   const branchId = randomBytes(4).toString('hex')
   const generatedBranch = options.generatedName ? generatedWorktreeBranchName(options.generatedName, namer, branchId) : null
   return availableBranchName(projectPath, generatedBranch ?? initialWorktreeBranchName(namer, branchId))
@@ -633,7 +634,7 @@ export async function syncWithOrigin(
 
   try {
     if (gitContext.worktreePath) {
-      await runAsync('git', ['pull', '--no-edit', 'origin', gitContext.targetBranch], cwd)
+      await runAsync('git', ['pull', '--no-edit', 'origin', gitName(gitContext.targetBranch)], cwd)
       log.info('worktree_synced_with_origin', { targetBranch: gitContext.targetBranch })
     } else {
       await runAsync('git', ['pull', '--no-edit'], cwd)
@@ -697,6 +698,7 @@ export async function recreateMissingWorktree(checkout: GitCheckout): Promise<Gi
 }
 
 export async function checkOutMissingWorktree(repoRoot: string, branch: string, worktreePath: string): Promise<void> {
+  gitName(branch)
   const recreateFailed = (error: Error): never => {
     log.error('worktree_recreate_failed', { worktreePath, branch, error: error.message })
     throw new Error(`Could not recreate the worktree for branch '${branch}' at ${worktreePath}.`)
@@ -805,6 +807,8 @@ export async function fetchAndCheckoutPr(
   baseRef: string,
   source: PrCheckoutSource & { diffBaseSha?: string },
 ): Promise<PrWorktree> {
+  gitName(baseRef)
+  if (source.diffBaseSha) gitName(source.diffBaseSha)
   const { branch, headSha } = await fetchPrHead(projectPath, prNumber, source)
   const worktreePath = worktreePathFor(projectPath, `pr-${prNumber}`)
 

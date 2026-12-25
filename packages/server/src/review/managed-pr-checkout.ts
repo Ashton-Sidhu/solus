@@ -143,11 +143,16 @@ async function materializeManagedPrCheckout(
 
 const preparations = new Map<string, Promise<PrCheckoutContext>>()
 
-export function ensureManagedPrCheckout(
+const COMMIT = /^[a-f0-9]{40,64}$/i
+
+export async function ensureManagedPrCheckout(
   repo: RepoRef,
   target: PrTarget,
   options: ManagedPrCheckoutOptions = {},
 ): Promise<PrCheckoutContext> {
+  if (!COMMIT.test(target.baseSha) || !COMMIT.test(target.headSha)) {
+    throw new Error('The guide does not have a valid commit comparison. Regenerate it.')
+  }
   const key = managedPrCheckoutPath(repo, target, options.root)
   const current = preparations.get(key)
   if (current) return current

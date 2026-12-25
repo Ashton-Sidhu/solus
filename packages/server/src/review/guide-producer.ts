@@ -56,7 +56,7 @@ export async function resolveTargetBase(ctx: Pick<IpcContext, 'session'>, review
   if (target.kind === 'branch' && target.targetBranch) {
     const workTree = reviewCheckout(ctx) ?? review.repoRoot
     try {
-      branchBase = await runAsync('git', ['merge-base', target.targetBranch, 'HEAD'], workTree)
+      branchBase = await runAsync('git', ['merge-base', '--end-of-options', target.targetBranch, 'HEAD'], workTree)
     } catch (error) {
       log.warn('review_merge_base_failed', { targetBranch: target.targetBranch, error: String(error) })
     }
@@ -73,7 +73,7 @@ export async function changeSnapshotFor(
 ): Promise<{ patch: string | null; changeFingerprint: string }> {
   try {
     const diff = target.scope === 'pr' && target.head
-      ? { patch: await runAsync('git', ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', target.base, target.head, '--'], workTree, { maxBuffer: 50 * 1024 * 1024, raw: true }) }
+      ? { patch: await runAsync('git', ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--end-of-options', target.base, target.head, '--'], workTree, { maxBuffer: 50 * 1024 * 1024, raw: true }) }
       : await getEpisodeDiff(workTree, review.repoRoot, target.base)
     const patch = diff.patch.trim() ? diff.patch : ''
     return { patch, changeFingerprint: fingerprintReviewPatch(patch) }

@@ -7,6 +7,7 @@ import type { AgentTool } from '../execution/agents/tools/agent-tool'
 import type { WritingBackend } from '../execution/agents/writing-backend'
 import type { TextGenerator } from '../execution/agents/text-generator'
 import { runAsync } from './exec'
+import { gitName } from './git-name'
 import { GitProcessError } from './git-process'
 
 const log = createLogger('PullRequestAuthoring', 'pull-request-authoring.ts')
@@ -48,7 +49,7 @@ function limit(value: string, max: number): string {
 }
 
 async function resolveBaseRef(cwd: string, baseBranch: string): Promise<string> {
-  const remoteRef = `origin/${baseBranch}`
+  const remoteRef = `origin/${gitName(baseBranch)}`
   const exists = await runAsync('git', ['rev-parse', '--verify', remoteRef], cwd).then(
     () => true,
     () => false,

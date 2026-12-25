@@ -3,12 +3,8 @@ import { runAsync } from '../git/exec'
 import { ensureManagedPrCheckout } from './managed-pr-checkout'
 
 type GuideRevision = Pick<PrDiffRequest, 'number' | 'baseSha' | 'headSha'>
-const SHA = /^[a-f0-9]{40,64}$/i
 
 async function guideCheckout(repo: RepoRef, request: GuideRevision): Promise<string> {
-  if (!SHA.test(request.baseSha) || !SHA.test(request.headSha)) {
-    throw new Error('The guide does not have a valid commit comparison. Regenerate it.')
-  }
   const checkout = await ensureManagedPrCheckout(repo, { kind: 'pr', ...repo, ...request })
   return checkout.worktreePath
 }

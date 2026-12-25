@@ -8,6 +8,7 @@ import type {
 } from '@solus/contracts/types'
 import type { PullRequest } from '@solus/contracts/providers'
 import { runAsync } from './exec'
+import { gitName } from './git-name'
 import { currentIdentity } from '../connection-credentials/acting-scope'
 import { toRootRelativePath } from '../paths'
 import { authorPullRequest, type PullRequestWriter } from './pull-request-authoring'
@@ -191,6 +192,8 @@ async function runGitActionUnlocked(
   const cwd = gitContext.worktreePath || workingDirectory
   const initialBranch = gitContext.branch
   if (!initialBranch) throw new Error('Cannot run a Git action from detached HEAD.')
+  gitName(initialBranch)
+  gitName(gitContext.targetBranch)
 
   const commitRequested = wantsCommit(request.action)
   const pullRequestRequested = wantsPullRequest(request.action)

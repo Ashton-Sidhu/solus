@@ -1,13 +1,14 @@
 import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import { z } from 'zod'
 import { sessionStarterSchema } from '@solus/contracts/session-starter'
+import { gitNameSchema } from '../../git/git-name'
 
 
 const turnSnapshotSchema = z.object({
   index: z.number(),
-  fromTreeSha: z.string(),
-  toTreeSha: z.string(),
-  sha: z.string(),
+  fromTreeSha: gitNameSchema,
+  toTreeSha: gitNameSchema,
+  sha: gitNameSchema,
   timestamp: z.number(),
   partial: z.boolean(),
   userMessagePreview: z.string(),
@@ -45,7 +46,7 @@ const repositorySchema = z.object({
   working: z.boolean(),
   repositoryKey: z.string().nullable(),
   remoteUrl: z.string().nullable(),
-  baseSha: z.string(),
+  baseSha: gitNameSchema,
   ownsWorktree: z.boolean(),
   sessionPaths: z.object({ turnPaths: z.array(z.string()), sessionChangedFiles: z.array(z.string()) }),
 })
@@ -54,13 +55,13 @@ const unchangedMemberSchema = z.object({
   name: z.string().min(1),
   repositoryKey: z.string().nullable(),
   remoteUrl: z.string().nullable(),
-  branch: z.string().nullable(),
-  headSha: z.string().nullable(),
+  branch: gitNameSchema.nullable(),
+  headSha: gitNameSchema.nullable(),
 })
 
 const repositoryCodeSchema = z.object({
   repository: z.string(),
-  head: z.object({ sha: z.string().nullable(), branch: z.string().nullable() }),
+  head: z.object({ sha: gitNameSchema.nullable(), branch: gitNameSchema.nullable() }),
   snapshots: z.array(turnSnapshotSchema),
   bundle: codeBundleSchema.nullable(),
 })
@@ -76,10 +77,10 @@ const turnSchema = z.object({
 
 const checkpointCodeSchema = z.object({
   repository: z.string(),
-  head: z.object({ sha: z.string().nullable(), branch: z.string().nullable() }),
-  treeSha: z.string(),
-  indexTreeSha: z.string().optional(),
-  commit: z.string(),
+  head: z.object({ sha: gitNameSchema.nullable(), branch: gitNameSchema.nullable() }),
+  treeSha: gitNameSchema,
+  indexTreeSha: gitNameSchema.optional(),
+  commit: gitNameSchema,
   bundle: codeBundleSchema.nullable(),
 })
 

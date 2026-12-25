@@ -10,6 +10,7 @@ import type { GitCheckout, GitCheckoutBranchResult } from '@solus/contracts/type
 import type { Actor } from '../../admission/actor'
 import type { CheckoutService } from '../../git/checkout-service'
 import { gitOutputPath, runAsync } from '../../git/exec'
+import { gitName } from '../../git/git-name'
 import { resolveRepoRoot } from '../../git/git-helpers'
 import { findTaskFolderContaining } from '../../git/task-folder-store'
 import { getDefaultBranch, getWorkingBranch } from '../../git/worktree-manager'
@@ -324,7 +325,7 @@ export class WorktreeMover {
     const holder = start.checkouts.find((checkout) => checkout.branch === wanted)
     const exists = !!holder || await refExists(projectFolder, `refs/heads/${wanted}`)
     if (exists && request.baseBranch) return { refusal: `${wanted} already exists, so base_branch does not apply.` }
-    const sessionTarget = this.runtime.getGitContext(request.sessionId)?.targetBranch || await getDefaultBranch(projectFolder)
+    const sessionTarget = gitName(this.runtime.getGitContext(request.sessionId)?.targetBranch || await getDefaultBranch(projectFolder))
     const freeing = holder ? this.freeBranch(request, start, holder, wanted, sessionTarget) : []
     if ('refusal' in freeing) return freeing
     const base = request.baseBranch || sessionTarget
