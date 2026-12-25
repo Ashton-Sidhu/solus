@@ -51,7 +51,9 @@
   let composerRef: ReturnType<typeof PromptComposer> | null = $state(null)
   let menuOpen = $state(false)
   let triggerEl: HTMLButtonElement | null = $state(null)
-  const sess = $derived(session.sessionFor(session.activeTabId))
+  const planSessionId = $derived(session.planStore.plans[planId]?.sessionId)
+  const tabId = $derived((planSessionId && session.tabIdForSession(planSessionId)) || session.activeTabId)
+  const sess = $derived(session.sessionFor(tabId))
   const hasGit = $derived(!!checkoutGit(sess?.run))
   const alreadyInWorktree = $derived(!!checkoutGit(sess?.run)?.worktreePath)
   let useWorktree = $state(false)
@@ -80,7 +82,7 @@
   function handleApprove(mode: PlanApprovalMode) {
     menuOpen = false
     const picked = composerRef?.payload()
-    const current = statusBar.ctxFor(session.activeTabId)
+    const current = statusBar.ctxFor(tabId)
     const modelChanged = picked
       && !!picked.modelId
       && (picked.provider !== current.activeAgent || picked.modelId !== (current.model || null))
@@ -123,7 +125,7 @@
     bind:this={composerRef}
     bind:value={actionComment}
     bind:collapsed
-    tabId={session.activeTabId}
+    {tabId}
     workingDirectory={checkoutPlace(sess?.run)?.path}
     menuPlacement="up"
     placeholder={hasKeyboard ? `Add a note… (${keys.note})` : "Add a note…"}

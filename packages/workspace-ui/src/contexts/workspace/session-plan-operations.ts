@@ -10,8 +10,18 @@ import { checkoutGit, chooseStart, runDirectoryName, runHost } from './run-locat
 import { HostPolicies, type WorkPolicy } from '@solus/contracts/host-policies'
 
 
-function resolvePlanTabId(ctx: WorkspaceContext, plan: Plan): string {
-  return findOpenTabForSession(plan.sessionId, ctx.tabs, ctx.sessions.byId, ctx.tabOrder) ?? ctx.activeTabId
+async function openPlanSession(ctx: WorkspaceContext, plan: Plan): Promise<string | null> {
+  const openTab = findOpenTabForSession(plan.sessionId, ctx.tabs, ctx.sessions.byId, ctx.tabOrder)
+  if (openTab) return openTab
+  const serverId = ctx.planStore.hostFor(plan.id)
+  try {
+    const tabId = serverId ? await ctx.revealSession(plan.sessionId, serverId) : null
+    if (tabId) return tabId
+  } catch (error) {
+    if (!(error instanceof SessionUnavailableError)) throw error
+  }
+  ctx.notifySessionUnavailable(undefined, { keepsPlan: true })
+  return null
 }
 
 export function clearPlanWaiting(ctx: WorkspaceContext, sessionId: string): void {
@@ -117,7 +127,8 @@ export async function approvePlanWithModel(
   const plan = ctx.planStore.plans[planId]
   if (!plan) return
 
-  const tabId = resolvePlanTabId(ctx, plan)
+  const tabId = await openPlanSession(ctx, plan)
+  if (!tabId) return
   const session = ctx.sessionFor(tabId)
   const tab = ctx.tabs[tabId]
   if (!session || !tab) return
@@ -197,7 +208,7 @@ export async function approvePlanWithModel(
     ...(opts.planRefs ?? []).filter((r) => r.planId !== planId),
   ]
   prompt.workRefs = opts.workRefs ? [...opts.workRefs] : []
-  ctx.dispatch.sendMessage(message)
+  ctx.dispatch.sendMessage(message, undefined, tabId)
   track('plan_approved', { mode })
   requestConversationScrollToBottom(tabId)
 }
@@ -206,7 +217,8 @@ export async function rejectPlan(ctx: WorkspaceContext, planId: string, comment?
   if (ctx.planStore.previewDescriptor && !await resumeFromPreview(ctx)) return
   const plan = ctx.planStore.plans[planId]
   if (!plan) return
-  const tabId = resolvePlanTabId(ctx, plan)
+  const tabId = await openPlanSession(ctx, plan)
+  if (!tabId) return
   const session = ctx.sessionFor(tabId)
   const sessionIsLive = !!plan.questionId && !!plan.options?.length
     && (session?.status === 'running' || session?.status === 'awaiting_plan' || session?.status === 'awaiting_input')

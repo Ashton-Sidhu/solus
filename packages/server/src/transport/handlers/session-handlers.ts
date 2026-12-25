@@ -604,10 +604,13 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     return sessionRuntime.resetSession(ctx)
   })
 
-  server.register('acceptPlan', (args, handlerCtx) => {
+  server.register('acceptPlan', async (args, handlerCtx) => {
     const [ctx, request] = args
     log.info('rpc_accept_plan', { sessionId: ctx.session.sessionId, planId: request.planId, provider: request.provider ?? null })
-    return sessionRuntime.acceptPlan(ctx, request, handlerCtx.actor)
+    const accepted = await sessionRuntime.acceptPlan(ctx, request, handlerCtx.actor)
+    // The client sends the implementation prompt on this reply. A reset status that arrives later withdraws that prompt.
+    if (handlerCtx.clientId) await deps.clientEvents?.delivered(handlerCtx.clientId)
+    return accepted
   })
 
   server.register('forkSessionFromResponse', async ([input], handlerCtx) => {
