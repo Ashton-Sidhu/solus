@@ -18,7 +18,6 @@ internal enum class ActivityPhase(
   val action: String,
   val color: Int
 ) {
-  STARTING("Connecting", "Starting", "Working", "Open", R.color.agent_activity_working),
   RUNNING("Working", "Working", "Working", "Open", R.color.agent_activity_working),
   APPROVAL(
     "Approval",
@@ -33,13 +32,6 @@ internal enum class ActivityPhase(
     "Answer",
     "Answer",
     R.color.agent_activity_input
-  ),
-  STALE(
-    "Waiting",
-    "Waiting for an update",
-    "Waiting",
-    "Open",
-    R.color.agent_activity_waiting
   ),
   COMPLETED(
     "Done",
@@ -75,11 +67,9 @@ internal fun activityRows(data: Map<String, String>) = (0..4).mapNotNull {
 
 internal fun activityPhase(data: Map<String, String>, rows: List<ActivityRow>): ActivityPhase? =
   when (data["activity_phase"]?.takeIf { it.isNotBlank() }) {
-    "starting" -> ActivityPhase.STARTING
     "running" -> ActivityPhase.RUNNING
     "waiting_for_approval" -> ActivityPhase.APPROVAL
     "waiting_for_input" -> ActivityPhase.INPUT
-    "stale" -> ActivityPhase.STALE
     "completed" -> ActivityPhase.COMPLETED
     "failed" -> ActivityPhase.FAILED
     else -> rows.firstOrNull()?.let { ActivityPhase.forStatus(it.status) }
@@ -126,8 +116,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
   fun applyTo(builder: NotificationCompat.Builder, context: Context) {
     val tint = phase?.let { ContextCompat.getColor(context, it.color) }
     if (tint != null) builder.setColor(tint)
-    val tintedSummary = tint != null && rows.size > 1 && phase != ActivityPhase.RUNNING &&
-      phase != ActivityPhase.STARTING
+    val tintedSummary = tint != null && rows.size > 1 && phase != ActivityPhase.RUNNING
     builder.setContentTitle(if (tintedSummary) tinted(summary, tint!!) else summary)
     if (rows.size > 1) {
       builder.setSubText(

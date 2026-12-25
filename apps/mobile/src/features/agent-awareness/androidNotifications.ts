@@ -21,7 +21,6 @@ export interface AndroidActivityData {
 }
 
 interface AndroidAgentNotifications {
-  setThreadOnScreen?(path: string | null): void;
   hasLocalActivity?(): boolean;
   updateLocalActivity?(scheme: string, data: AndroidActivityData): void;
   endLocalActivity?(): void;
@@ -36,10 +35,6 @@ const native =
 function appScheme(): string {
   const scheme = Constants.expoConfig?.scheme;
   return (Array.isArray(scheme) ? scheme[0] : scheme) ?? "t3code";
-}
-
-export function setAndroidThreadOnScreen(path: string | null): void {
-  native?.setThreadOnScreen?.(path);
 }
 
 export function supportsAndroidLiveUpdateSettings(): boolean {
