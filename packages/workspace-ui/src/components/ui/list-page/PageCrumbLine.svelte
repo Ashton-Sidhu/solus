@@ -1,13 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import {
-    PanelLeft as SidebarSimpleIcon,
     RotateCw as ArrowClockwiseIcon,
     X as XIcon,
   } from "@lucide/svelte";
   import { PAGE_SOFT_ICON_BTN } from "../../../lib/page-chrome";
   import { navPageSpec, type NavPage } from "../../../lib/page-nav";
-  import { frameChrome } from "../../layout/frame-chrome.store.svelte";
   import { syncLabel } from "./list-page";
 
   interface Props {
@@ -48,22 +46,6 @@
 </script>
 
 <div class="flex w-full min-w-0 items-center gap-2 text-workspace-chrome">
-  {#if frameChrome.openNavigationDrawer}
-    <button
-      type="button"
-      class="relative -ml-1.5 hidden size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-foreground active:bg-[var(--wash-2)] @max-[30rem]/pane:flex [-webkit-tap-highlight-color:transparent]"
-      onclick={frameChrome.openNavigationDrawer}
-      aria-label="Open navigation"
-    >
-      <SidebarSimpleIcon size={19} />
-      {#if frameChrome.navigationHasUnseen}
-        <span
-          class="absolute top-1.5 right-1.5 size-[7px] rounded-full bg-primary shadow-[0_0_0_2px_var(--background)]"
-          aria-hidden="true"
-        ></span>
-      {/if}
-    </button>
-  {/if}
 
   <nav
     class="flex min-w-0 shrink items-center gap-0.5 @max-[30rem]/pane:flex-1 @max-[30rem]/pane:gap-2"

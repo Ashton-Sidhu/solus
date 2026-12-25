@@ -12,17 +12,12 @@
   import { Button } from "../button";
   import CopyButton from "../CopyButton.svelte";
   import ParentPageCrumb from "./ParentPageCrumb.svelte";
-  import type { SubPageStepper, SubPageTrailSegment } from "./list-page";
-  import {
-    SUB_PAGE_CRUMB_BTN,
-    SUB_PAGE_CRUMB_TEXT,
-  } from "./sub-page-styles";
+  import type { SubPageStepper } from "./list-page";
   import { underStrip } from "../lib/pane-strip";
 
   interface Props {
     page: NavPage;
     onOpenPage?: () => void;
-    trail?: SubPageTrailSegment[];
     leaf?: string;
     leafTitle?: string;
     leafControl?: Snippet;
@@ -44,7 +39,6 @@
   let {
     page,
     onOpenPage,
-    trail = [],
     leaf,
     leafTitle,
     leafControl,
@@ -81,23 +75,8 @@
     : 'pr-[max(0.875rem,var(--solus-pane-chrome-inset,0px))]'}"
 >
   <nav class="flex min-w-0 shrink items-center" aria-label="Location">
-    {#if clearsWindowControls}
-    {#if onOpenPage}
+    {#if clearsWindowControls && onOpenPage}
       <ParentPageCrumb {page} onOpen={onOpenPage} />
-    {/if}
-    {#each trail as segment (segment.label)}
-      {#if segment.onOpen}
-        <button type="button" class={SUB_PAGE_CRUMB_BTN} onclick={segment.onOpen}>
-          {segment.label}
-        </button>
-      {:else}
-        <span class={SUB_PAGE_CRUMB_TEXT}>{segment.label}</span>
-      {/if}
-      <span
-        class="shrink-0 px-[3px] text-muted-foreground opacity-30"
-        aria-hidden="true">/</span
-      >
-    {/each}
     {/if}
     {#if leafControl}
       {@render leafControl()}

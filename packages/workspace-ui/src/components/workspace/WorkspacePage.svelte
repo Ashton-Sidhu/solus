@@ -9,7 +9,6 @@
     ChevronRight as CaretRightIcon,
     MessagesSquare as SharedSessionsIcon,
     Plus as PlusIcon,
-    PanelLeft as SidebarSimpleIcon,
     Users as SharedIcon,
   } from "@lucide/svelte";
   import type { WorkListing } from "../../contexts/works/works.store.svelte";
@@ -24,7 +23,6 @@
     sharesStore,
   } from "../../contexts";
   import { blurActiveTextInputOnMobile } from "../../lib/inputFocus";
-  import { toasts } from "../../lib/toasts";
   import { liveSessionTitle } from "../../lib/sessionUtils";
   import { SessionUnavailableError } from "../../contexts/workspace/session-errors";
   import {
@@ -33,7 +31,6 @@
   } from "../../lib/keybindings/use-keybinding.svelte";
   import { PAGE_PRIMARY_BTN, PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
   import { PageCrumbLine, syncStamp } from "../ui/list-page";
-  import { frameChrome } from "../layout/frame-chrome.store.svelte";
   import PageEmpty from "../ui/PageEmpty.svelte";
   import WorkspaceAppsTab from "./WorkspaceAppsTab.svelte";
   import WorkspaceFilterControls from "./WorkspaceFilterControls.svelte";
@@ -535,22 +532,6 @@
       <div class="flex min-w-0 flex-1 flex-col">
         {#if stacked}
           <div class="flex h-[60px] shrink-0 items-center gap-1.5 px-2.5">
-            {#if frameChrome.openNavigationDrawer}
-              <button
-                type="button"
-                class="relative flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-foreground active:bg-[var(--wash-2)] [-webkit-tap-highlight-color:transparent]"
-                onclick={frameChrome.openNavigationDrawer}
-                aria-label="Open navigation"
-              >
-                <SidebarSimpleIcon size={19} />
-                {#if frameChrome.navigationHasUnseen}
-                  <span
-                    class="absolute top-1.5 right-1.5 size-[7px] rounded-full bg-primary shadow-[0_0_0_2px_var(--background)]"
-                    aria-hidden="true"
-                  ></span>
-                {/if}
-              </button>
-            {/if}
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="text-base/[1.15] font-semibold tracking-[-0.016em]">Workspace</span>
               <span class="flex items-center gap-[7px] text-xs text-muted-foreground">
@@ -674,7 +655,7 @@
                 Docs and artifacts from every project land here.
                 {#snippet actions()}
                   <button type="button" class={PAGE_PRIMARY_BTN} onclick={() => createNew("doc")}>
-                    <PlusIcon size={13} weight="bold" />
+                    <PlusIcon size={13} />
                     <span>New document</span>
                   </button>
                 {/snippet}
