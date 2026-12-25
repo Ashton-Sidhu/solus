@@ -1,53 +1,29 @@
 import { useNavigation } from "@react-navigation/native";
 import { useApp, useListened } from "@solus-mobile/app/app-context";
 import { useFeedOpen } from "@solus-mobile/features/conversation/feed/use-feed";
-import type { ChangesRow } from "@solus-mobile/features/conversation/feed/feed-rows";
+import type { ChangesRow, TurnLink } from "@solus-mobile/features/conversation/feed/feed-rows";
 import { artifactChip } from "@solus/client-core/session-artifact-chips";
 import { sessionTurnDiffText } from "@solus/client-core/session-cloud-read-text";
-import type { SessionArtifact } from "@solus/contracts/session-artifacts";
-import type { SessionPullRequestLink } from "@solus/contracts/session-pull-requests";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
-import { useOpenPullRequest } from "../../../native/useOpenPullRequest";
 import { listedIssueParams } from "../../issues/issueParams";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
-import { LinkedPullRequestRow, linkedPullRequestKey } from "../LinkedPullRequestList";
 import { DocumentCard } from "./WorkCards";
 import { useFeedRowScope } from "./feed-row-scope";
 import type { MessageRowEnvironment } from "./message-environment";
-
-export function PullRequestCards({ links }: { links: readonly SessionPullRequestLink[] }) {
-  const open = useOpenPullRequest();
-  return (
-    <View className="my-1 overflow-hidden rounded-xl border border-border bg-card">
-      {links.map((link, index) => (
-        <LinkedPullRequestRow
-          key={linkedPullRequestKey(link)}
-          link={link}
-          separator={index < links.length - 1}
-          actions={null}
-          openPullRequest={open}
-        />
-      ))}
-    </View>
-  );
-}
 
 export function TurnLinks({
   artifacts,
   env,
 }: {
-  artifacts: readonly SessionArtifact[];
+  artifacts: readonly TurnLink[];
   env: MessageRowEnvironment;
 }) {
   const { hostId } = useFeedRowScope();
   const selectDetail = useSelectWorkspaceDetail();
-  const links = artifacts.flatMap((item) => (item.kind === "pull-request" ? [item.link] : []));
   return (
     <View className="gap-1 py-1">
-      {links.length > 0 && <PullRequestCards links={links} />}
       {artifacts.map((item, index) => {
-        if (item.kind === "pull-request") return null;
         if (item.kind === "work")
           return (
             <DocumentCard

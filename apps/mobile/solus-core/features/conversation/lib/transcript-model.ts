@@ -7,7 +7,7 @@ import { toolCallCode } from '@solus/client-core/tool-call-code'
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import { EMPTY_HISTORY_META, historyMetaAfterPage, type HistoryMeta } from './history-meta'
 import { backgroundCommandWake } from '@solus/client-core/background-command-wake'
-import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
+import type { Activity } from '@solus/contracts/activity'
 import type { SessionFolder } from '@solus/contracts/projects'
 import type { User } from '@solus/contracts/user'
 import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, RateLimitInfo, RequestExpiry, SessionStatus, ToolProgress, WireNormalizedEvent } from '@solus/contracts/types'
@@ -275,7 +275,6 @@ export class TranscriptModel {
           child.noteOrder('append')
         })
       } else if (row.role === 'tool_result') this.applyHistoryResult(row)
-      else if (row.activity?.kind === 'worktree_offer_decided') this.setWorktreeOfferResolution(row.activity.offerId, row.activity.resolution)
       else {
         const result = row.toolId ? resultsByTool.get(row.toolId) : undefined
         const item = fromHistoryRow(row, row.messageId ?? this.mintId('h'), this.sessionId, this.agentCards)
@@ -829,12 +828,6 @@ export class TranscriptModel {
     }
   }
 
-  setWorktreeOfferResolution(offerId: string, resolution: WorktreeOfferResolution): void {
-    for (const [id, item] of this.items) {
-      if (item.kind === 'worktree_offer' && item.offerId === offerId) this.replace({ ...item, resolution }, id)
-    }
-  }
-
   takeChanges(): TranscriptChanges {
     const changes = { items: [...this.changedItems], order: this.orderChange, meta: this.metaChanged }
     this.changedItems.clear()
@@ -960,7 +953,6 @@ export class TranscriptModel {
   }
 
   private applyActivity(activity: Activity): void {
-    if (activity.kind === 'worktree_offer_decided') return this.setWorktreeOfferResolution(activity.offerId, activity.resolution)
     const item = activityItem(activity)
     if (!item || this.items.has(item.id)) return
     this.finishStream()

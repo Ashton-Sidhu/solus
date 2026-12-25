@@ -70,14 +70,14 @@ export const LinkedPullRequestRow = memo(function LinkedPullRequestRow(props: {
   readonly link: SessionPullRequestLink;
   readonly separator: boolean;
   readonly openPullRequest: (url: string) => Promise<boolean>;
-  readonly actions: LinkedPullRequestActions | null;
+  readonly actions: LinkedPullRequestActions;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const { link } = props;
   const snapshot = link.snapshot;
   const status = snapshot ? pullRequestStatus({ state: snapshot.state, isDraft: snapshot.draft }, messages) : null;
-  const watching = isOpenPullRequestLink(link) && (props.actions?.isWatching(link) ?? link.watch !== undefined);
+  const watching = isOpenPullRequestLink(link) && props.actions.isWatching(link);
   const repository = shownRepository(link.repository);
   const title = snapshot?.title ?? (link.title || gt("Waiting for host state"));
   const metaLineHeight = useScaledTextRole("label").lineHeight * useWindowDimensions().fontScale;
@@ -92,7 +92,7 @@ export const LinkedPullRequestRow = memo(function LinkedPullRequestRow(props: {
       ]
         .filter(Boolean)
         .join(", ")}
-      accessibilityHint={props.actions ? gt("Touch and hold for actions.") : undefined}
+      accessibilityHint={gt("Touch and hold for actions.")}
       onPress={() => {
         void props.openPullRequest(link.url).then((opened) => {
           if (!opened) Dialog.alert(gt("Unable to open PR"), gt("The pull request could not be opened."));
@@ -141,7 +141,6 @@ export const LinkedPullRequestRow = memo(function LinkedPullRequestRow(props: {
     </Pressable>
   );
   const actions = props.actions;
-  if (actions === null) return row;
   return (
     <Menu
       shouldOpenOnLongPress

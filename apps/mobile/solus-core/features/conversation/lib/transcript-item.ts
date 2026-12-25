@@ -2,7 +2,7 @@ import type { BackgroundCommandWake } from '@solus/client-core/background-comman
 import type { BrowserRecordingRef, BrowserSnapshotRef } from '@solus/contracts/browser-types'
 import type { ReviewGuideTarget } from '@solus/contracts/review'
 import type { ReviewState } from './direct-review'
-import type { Activity, WorktreeOfferResolution } from '@solus/contracts/activity'
+import type { Activity } from '@solus/contracts/activity'
 import type { McpAppReference } from '@solus/contracts/mcp-apps'
 import type { User } from '@solus/contracts/user'
 import type { AutomationTrigger, ContextCompaction, PermissionOption, PromptDelivery, PromptSender, PromptVia, QuestionAnswer, StatusCardState, WorkType } from '@solus/contracts/types'
@@ -53,15 +53,6 @@ type TranscriptContent =
       options: PermissionOption[]
       decision: 'pending' | 'accepted' | 'rejected' | 'earlier'
     }
-  | {
-      kind: 'worktree_offer'
-      id: string
-      activity: Extract<Activity, { kind: 'worktree_offered' }>
-      offerId: string
-      path: string
-      branch: string | null
-      resolution: WorktreeOfferResolution | null
-    }
   | { kind: 'handoff'; id: string; activity: AgentSwitch }
   | { kind: 'fork'; id: string; activity: Extract<Activity, { kind: 'forked' }> }
   | { kind: 'setup'; id: string; card: StatusCardState }
@@ -73,11 +64,11 @@ export function activityItem(activity: Activity): TranscriptItem | null {
     case 'mcp_app': return { kind: 'mcp_app', id, activity, activityId: activity.id, sessionId: activity.subject.id, app: activity.app }
     case 'browser_captured': return { kind: 'browser_snapshot', id, snapshot: activity.snapshot, timestamp: activity.at }
     case 'browser_recorded': return { kind: 'browser_recording', id, recording: activity.recording, timestamp: activity.at }
-    case 'worktree_offered': return { kind: 'worktree_offer', id, activity, offerId: activity.id, path: activity.path, branch: activity.branch ?? null, resolution: activity.resolution ?? null }
     case 'forked': return { kind: 'fork', id, activity }
     case 'agent_switched': return { kind: 'handoff', id, activity }
     case 'seat_needed':
     case 'prompt_sent':
+    case 'worktree_offered':
     case 'worktree_offer_decided': return null
     default: return { kind: 'activity', id, activity }
   }

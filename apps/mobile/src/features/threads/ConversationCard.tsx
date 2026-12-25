@@ -10,7 +10,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { browserSnapshotLabel } from "@solus/client-core/browser-snapshot-label";
 import { handoffDividerText } from "@solus-mobile/features/conversation/lib/provider-handoff";
 import { ThreadMcpApp } from "@solus-mobile/features/threads/ThreadMcpApp";
-import { WorktreeOfferCard } from "@solus-mobile/features/threads/WorktreeOfferCard";
 import { AppText } from "../../components/ui/AppText";
 import { conversationImageSource } from "./ConversationMedia";
 import { TranscriptQuestion } from "./RequestCards";
@@ -92,8 +91,6 @@ export function ConversationCard({ store, item }: { store: ConversationStore; it
       return <TranscriptQuestion store={store} question={item.question} />;
     case "plan":
       return <PlanCard store={store} plan={item} history />;
-    case "worktree_offer":
-      return <WorktreeOfferCard store={store} offer={item} />;
     case "setup": {
       const card = syncSetupCardView(item.card, sessionSyncNames(store));
       return (

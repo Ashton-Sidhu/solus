@@ -1,12 +1,10 @@
-import { turnReplyCards, type TurnReplyCards } from '@solus/client-core/turn-reply-cards'
 import { snapshotInWindow } from '@solus/client-core/turn-snapshot'
 import { turnArtifacts } from '@solus/client-core/session-artifact-chips'
-import { pullRequestKey } from '@solus/client-core/reply-pull-requests'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import { hasVisibleTurnBody, itemKey, needsLiveRow, turnDurationMs, visibleTurnBody, type GroupedItem, type Turn } from '@solus/client-core/conversation-turns'
 import type { FeedEntry } from './feed-entry'
-import { isWorkLogRow, LIVE_ACTIVITY_ROW_KEY, sameRow, type FeedRow, type ToolCallVisibility } from './feed-rows'
+import { isWorkLogRow, LIVE_ACTIVITY_ROW_KEY, sameRow, type FeedRow, type ToolCallVisibility, type TurnLink } from './feed-rows'
 
 export type FeedTurn = Turn<FeedEntry>
 
@@ -92,7 +90,6 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   const expanded = !deferredIds.length && context.isOpen(key, expandFailedTurn(turn, isLast))
   const { activity, body, terminal } = turnContent(turn, context.visibility, expanded)
   const { artifacts } = context.resources
-  const cards = turnReplyCards(turn, artifacts, nextStartedAt)
   const append = (item: GroupedItem<FeedEntry>) => {
     const id = itemKey(item)
     switch (item.kind) {
@@ -119,7 +116,7 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
         return
       case 'assistant':
         rows.push({ kind: 'assistant', key: id, itemId: item.message.id, start: item.start, end: item.end,
-          turnKey: key, isTerminal: item === terminal, segments: cards?.replyId === id ? cards.segments : undefined })
+          turnKey: key, isTerminal: item === terminal })
         return
       case 'browser-completion':
         rows.push({ kind: 'notification', key: id, itemId: item.message.id, source: 'browser', title: item.title, timestamp: item.message.timestamp })
@@ -145,7 +142,7 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   }
   for (const item of body) append(item)
   for (const item of turn.tail) append(item)
-  appendAttachments(rows, turn, turns, artifacts, cards, nextStartedAt)
+  appendAttachments(rows, turn, turns, artifacts, nextStartedAt)
   if (!turn.live) {
     appendEnd(rows, turn, isLast)
     appendChanges(rows, turn, context)
@@ -186,7 +183,7 @@ function hasInlineCard(turn: FeedTurn, link: SessionArtifact): boolean {
 }
 
 function appendAttachments(
-  rows: FeedRow[], turn: FeedTurn, turns: FeedTurn[], artifacts: readonly SessionArtifact[], cards: TurnReplyCards | null, nextStartedAt: number | null,
+  rows: FeedRow[], turn: FeedTurn, turns: FeedTurn[], artifacts: readonly SessionArtifact[], nextStartedAt: number | null,
 ): void {
   const key = turnKey(turn)
   const gallery = turn.images.filter(entry => entry.browserSnapshot || entry.artifact?.kind === 'image')
@@ -194,7 +191,7 @@ function appendAttachments(
   if (!turn.live && artifacts.length) {
     const linked = turnArtifacts(artifacts, { startedAt: turn.startedAt, nextStartedAt },
       () => gallery.flatMap(entry => entry.artifact?.path ? [entry.artifact.path] : []))
-      .filter(item => item.kind === 'pull-request' ? !cards?.placed.has(pullRequestKey(item.link)) : !turns.some(candidate => hasInlineCard(candidate, item)))
+      .filter((item): item is TurnLink => item.kind !== 'pull-request' && !turns.some(candidate => hasInlineCard(candidate, item)))
     if (linked.length) rows.push({ kind: 'links', key: `links:${key}`, artifacts: linked })
   }
 }

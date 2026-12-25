@@ -1563,12 +1563,6 @@ export class ConversationController {
     return accepted === true
   }
 
-  async decideWorktreeOffer(offerId: string, decision: 'switch' | 'keep'): Promise<void> {
-    const resolution = await this.callWithContext((ctx) => this.deps.connection.api.decideWorktreeOffer(ctx, offerId, decision))
-    if (resolution) this.model.setWorktreeOfferResolution(offerId, resolution)
-    this.flush()
-  }
-
   retain(): void {
     this.retained = true
     // A reader can be replaced in the same React commit.

@@ -1,5 +1,4 @@
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
-import type { ReplySegment } from '@solus/client-core/reply-pull-requests'
 
 export const LIVE_ACTIVITY_ROW_KEY = 'live-activity-row'
 
@@ -22,7 +21,6 @@ export interface AssistantRow {
   readonly itemId: string
   readonly turnKey: string | null
   readonly isTerminal: boolean
-  readonly segments?: readonly ReplySegment[]
 }
 
 export interface ItemRow {
@@ -132,9 +130,11 @@ export interface ChangesRow {
   readonly deletions: number
 }
 
+export type TurnLink = Exclude<SessionArtifact, { kind: 'pull-request' }>
+
 export type FeedRow =
   | ChangesRow
-  | { readonly kind: 'links'; readonly key: string; readonly artifacts: readonly SessionArtifact[] }
+  | { readonly kind: 'links'; readonly key: string; readonly artifacts: readonly TurnLink[] }
   | TurnEndRow
   | { readonly kind: 'works'; readonly key: string; readonly itemIds: readonly string[]; readonly workIds: readonly string[] }
   | { readonly kind: 'gallery' | 'outputs'; readonly key: string; readonly itemIds: readonly string[] }
@@ -181,12 +181,12 @@ export function rowItemIds(row: FeedRow): readonly string[] {
 
 const NO_IDS: readonly string[] = []
 
-type RowField = string | number | boolean | null | undefined | readonly string[] | readonly SessionArtifact[] | readonly ReplySegment[]
+type RowField = string | number | boolean | null | undefined | readonly string[] | readonly TurnLink[]
 
 function fieldsOf(row: FeedRow): readonly RowField[] {
   switch (row.kind) {
     case 'user': return [row.itemId, row.isCompactCommand, row.isGroupedWithPrevious, row.isGroupedWithNext]
-    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal, row.segments, row.start, row.end]
+    case 'assistant': return [row.itemId, row.turnKey, row.isTerminal, row.start, row.end]
     case 'links': return [row.artifacts]
     case 'changes': return [row.index, row.cloud, row.files, row.additions, row.deletions]
     case 'notification': return row.source === 'browser' ? [row.itemId, row.source, row.title, row.timestamp] : [row.itemId, row.source]
