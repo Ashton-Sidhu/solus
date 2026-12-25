@@ -77,9 +77,6 @@ export async function searchProjectContents(
 
   let { query, regexMode } = buildQuery(request)
   const deadline = Date.now() + TIME_BUDGET_MS
-  const rawPageSize = request.wholeWord
-    ? Math.max(CONTENT_SEARCH_MAX_MATCHES, MAX_MATCHES_PER_FILE)
-    : CONTENT_SEARCH_MAX_MATCHES
 
   const matches: ProjectContentMatch[] = []
   let cursor: GrepCursor | null = null
@@ -92,8 +89,8 @@ export async function searchProjectContents(
     const result = finder.grep(query, {
       mode: regexMode ? 'regex' : 'plain',
       smartCase: !request.caseSensitive && !regexMode,
-      maxMatchesPerFile: Math.min(MAX_MATCHES_PER_FILE, rawPageSize),
-      pageSize: rawPageSize,
+      maxMatchesPerFile: MAX_MATCHES_PER_FILE,
+      pageSize: CONTENT_SEARCH_MAX_MATCHES,
       cursor,
       timeBudgetMs: remainingMs,
     })

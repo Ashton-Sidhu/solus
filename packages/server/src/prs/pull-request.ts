@@ -68,8 +68,7 @@ export class PullRequest {
 
   private loadOverview(): Promise<OverviewPage> {
     const review = this.provider.review
-    this.overviewFlight ??= (review.getPullRequestOverviewPage?.(this.repo, this.number)
-      ?? review.getPullRequestOverview(this.repo, this.number))
+    this.overviewFlight ??= review.getPullRequestOverviewPage(this.repo, this.number)
       .then((overview: PullRequestOverviewPage) => {
         this.pullRequestField.seed(overview.pullRequest)
         this.detailReadAt = Date.now()

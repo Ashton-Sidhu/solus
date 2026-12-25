@@ -34,10 +34,6 @@ const atlassianStoredCredentialSchema = z.union([
   }),
 ])
 
-export function grantsScope(credential: AtlassianStoredCredential, scope: string): boolean {
-  return credential.kind === 'apiToken' || credential.scopes.includes(scope)
-}
-
 const ATLASSIAN: ProviderRef = { kind: 'provider', provider: 'atlassian' }
 
 export function loadCredential(): Promise<AtlassianStoredCredential | null> {

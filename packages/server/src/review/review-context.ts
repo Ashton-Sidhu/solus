@@ -11,10 +11,6 @@ import { readJson, reviewGuidePath, writeJsonAtomic } from './review-store'
 
 const log = createLogger('review', 'review-context.ts')
 
-export function sanitizeKey(branch: string): string {
-  return branch.replace(/\//g, '__')
-}
-
 export function reviewCheckout(ctx: Pick<IpcContext, 'session'>): string | null {
   const dir = ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || ctx.session.projectPath
   return dir && dir !== '~' ? dir : null
@@ -74,10 +70,7 @@ export async function resolveReviewContext(
   const { repoRoot, branch, targetBranch } = facts
   const baseSha = await resolveBaseSha(cwd, facts, sessionId ?? null)
 
-  const key = branch === targetBranch ? `main-${baseSha}` : sanitizeKey(branch)
-
   return {
-    key,
     branch,
     targetBranch,
     baseSha,

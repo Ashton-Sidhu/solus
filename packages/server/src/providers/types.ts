@@ -192,7 +192,7 @@ export interface ReviewProvider {
   agentReviewThreadComments?(repo: RepoRef, thread: AgentReviewThread): Promise<Pick<AgentReviewThread, 'comments' | 'nextCommentsCursor'>>
   agentPullRequestList?(repo: RepoRef, input: AgentPullRequestListInput): Promise<{ pullRequests: AgentPullRequestListRow[]; nextCursor: string | null }>
   agentPullRequestNumberForHead?(repo: RepoRef, head: PullRequestHead, fresh: boolean): Promise<number | undefined>
-  agentMergePullRequest?(repo: RepoRef, pullRequest: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']>
+  agentMergePullRequest(repo: RepoRef, pullRequest: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']>
   agentLinkedPullRequests?(repo: RepoRef, numbers: number[]): Promise<Map<number, AgentLinkedPullRequest | null>>
   forCheckout?(cwd: string): ReviewProvider
   preparePullRequestList(
@@ -216,9 +216,8 @@ export interface ReviewProvider {
     input: { baseRef?: string; headRef: string; headRepo?: string; title: string; body: string; draft?: boolean; credentialCwd?: string },
   ): Promise<PullRequest>
   listPullRequestsNeedingReview(repo: RepoRef, viewer: string): Promise<PullRequest[]>
-  getPullRequest?(repo: RepoRef, number: number): Promise<PullRequest>
-  getPullRequestOverview(repo: RepoRef, number: number): Promise<PullRequestOverview>
-  getPullRequestOverviewPage?(
+  getPullRequest(repo: RepoRef, number: number): Promise<PullRequest>
+  getPullRequestOverviewPage(
     repo: RepoRef, number: number
   ): Promise<PullRequestOverviewPage>
   updatePullRequest(repo: RepoRef, number: number, patch: PullRequestUpdate): Promise<PullRequest>
@@ -226,7 +225,7 @@ export interface ReviewProvider {
   getPullRequestDiff(repo: RepoRef, pullRequest: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>, request: PrDiffRequest): Promise<PrDiffSlice>
   getPullRequestDiffFileContents(repo: RepoRef, pullRequest: PullRequest, request: PrDiffFileContentsRequest): Promise<PrDiffFileContents>
   listReviewThreads(repo: RepoRef, number: number): Promise<ReviewThread[]>
-  containsReviewThread?(repo: RepoRef, number: number, threadId: string): Promise<boolean>
+  containsReviewThread(repo: RepoRef, number: number, threadId: string): Promise<boolean>
   getPullRequestStack(repo: RepoRef, number: number, options?: { headsOnly?: boolean }): Promise<PrStack | null>
   listReviewerCandidates(repo: RepoRef, pullRequest: PullRequest): Promise<PrReviewerCandidate[]>
   listLabelCandidates(repo: RepoRef): Promise<PrLabel[]>

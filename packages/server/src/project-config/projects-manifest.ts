@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import path, { basename, isAbsolute, relative, sep } from 'node:path'
 import type { FolderEntry } from '@solus/contracts/types'
 import { projectRootOfPath } from '../git/task-folder-store'
@@ -8,15 +7,12 @@ import { isChat } from '@solus/contracts/chat'
 export type ManifestProject = Omit<FolderEntry, 'repositoryKey'>
 import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
-import { solusDir } from '../platform/paths'
 import { resolveProjectKey, resolveProjectRoot } from './project-config'
 import { setupProjectsRoot } from '../workspace'
 import { isMemberFolder } from '../host/member-folders'
 import { z } from 'zod'
 
 const log = createLogger('main', 'projects-manifest')
-
-const PROJECTS_DIR = path.join(solusDir(), 'projects')
 
 const LAST_USE_INTERVAL_MS = 60_000
 
@@ -182,10 +178,4 @@ export async function deleteProject(projectPath: string): Promise<void> {
     db.prepare('DELETE FROM member_projects WHERE path = ?').run(projectPath)
   })
   emitChanged()
-  if (entry) {
-    const dir = path.join(PROJECTS_DIR, entry.key)
-    await rm(dir, { recursive: true, force: true }).catch((err) =>
-      log.warn('project_data_remove_failed', { projectPath, error: errorMessage(err) }),
-    )
-  }
 }

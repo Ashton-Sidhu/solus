@@ -231,10 +231,6 @@ export class PrIndex {
     for (const key of this.needsReview.keys()) if (key.toLowerCase().startsWith(prefix)) this.needsReview.delete(key)
   }
 
-  get size(): number {
-    return this.entities.size
-  }
-
   private readNeedsReview(
     repo: RepoRef,
     viewer: string,

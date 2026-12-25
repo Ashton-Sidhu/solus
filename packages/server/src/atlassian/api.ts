@@ -45,8 +45,6 @@ export async function connectedSiteUrl(cloudId: string): Promise<string | null> 
   return credential && credential.cloudId === cloudId ? credential.siteUrl : null
 }
 
-export const IGNORED_RESPONSE = z.unknown()
-
 const MAX_CONCURRENT_REQUESTS = 5
 const MAX_COOLDOWN_MS = 60_000
 const DEFAULT_COOLDOWN_MS = 5_000

@@ -3,7 +3,7 @@ import { existsSync, realpathSync } from 'fs'
 import { copyFile, mkdir, stat as fsStat } from 'fs/promises'
 import path from 'path'
 import { isTaskFolderPath } from '@solus/contracts/projects'
-import { isSolusWorktreePath, worktreeProjectRoot, type BranchRef, type GitCheckout, type GitDiscardResult, type GitSyncResult, type WorktreeEntry } from '@solus/contracts/types'
+import { isSolusWorktreePath, type BranchRef, type GitCheckout, type GitDiscardResult, type GitSyncResult, type WorktreeEntry } from '@solus/contracts/types'
 import { createLogger } from '../logger'
 import { dispatchStep } from '../execution/observability/session-emitter'
 import { gitCommitExists, gitOutputPath, runAsync, runStreamed } from './exec'
@@ -685,25 +685,6 @@ export function getExistingPR(branch: string, cwd: string, bypassCache = false):
   existingPrCache.set(key, entry)
   void url.then(value => { if (value) entry.resolved = value })
   return url
-}
-
-export async function restoreWorktree(worktreePath: string): Promise<GitCheckout | null> {
-  if (!isSolusWorktreePath(worktreePath)) return null
-
-  try {
-    const branch = await getWorkingBranch(worktreePath)
-    if (!branch) return null
-
-    const projectPath = isTaskFolderPath(worktreePath)
-      ? path.dirname(gitOutputPath(worktreePath, await runAsync('git', ['rev-parse', '--git-common-dir'], worktreePath)))
-      : worktreeProjectRoot(worktreePath)
-    const targetBranch = await getDefaultBranchLocal(projectPath)
-    log.info('worktree_restored', { branch, worktreePath })
-    return { branch, targetBranch, worktreePath, repoRoot: projectPath }
-  } catch (e) {
-    log.error('worktree_restore_failed', { worktreePath, error: e instanceof Error ? e.message : String(e) })
-    return null
-  }
 }
 
 export async function recreateMissingWorktree(checkout: GitCheckout): Promise<GitCheckout> {

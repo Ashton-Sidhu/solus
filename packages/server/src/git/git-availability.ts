@@ -16,24 +16,20 @@ export class GitUnavailableError extends Error {
   }
 }
 
-export function isGitUsable(options: { recheck?: boolean; now?: number } = {}): boolean {
+export function isGitUsable(options: { recheck?: boolean } = {}): boolean {
   if (isUsable) return true
-  const now = options.now ?? Date.now()
+  const now = Date.now()
   if (!options.recheck && checkedAt && now - checkedAt < RECHECK_MS) return false
   checkedAt = now
-  isUsable = probeGit(process.platform, getCliPath())
+  isUsable = probeGit()
   return isUsable
 }
 
-export function probeGit(
-  platform: NodeJS.Platform,
-  path: string,
-  developerDirectory: () => string | null = macDeveloperDirectory,
-): boolean {
-  const gitPath = findOnPath('git', path)
+function probeGit(): boolean {
+  const gitPath = findOnPath('git', getCliPath())
   if (!gitPath) return false
-  if (platform !== 'darwin' || gitPath !== MACOS_GIT_STUB) return true
-  const directory = developerDirectory()
+  if (process.platform !== 'darwin' || gitPath !== MACOS_GIT_STUB) return true
+  const directory = macDeveloperDirectory()
   return !!directory && existsSync(join(directory, 'usr', 'bin', 'git'))
 }
 
@@ -43,9 +39,4 @@ function macDeveloperDirectory(): string | null {
   } catch {
     return null
   }
-}
-
-export function resetGitUsableForTests(): void {
-  isUsable = false
-  checkedAt = 0
 }

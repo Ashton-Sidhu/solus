@@ -79,10 +79,6 @@ export async function resolveUploadTarget(client: GitHubClient, owner: string, r
   return target
 }
 
-export function forgetUploadTarget(owner: string, repo: string): void {
-  targetCache.delete(`${owner}/${repo}`)
-}
-
 function assertCanUpload(target: GithubUploadTarget, assetType: UploadableAssetType, size: number): void {
   if (target.repositoryId <= 0) {
     throw new GithubAssetUploadError('permission', 'Solus could not identify the repository to attach this file to.')

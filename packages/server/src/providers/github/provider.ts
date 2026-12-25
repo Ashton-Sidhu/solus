@@ -26,7 +26,6 @@ import type {
   PrReviewerCandidate,
   PrFilter, PrListPage, PrListRevision,
   PullRequest,
-  PullRequestOverview,
   PullRequestUpdate,
   RepoRef,
   ReviewComment,
@@ -838,16 +837,6 @@ export class GitHubProvider implements ReviewProvider {
   async getPullRequest(repo: RepoRef, number: number): Promise<PullRequest> {
     return this.withClient('get_pull_request', repo, async (client) =>
       (await readGithubPullRequestDetail(client, repo, number)).pullRequest)
-  }
-
-  async getPullRequestOverview(repo: RepoRef, number: number): Promise<PullRequestOverview> {
-    return this.withClient('get_pull_request_overview', repo, async (client) => {
-      const detail = await readGithubPullRequestDetail(client, repo, number)
-      const commits = detail.commitsCursor
-        ? [...detail.commits, ...await readGithubPullRequestCommits(client, repo, number, detail.commitsCursor, detail.pullRequest.headSha)]
-        : detail.commits
-      return { pullRequest: detail.pullRequest, commits, reviewers: detail.reviewers }
-    })
   }
 
   async getPullRequestOverviewPage(repo: RepoRef, number: number) {

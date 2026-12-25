@@ -293,10 +293,6 @@ const HOST_DEPS: GitHubCredentialsDeps = {
 
 let installed: GitHubCredentials | null = null
 
-export function useGitHubCredentials(next: GitHubCredentials | null): void {
-  installed = next
-}
-
 export function githubCredentials(): GitHubCredentials {
   installed ??= new GitHubCredentials(HOST_DEPS)
   return installed

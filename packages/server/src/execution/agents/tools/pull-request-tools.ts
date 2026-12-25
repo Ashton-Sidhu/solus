@@ -174,8 +174,7 @@ async function targetNumber(session: ToolSession, input: { number?: number; repo
 async function locate(session: ToolSession, input: { number?: number; repository?: string }): Promise<PullRequest> {
   const target = await targetNumber(session, input, true)
   const { repo, provider: { review } } = session
-  if (review.getPullRequest) return review.getPullRequest(repo, target)
-  return (await review.getPullRequestOverview(repo, target)).pullRequest
+  return review.getPullRequest(repo, target)
 }
 
 async function assertMayWrite(session: ToolSession, number: number): Promise<void> {
@@ -545,8 +544,7 @@ const prRespond = tool(
     if (body && !pr.viewerPermissions.comment) throw new Error('You cannot comment on this pull request.')
     if (resolved !== undefined && !pr.viewerPermissions.resolveThreads) throw new Error('You cannot change review thread resolution.')
     if (reviewThreadId) {
-      const belongs = review.containsReviewThread ? await review.containsReviewThread(repo, pr.number, reviewThreadId)
-        : (await review.listReviewThreads(repo, pr.number)).some(thread => thread.id === reviewThreadId)
+      const belongs = await review.containsReviewThread(repo, pr.number, reviewThreadId)
       if (!belongs) throw new Error('The review thread does not belong to this pull request.')
     }
     try {
@@ -676,20 +674,9 @@ const prMerge = tool(
         const status = await mergeStack(session, pr, method, input.auto === true)
         return { ...identity(pr), state: status === 'merged' ? 'merged' : 'open', ...(input.auto && { status }) }
       }
-      if (review.agentMergePullRequest) {
-        const state = await review.agentMergePullRequest(repo, pr, method, input.auto === true)
-        await refreshMergedRows(session, [pr.number])
-        return { ...identity(pr), state }
-      }
-      if (input.auto) {
-        const updated = await review.enablePullRequestAutoMerge(repo, pr.number, method, pr.headSha)
-        await syncMerge(session, updated)
-        return { ...identity(pr), state: updated.state }
-      }
-      const result = await review.mergePullRequest(repo, pr.number, method, pr.headSha)
-      if (!result.merged) throw new Error(result.message ?? 'The code host refused the merge.')
+      const state = await review.agentMergePullRequest(repo, pr, method, input.auto === true)
       await refreshMergedRows(session, [pr.number])
-      return { ...identity(pr), state: 'merged' }
+      return { ...identity(pr), state }
     } finally {
       prIndex.invalidate(repo)
       session.host.prSync.refresh(session.syncHost)
