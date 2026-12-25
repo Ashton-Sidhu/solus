@@ -4,6 +4,7 @@ import { solusAgentToolName } from '@solus/contracts/agent-tools'
 import { formatReviewComment } from '@solus/contracts/review-comment'
 import { attributionLabel } from '@solus/contracts/user'
 import { draftWithUnsentRemarks } from '@solus/contracts/question-answer'
+import { questionRequestFrom } from '@solus/contracts/session-exchange'
 import { storedAttachmentImageMime, videoMimeType } from '@solus/contracts/media-types'
 import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { z } from 'zod'
@@ -119,17 +120,7 @@ export function toPermissionRequest(event: Extract<NormalizedEvent, { type: 'per
 }
 
 export function toQuestionRequest(event: Extract<NormalizedEvent, { type: 'question_request' }>): QuestionRequest {
-  const request: QuestionRequest = {
-    questionId: event.questionId,
-    questions: event.questions,
-  }
-  if (event.kind) request.kind = event.kind
-  if (event.hostLink) request.hostLink = event.hostLink
-  if (event.hostProviders) request.hostProviders = event.hostProviders
-  if (event.cloudMachine) request.cloudMachine = event.cloudMachine
-  if (event.continueHost) request.continueHost = event.continueHost
-  if (event.productFeedback) request.productFeedback = event.productFeedback
-  if (event.responseMode) request.responseMode = event.responseMode
+  const request = questionRequestFrom(event)
   if (event.turnAuthor) request.turnAuthor = event.turnAuthor
   return request
 }

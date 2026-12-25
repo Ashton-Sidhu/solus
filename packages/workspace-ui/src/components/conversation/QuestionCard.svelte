@@ -33,6 +33,7 @@
     optionLabelParts,
   } from "./lib/interrupt";
   import { formatAnswer, isVerbatimPreview, previewMarkdown, questionKey, questionParts, questionTakesAttachments } from "@solus/contracts/question-answer";
+  import { secretPageUrl } from "@solus/contracts/secret-request";
   import { AGENT_LABELS, requestExpiryText, type AgentId, type QuestionItem } from "@solus/contracts/types";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
@@ -137,6 +138,10 @@
   const isMcpRequest = $derived(
     request.kind === "mcp_form" || request.kind === "mcp_url"
   );
+  const isRefusable = $derived(isMcpRequest && !request.agentAnswerableForm);
+  const refusal = $derived(request.canCancel && !request.canDecline ? "cancel" : "decline");
+  const link = $derived(request.kind === "mcp_url" && request.url ? secretPageUrl(request.url) : null);
+  const canAccept = $derived(request.kind !== "mcp_url" || link !== null);
   const primaryLabel = $derived(
     request.kind === "mcp_url" ? "Open" : isLast ? "Send" : "Next"
   );
@@ -215,10 +220,8 @@
   }
 
   function handleSubmit() {
-    if (closed || !request) return;
-    if (request.kind === "mcp_url" && request.url) {
-      void localApi.openExternal(request.url);
-    }
+    if (closed || !canDrive || !request || !canAccept) return;
+    if (link) void localApi.openExternal(link.href);
     handleAction("accept");
   }
 
@@ -267,6 +270,10 @@
 
   function handleDefer() {
     if (closed || !canDrive || !request) return;
+    if (isRefusable) {
+      void handleAction(refusal);
+      return;
+    }
     responded = true;
     const answers: Record<string, string> = {};
     if (isMcpRequest) answers.__action = "accept";
@@ -547,7 +554,7 @@
         {/if}
 
         {#if canDrive && !request.expired}
-          {#if !hasOptions}{@render answerRow(false)}{/if}
+          {#if !hasOptions && request.kind !== "mcp_url"}{@render answerRow(false)}{/if}
           {#if canAttach && (files.length || isUploading || attachmentError)}
             <div class="flex flex-wrap items-center gap-1.5 pl-10">
               {#each files as file, index}
@@ -592,22 +599,13 @@
       {:else if !canDrive}
         <span class="text-transcript-meta text-(--muted-foreground)">Waiting for an editor</span>
       {:else}
-        {#if isMcpRequest && (request.canDecline || request.canCancel)}
-          <button
-            type="button"
-            class="interrupt-pill is-text"
-            disabled={closed}
-            onclick={() => handleAction(request.canDecline ? "decline" : "cancel")}
-          >
-            {request.canDecline ? "Decline" : "Cancel"}
-          </button>
-        {:else}
-          <button type="button" class="interrupt-pill is-text" disabled={closed} onclick={handleDefer}>
-            {request.responseMode === "message" ? "Dismiss" : `Let ${agentName} decide`}
-            <span class="interrupt-key">{deferKey}</span>
-          </button>
-        {/if}
-        <button type="button" class="interrupt-pill is-filled" disabled={closed} onclick={goNext}>
+        <button type="button" class="interrupt-pill is-text" disabled={closed} onclick={handleDefer}>
+          {isRefusable
+            ? refusal === "cancel" ? "Cancel" : "Decline"
+            : request.responseMode === "message" ? "Dismiss" : `Let ${agentName} decide`}
+          <span class="interrupt-key">{deferKey}</span>
+        </button>
+        <button type="button" class="interrupt-pill is-filled" disabled={closed || !canAccept} onclick={goNext}>
           {#if responded}
             <CheckIcon size={12} strokeWidth={2.5} />
             Answered
