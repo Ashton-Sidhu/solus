@@ -636,7 +636,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   private var fontFamily = "DMSans-Regular"
   private var fontSize: CGFloat = 14
   private var lineHeight: CGFloat = 20
-  private var contentInsetVertical: CGFloat = 0
   private var shouldAutoFocus = false
   private var didAutoFocus = false
   private var isReadOnly = false
@@ -932,7 +931,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   func setContentInsetVertical(_ contentInsetVertical: CGFloat) {
-    self.contentInsetVertical = contentInsetVertical
     textView.textContainerInset = UIEdgeInsets(
       top: contentInsetVertical,
       left: 0,

@@ -36,9 +36,6 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   private var visibleRows: List<DiffRow> = emptyList()
   private var visibleRowIndices = IntArray(0)
   private var collapsedFileIds: Set<String> = emptySet()
-  private var viewedFileIds: Set<String> = emptySet()
-  private var selectedRowIds: Set<String> = emptySet()
-  private var collapsedCommentIds: Set<String> = emptySet()
   private var initialRowIndex = 0
   private var pendingInitialScroll = false
   private var initialFileId: String? = null
@@ -126,18 +123,15 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   }
 
   fun setViewedFileIdsJson(value: String) {
-    viewedFileIds = parseStringSet(value)
-    canvasView.viewedFileIds = viewedFileIds
+    canvasView.viewedFileIds = parseStringSet(value)
   }
 
   fun setSelectedRowIdsJson(value: String) {
-    selectedRowIds = parseStringSet(value)
-    canvasView.selectedRowIds = selectedRowIds
+    canvasView.selectedRowIds = parseStringSet(value)
   }
 
   fun setCollapsedCommentIdsJson(value: String) {
-    collapsedCommentIds = parseStringSet(value)
-    canvasView.collapsedCommentIds = collapsedCommentIds
+    canvasView.collapsedCommentIds = parseStringSet(value)
     rebuildVisibleRows()
   }
 
@@ -423,8 +417,6 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
     visibleRows = filtered
     visibleRowIndices = indices.copyOf(filtered.size)
     canvasView.rows = filtered
-    canvasView.viewedFileIds = viewedFileIds
-    canvasView.selectedRowIds = selectedRowIds
     applyPendingInitialScroll()
   }
 
@@ -990,7 +982,6 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   private fun rebuildOffsets(preserveAnchor: Boolean = true) {
     layoutRows(preserveAnchor)
-    requestLayout()
     invalidate()
   }
 
@@ -1492,8 +1483,6 @@ private fun indexFileHeaders(rows: List<DiffRow>): IntArray {
 
 private fun withAlpha(color: Int, alpha: Int): Int =
   Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
-
-private fun parseRows(value: String): List<DiffRow> = parseRows(value) { false }
 
 private fun parseRows(value: String, isCancelled: () -> Boolean): List<DiffRow> {
   return try {

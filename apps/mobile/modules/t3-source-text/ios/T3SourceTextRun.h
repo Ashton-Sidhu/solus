@@ -10,7 +10,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface T3SourceTextRun : RCTViewComponentView
 
-@property(nonatomic, copy, nullable) NSString *text;
 @end
 
 NS_ASSUME_NONNULL_END

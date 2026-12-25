@@ -1,5 +1,4 @@
 #import "T3SourceText.h"
-#import <React/RCTFabricComponentsPlugins.h>
 #import "T3SourceTextComponentDescriptor.h"
 #import "T3SourceTextShadowNode.h"
 #import <React/RCTConversions.h>
@@ -292,9 +291,5 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
           facebook::react::T3SourceTextEventEmitter::OnSelectionChange{
               static_cast<int>(self.tag), static_cast<int>(range.location),
               static_cast<int>(NSMaxRange(range))});
-}
-
-Class<RCTComponentViewProtocol> T3SourceTextCls(void) {
-  return T3SourceText.class;
 }
 @end

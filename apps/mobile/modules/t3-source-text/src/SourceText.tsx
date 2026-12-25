@@ -1,5 +1,5 @@
-import React, { type ComponentRef, type Ref } from "react";
-import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from "react-native";
+import React from "react";
+import { StyleSheet, type TextProps, type TextStyle } from "react-native";
 import T3SourceTextRunNativeComponent from "./T3SourceTextRunNativeComponent";
 import T3SourceTextNativeComponent from "./T3SourceTextNativeComponent";
 import { flattenStyles } from "./util";
@@ -7,27 +7,18 @@ import { flattenStyles } from "./util";
 const TextAncestorContext = React.createContext<[boolean, TextStyle]>([false, {}]);
 
 export type SourceTextProps = Omit<TextProps, "onTextLayout" | "onPress" | "onLongPress"> & {
-  nativeTextRef?: Ref<ComponentRef<typeof Text>>;
   onSelectionChange?: (event: {
     nativeEvent: { target: number; start: number; end: number };
   }) => void;
 };
 
-export function SourceText({ style, children, nativeTextRef, ...props }: SourceTextProps) {
+export function SourceText({ style, children, ...props }: SourceTextProps) {
   const [isAncestor, rootStyle] = React.useContext(TextAncestorContext);
   const flattenedStyle = React.useMemo(() => flattenStyles(rootStyle, style), [rootStyle, style]);
   const contextValue = React.useMemo<[boolean, TextStyle]>(
     () => [true, StyleSheet.flatten([rootStyle, style]) ?? {}],
     [rootStyle, style],
   );
-  if (Platform.OS !== "ios") {
-    const { onSelectionChange: _onSelectionChange, ...textProps } = props;
-    return (
-      <Text ref={nativeTextRef} style={style} {...textProps}>
-        {children}
-      </Text>
-    );
-  }
   const runs = React.Children.toArray(children).map(
     (
       child,

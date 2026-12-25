@@ -2163,19 +2163,15 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func drawFileRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext) {
-    theme.background.setFill()
-    context.fill(rect)
-
-    let cardRect = rect
     theme.headerBackground.setFill()
-    context.fill(cardRect)
+    context.fill(rect)
 
     let hairline = 1 / traitCollection.displayScale
     theme.border.setFill()
-    context.fill(CGRect(x: cardRect.minX, y: cardRect.maxY - hairline, width: cardRect.width, height: hairline))
+    context.fill(CGRect(x: rect.minX, y: rect.maxY - hairline, width: rect.width, height: hairline))
 
-    let centerY = cardRect.midY
-    let interactiveRects = fileHeaderInteractiveRects(for: row, cardRect: cardRect)
+    let centerY = rect.midY
+    let interactiveRects = fileHeaderInteractiveRects(for: row, cardRect: rect)
     let fileId = resolvedFileId(for: row)
     drawDisclosureChevron(
       rect: interactiveRects.chevron,
@@ -2207,7 +2203,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       )
     }
 
-    let pathLayout = fileHeaderPathLayout(for: row, cardRect: cardRect)
+    let pathLayout = fileHeaderPathLayout(for: row, cardRect: rect)
     let pathOffset = horizontalOffset(for: resolvedFileId(for: row), kind: .fileHeaderPath)
     drawSingleLineText(
       pathLayout.displayPath,
@@ -2384,8 +2380,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return theme.addText
     case "deleted":
       return theme.deleteText
-    case "renamed", "rename-pure", "rename-changed":
-      return theme.hunkText
     default:
       return theme.hunkText
     }
@@ -2409,7 +2403,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func isRenameChange(_ changeType: String?) -> Bool {
-    changeType == "renamed" || changeType == "rename-pure" || changeType == "rename-changed"
+    changeType == "rename-pure" || changeType == "rename-changed"
   }
 
   private func drawDisclosureChevron(rect: CGRect, color: UIColor, collapsed: Bool) {
@@ -2510,17 +2504,6 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     context.restoreGState()
   }
 
-  private func drawCenteredText(_ text: String, rect: CGRect, color: UIColor, font: UIFont) {
-    let paragraphStyle = NSMutableParagraphStyle()
-    paragraphStyle.alignment = .center
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: font,
-      .foregroundColor: color,
-      .paragraphStyle: paragraphStyle,
-    ]
-    (text as NSString).draw(in: rect, withAttributes: attributes)
-  }
-
   private func drawHunkRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext) {
     let fileId = resolvedFileId(for: row)
     let horizontalOffset = horizontalOffset(for: fileId)
@@ -2594,7 +2577,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       width: contentWidth,
       height: codeFont.lineHeight
     )
-    if let layout, layout.usesNativeLayout {
+    if let layout {
       let text = tokensByRowId[row.id].map {
         tokenAttributedString(rowId: row.id, tokens: $0, fallbackColor: theme.text, font: codeFont)
       } ?? NSAttributedString(string: row.content ?? "", attributes: [.foregroundColor: theme.text])

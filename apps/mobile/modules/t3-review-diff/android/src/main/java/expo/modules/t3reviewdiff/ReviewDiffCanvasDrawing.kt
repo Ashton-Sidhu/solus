@@ -120,7 +120,7 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     borderPaint.strokeWidth = 2f * density
     canvas.drawRoundRect(rect, 6f * density, 6f * density, borderPaint)
 
-    if (changeType == "rename-pure" || changeType == "rename-changed" || changeType == "renamed") {
+    if (changeType == "rename-pure" || changeType == "rename-changed") {
       drawRenameChevronIcon(canvas, rect, color)
     } else {
       backgroundPaint.color = color

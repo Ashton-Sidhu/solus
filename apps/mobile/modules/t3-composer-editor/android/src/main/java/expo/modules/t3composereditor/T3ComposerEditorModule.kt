@@ -14,7 +14,6 @@ internal object T3ComposerClipboard {
 
   private var copiedContext: Pair<String, String>? = null
 
-  private val htmlOpenTagRegex = Regex("<html(?=[\\s>])", RegexOption.IGNORE_CASE)
   private val htmlFragmentAttrRegex =
     Regex(
       """^(?:\s*<!DOCTYPE[^>]*>)?\s*<(?:html|div|pre)\b[^>]*""" +
@@ -52,25 +51,10 @@ internal object T3ComposerClipboard {
     }
   }
 
-  private fun htmlWithFragment(existingHtml: String?, text: String, encoded: String): String =
-    when {
-      existingHtml.isNullOrEmpty() -> {
-        val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        "<pre data-t3-context-fragment=\"$encoded\">$escaped</pre>"
-      }
-      hasContextFragmentAttribute(existingHtml) -> existingHtml
-      else -> {
-        val match = htmlOpenTagRegex.find(existingHtml)
-        if (match != null) {
-          existingHtml.replaceRange(
-            match.range,
-            "${match.value} data-t3-context-fragment=\"$encoded\""
-          )
-        } else {
-          "<div data-t3-context-fragment=\"$encoded\">$existingHtml</div>"
-        }
-      }
-    }
+  private fun htmlWithFragment(text: String, encoded: String): String {
+    val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return "<pre data-t3-context-fragment=\"$encoded\">$escaped</pre>"
+  }
 
   @Synchronized
   fun write(context: Context, text: String, fragment: String) {
@@ -87,25 +71,7 @@ internal object T3ComposerClipboard {
       ClipData.newHtmlText(
         "Solus",
         text,
-        htmlWithFragment(null, text, encoded)
-      )
-    )
-  }
-
-  @Synchronized
-  fun attach(context: Context, text: String, fragment: String, expectedText: String? = null) {
-    val filtered = filterFragment(text, fragment) ?: return
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clip = clipboard.primaryClip
-    val item = if (clip != null && clip.itemCount > 0) clip.getItemAt(0) else null
-    if (item?.text?.toString() != (expectedText ?: text)) return
-    val (serialized, encoded) = filtered
-    copiedContext = text to serialized
-    clipboard.setPrimaryClip(
-      ClipData.newHtmlText(
-        "Solus",
-        text,
-        htmlWithFragment(item.htmlText, text, encoded)
+        htmlWithFragment(text, encoded)
       )
     )
   }
@@ -135,19 +101,6 @@ class T3ComposerEditorModule : Module() {
 
     AsyncFunction("writeContextClipboard") { text: String, fragment: String ->
       T3ComposerClipboard.write(requireNotNull(appContext.reactContext), text, fragment)
-    }
-
-    AsyncFunction("attachContextClipboard") {
-        text: String,
-        fragment: String,
-        expectedText: String?
-      ->
-      T3ComposerClipboard.attach(
-        requireNotNull(appContext.reactContext),
-        text,
-        fragment,
-        expectedText
-      )
     }
 
     View(T3ComposerEditorView::class) {

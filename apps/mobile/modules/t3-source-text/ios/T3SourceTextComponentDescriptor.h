@@ -8,7 +8,4 @@
 namespace facebook::react {
 using T3SourceTextComponentDescriptor =
     ConcreteComponentDescriptor<T3SourceTextShadowNode>;
-
-void T3SourceTextSpec_registerComponentDescriptorsFromCodegen(
-    std::shared_ptr<const ComponentDescriptorProviderRegistry> registry);
 }

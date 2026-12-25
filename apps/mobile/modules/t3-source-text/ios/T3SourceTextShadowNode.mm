@@ -17,14 +17,8 @@ Size T3SourceTextShadowNode::measureContent(
     const LayoutConstraints &layoutConstraints) const {
   const auto &baseProps = getConcreteProps();
 
-  auto baseTextAttributes = TextAttributes::defaultTextAttributes();
-  baseTextAttributes.backgroundColor = baseProps.backgroundColor;
-  baseTextAttributes.allowFontScaling = baseProps.allowFontScaling;
-
-  Float fontSizeMultiplier = 1.0;
-  if (baseTextAttributes.allowFontScaling) {
-    fontSizeMultiplier = layoutContext.fontSizeMultiplier;
-  }
+  const Float fontSizeMultiplier =
+      baseProps.allowFontScaling ? layoutContext.fontSizeMultiplier : 1.0;
 
   auto baseAttributedString = AttributedString{};
   const auto &children = getChildren();
@@ -107,8 +101,6 @@ Size T3SourceTextShadowNode::measureContent(
       } else if (props.textAlign == T3SourceTextRunTextAlign::Auto) {
         textAttributes.alignment = TextAlignment::Natural;
       }
-
-      textAttributes.backgroundColor = props.backgroundColor;
 
       fragment.string = props.text;
       fragment.textAttributes = textAttributes;

@@ -36,7 +36,6 @@ export interface NativeReviewDiffRow {
     | "modified"
     | "new"
     | "deleted"
-    | "renamed"
     | "rename-pure"
     | "rename-changed";
   readonly additions?: number;

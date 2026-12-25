@@ -1,5 +1,4 @@
 #import "T3SourceTextRun.h"
-#import <React/RCTFabricComponentsPlugins.h>
 #import "T3SourceTextRunComponentDescriptor.h"
 #import <react/renderer/components/T3SourceTextSpec/Props.h>
 #import <react/renderer/components/T3SourceTextSpec/RCTComponentViewHelpers.h>
@@ -10,9 +9,7 @@ using namespace facebook::react;
 
 @end
 
-@implementation T3SourceTextRun {
-  NSString *_text;
-}
+@implementation T3SourceTextRun
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
   return concreteComponentDescriptorProvider<
@@ -28,27 +25,8 @@ using namespace facebook::react;
   return self;
 }
 
-- (void)updateProps:(Props::Shared const &)props
-           oldProps:(Props::Shared const &)oldProps {
-  const auto &oldViewProps =
-      *std::static_pointer_cast<T3SourceTextRunProps const>(_props);
-  const auto &newViewProps =
-      *std::static_pointer_cast<T3SourceTextRunProps const>(props);
-
-  if (newViewProps.text != oldViewProps.text) {
-    NSString *text = [NSString stringWithUTF8String:newViewProps.text.c_str()];
-    _text = text;
-  }
-
-  [super updateProps:props oldProps:oldProps];
-}
-
 + (BOOL)shouldBeRecycled {
   return NO;
-}
-
-Class<RCTComponentViewProtocol> T3SourceTextRunCls(void) {
-  return T3SourceTextRun.class;
 }
 
 @end

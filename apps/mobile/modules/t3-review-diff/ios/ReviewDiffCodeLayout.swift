@@ -36,43 +36,27 @@ final class ReviewDiffCodeLayout: NSObject {
     return cache
   }()
   let text: String
-  let starts: ReviewDiffCodeLineStarts
-  let lineHeight: CGFloat
   let firstLineHeight: CGFloat
   let extraHeight: CGFloat
   let usedWidth: CGFloat
   private let font: UIFont
   private let width: CGFloat
   private let characterWidth: CGFloat
-  let usesNativeLayout: Bool
 
   init(text: String, font: UIFont, width: CGFloat, characterWidth: CGFloat) {
     self.text = text
     self.font = font
     self.width = width
     self.characterWidth = characterWidth
-    lineHeight = ceil(font.lineHeight)
-    if Self.isPrintableASCII(text) {
-      let length = max(1, text.utf8.count)
-      let columns = max(1, Int(min(width / characterWidth, CGFloat(length))))
-      starts = ReviewDiffCodeLineStarts(length: length, columns: columns)
-      firstLineHeight = font.lineHeight
-      extraHeight = CGFloat(starts.count - 1) * lineHeight
-      usedWidth = CGFloat(min(text.utf8.count, columns)) * characterWidth
-      usesNativeLayout = false
-    } else {
-      let layout = Self.measurer
-      layout.configure(text: text, font: font, width: width, characterWidth: characterWidth)
-      let manager = layout.manager
-      let container = layout.container
-      usesNativeLayout = true
-      starts = ReviewDiffCodeLineStarts(length: 0, columns: nil)
-      firstLineHeight = manager.numberOfGlyphs > 0
-        ? manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height : font.lineHeight
-      let used = manager.usedRect(for: container)
-      extraHeight = max(0, used.height - firstLineHeight)
-      usedWidth = ceil(used.width)
-    }
+    let layout = Self.measurer
+    layout.configure(text: text, font: font, width: width, characterWidth: characterWidth)
+    let manager = layout.manager
+    let container = layout.container
+    firstLineHeight = manager.numberOfGlyphs > 0
+      ? manager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height : font.lineHeight
+    let used = manager.usedRect(for: container)
+    extraHeight = max(0, used.height - firstLineHeight)
+    usedWidth = ceil(used.width)
   }
 
   static func isPrintableASCII(_ text: String) -> Bool {
@@ -94,7 +78,6 @@ final class ReviewDiffCodeLayout: NSObject {
     note: ReviewDiffCodeNote? = nil,
     version: Int
   ) {
-    guard usesNativeLayout else { return }
     let layout = nativeLayout()
     guard layout.decorationVersion != version else { return }
     let storage = layout.storage
@@ -126,7 +109,6 @@ final class ReviewDiffCodeLayout: NSObject {
   }
 
   func draw(at origin: CGPoint, clip: CGRect) {
-    guard usesNativeLayout else { return }
     let layout = nativeLayout()
     let manager = layout.manager
     let container = layout.container
