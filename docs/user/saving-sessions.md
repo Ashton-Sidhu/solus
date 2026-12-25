@@ -97,7 +97,7 @@ You cannot move a session while it runs, or before Solus Cloud has a copy of it.
 
 ## The copy on your own computer
 
-The host also keeps its own copy of each session, which **Continue on another host** uses. To save disk space, it deletes that copy when the session has had no activity for 14 days. Change the number of days in **Settings → Host → Retention**.
+The host also keeps its own copy of each session, which **Continue on another host** uses. To save disk space, it deletes that copy when the session has had no activity for 180 days (about six months). Change the number of days in **Settings → Host → Retention**.
 
 The host deletes a copy only if it can make it again from the transcript that the agent keeps. When you continue such a session, the host makes a new copy first. These copies stay:
 
