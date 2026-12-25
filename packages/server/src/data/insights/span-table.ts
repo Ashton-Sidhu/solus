@@ -270,11 +270,6 @@ function insertLogEvent(db: DatabaseSync, row: LogEventRow): number {
   return Number(result.lastInsertRowid)
 }
 
-export function writeSpan(row: SpanRow): void {
-  const db = getMetricsDb()
-  metricsTransaction(db, () => insertSpan(db, row))
-}
-
 export function writeSpanRecord(row: SpanRow, events: LogEventRow[]): number[] {
   const db = getMetricsDb()
   const eventIds = metricsTransaction(db, () => {

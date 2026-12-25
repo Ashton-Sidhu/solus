@@ -25,11 +25,6 @@ export class UsageLimitsStore {
     this.byAgent.delete(agentId)
   }
 
-  isSpent(agentId: AgentId): boolean {
-    const limits = this.byAgent.get(agentId)
-    return [limits?.fiveHour, limits?.weekly].some(window => (window?.usedPercent ?? 0) >= 100)
-  }
-
   spentUntil(agentId: AgentId, now = Date.now()): { resetsAt: number | null } | null {
     const limits = this.byAgent.get(agentId)
     const spent = [limits?.fiveHour, limits?.weekly]

@@ -75,15 +75,3 @@ export function getReadOnlyMetricsDb(): DatabaseSync {
   readOnlyMetricsDb = openedDb
   return readOnlyMetricsDb
 }
-
-export function closeMetricsDb(): void {
-  if (readOnlyMetricsDb) {
-    const openedDb = readOnlyMetricsDb
-    readOnlyMetricsDb = null
-    openedDb.close()
-  }
-  if (!metricsDb) return
-  const openedDb = metricsDb
-  metricsDb = null
-  openedDb.close()
-}

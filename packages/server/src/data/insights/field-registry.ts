@@ -372,18 +372,6 @@ export const KIND_REGISTRY = {
       attr('error', 'error', 'string', 'Failure message when the step threw'),
     ],
   },
-  [SPAN_KINDS.internalRpc]: {
-    description: 'one RPC request handled by the Solus server',
-    fields: [],
-  },
-  [SPAN_KINDS.internalIndexerSweep]: {
-    description: 'one session-indexer sweep',
-    fields: [],
-  },
-  [SPAN_KINDS.internalWorktreeOp]: {
-    description: 'one git worktree operation',
-    fields: [],
-  },
 } satisfies Record<SpanKind, KindRegistration>
 
 export function isInternalKind(kind: SpanKind): boolean {
@@ -458,7 +446,7 @@ const EVENT_FIELDS = (): RegisteredField[] => [
 const INTERNAL_EVENT_FIELDS = (): RegisteredField[] => [
   ...withGroup('dimension', [
     column('kind', 'kind', 'string', kindColumnDescription(internalEventKinds())),
-    column('name', 'name', 'string', 'The dispatch step, RPC method, sweep, or worktree operation'),
+    column('name', 'name', 'string', 'The dispatch step'),
   ]),
   ...BASE_FIELDS,
   column('attrs', 'attrs', 'string', 'JSON object of the kind-specific fields; read with json_extract'),
@@ -492,7 +480,7 @@ export function viewRegistrations(): ViewRegistration[] {
       view: 'internal_events',
       kinds: internalEventKinds(),
       internal: true,
-      description: "Solus's own operations: RPC handling, indexer sweeps, worktree ops.",
+      description: "Solus's own operations: the steps that dispatch a turn.",
       fields: INTERNAL_EVENT_FIELDS(),
     },
   ]

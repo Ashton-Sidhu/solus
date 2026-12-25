@@ -21,9 +21,6 @@ export const SPAN_KINDS = {
   appWork: 'app_work',
   integrationCall: 'integration_call',
   internalDispatchStep: 'internal.dispatch_step',
-  internalRpc: 'internal.rpc',
-  internalIndexerSweep: 'internal.indexer_sweep',
-  internalWorktreeOp: 'internal.worktree_op',
 } as const
 
 export type SpanKind = (typeof SPAN_KINDS)[keyof typeof SPAN_KINDS]
@@ -33,11 +30,6 @@ export const SPAN_SERVICES = {
   textGeneration: 'solus.text-generation',
   reviewGuide: 'solus.review-guide',
   reviewLens: 'solus.review-lens',
-  subagents: 'solus.subagents',
-  automations: 'solus.automations',
-  indexer: 'solus.indexer',
-  rpc: 'solus.rpc',
-  git: 'solus.git',
   insights: 'solus.insights',
   browser: 'solus.browser',
   apps: 'solus.apps',

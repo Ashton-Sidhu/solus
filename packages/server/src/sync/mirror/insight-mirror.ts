@@ -63,8 +63,3 @@ export async function mirrorInsightSpan(span: SpanRow, events: LogEventRow[], ev
   if (openTurns.size > OPEN_TURN_LIMIT) return sendTurn(openTurns.keys().next().value!)
   return 0
 }
-
-export function resetInsightMirrorForTests(): void {
-  openTurns.clear()
-  sentTurns.clear()
-}

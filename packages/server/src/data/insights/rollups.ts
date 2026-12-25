@@ -132,26 +132,6 @@ function toLogEvent(row: LogEventRow): MetricsLogEvent {
   }
 }
 
-export function intervalUnionLength(intervals: Array<[number, number]>): number {
-  const sorted = intervals
-    .filter(([start, end]) => end > start)
-    .sort((a, b) => a[0] - b[0])
-  let total = 0
-  let currentStart = 0
-  let currentEnd = -Infinity
-  for (const [start, end] of sorted) {
-    if (start > currentEnd) {
-      if (currentEnd > -Infinity) total += currentEnd - currentStart
-      currentStart = start
-      currentEnd = end
-    } else if (end > currentEnd) {
-      currentEnd = end
-    }
-  }
-  if (currentEnd > -Infinity) total += currentEnd - currentStart
-  return total
-}
-
 type TurnBoundaryAttr =
   | 'timeToFirstActivityMs'
   | 'timeToFirstProviderEventMs'

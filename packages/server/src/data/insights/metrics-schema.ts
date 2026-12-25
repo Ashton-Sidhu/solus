@@ -68,5 +68,3 @@ export const logEvents = defineTable('log_events', {
     { name: 'log_events_span_time', columns: ['span_id', 'occurred_at'] },
   ],
 })
-
-export const METRICS_TABLES = [spans, spanTexts, logEvents] as const
