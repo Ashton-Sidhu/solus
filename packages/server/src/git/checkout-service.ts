@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { resolveHomePath } from '../platform/paths'
 import type { CheckoutChange, CheckoutSnapshot, CheckoutState } from '@solus/contracts/checkout'
 import { gitCheckoutFromState, sameGitCheckout, type GitCheckout, type GitState } from '@solus/contracts/types'
-import { readCheckout } from './git-helpers'
+import { isCheckoutReadInFlight, readCheckout } from './git-helpers'
 import { createWorktree, ensureBranchWorktree, fetchAndCheckoutPr, renameWorktreeBranch, type CreateWorktreeOptions } from './worktree-manager'
 import type { AgentDispatcher } from '../execution/agents/agent-runner'
 import type { SeatResolver } from '../execution/seats/seat-manager'
@@ -121,12 +121,15 @@ export class CheckoutService {
       do {
         this.pending.delete(cwd)
         const revision = this.states.get(cwd)?.revision
+        // A read that already runs can hold older refs than these, so its result must not count as current.
+        const refInputs = isCheckoutReadInFlight(cwd) ? null : this.watcher.refInputs(cwd)
         const checkoutRead = await this.readState(cwd)
         const status = checkoutRead?.status ?? null
         if (this.states.get(cwd)?.revision !== revision) { this.pending.add(cwd); continue }
         const projectRoot = this.states.get(cwd)?.checkout?.repoRoot ?? status?.repoRoot
         const checkout = status ? gitCheckoutFromState(status, checkoutRead?.checkoutRoot !== status.repoRoot ? cwd : undefined, projectRoot) : null
         this.commit(cwd, checkout, 'observed')
+        this.watcher.statusRead(cwd, status, refInputs)
         const serialized = JSON.stringify(status)
         if (this.statuses.get(cwd) !== serialized) {
           this.statuses.set(cwd, serialized)

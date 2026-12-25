@@ -125,6 +125,10 @@ export function readCheckout(cwd: string): Promise<CheckoutRead | null> {
   return pending
 }
 
+export function isCheckoutReadInFlight(cwd: string): boolean {
+  return checkoutInflight.has(cwd) || identityInflight.has(cwd)
+}
+
 async function computeGitStateDetails(
   cwd: string,
   options: GitStateOptions,
