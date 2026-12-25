@@ -40,11 +40,17 @@ export function publicAddressNamedBy(headers: Pick<ProxyHeaders, 'host' | 'x-for
   return hostNameOf(headers.host) === publicHost || hostNameOf(headers['x-forwarded-host']) === publicHost ? publicAddress : null
 }
 
+const FORWARDING_HEADERS = new Set(['forwarded', 'via', 'x-real-ip', 'cf-ray', 'cf-connecting-ip', 'tailscale-funnel-request'])
+
+// Proxies differ in which of these they send. Any one means the peer address is the proxy, not the caller.
+function isForwarded(headers: ProxyHeaders): boolean {
+  return Object.keys(headers).some((name) => name.startsWith('x-forwarded-') || FORWARDING_HEADERS.has(name))
+}
+
 export function isProxiedRequest(address: string | undefined, headers: ProxyHeaders): boolean {
-  if (headers['tailscale-funnel-request'] !== undefined) return true
+  if (isForwarded(headers)) return true
   if (publicAddressNamedBy(headers)) return true
   if (!isLoopbackAddress(address)) return false
-  if (headers['x-forwarded-proto'] || headers['x-forwarded-host']) return true
   const host = typeof headers.host === 'string' ? headers.host : ''
   return ownMagicDnsName !== null && host.toLowerCase().split(':')[0] === ownMagicDnsName
 }

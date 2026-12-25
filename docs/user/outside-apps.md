@@ -183,7 +183,7 @@ The host asks only an address that it lists. A client sends only the source, nev
 
 ### Security
 
-- A request through any proxy never gets the trust of a request from this machine. The host reads a request as proxied when it comes through the Solus tunnel; when it comes from loopback with `X-Forwarded-*` headers, or to the host's Tailscale name (Tailscale Serve and Funnel); when it carries Tailscale's `Tailscale-Funnel-Request` header; or when its `Host` or `X-Forwarded-Host` names your own address, from any network address.
+- A request through any proxy never gets the trust of a request from this machine. The host reads a request as proxied when it comes through the Solus tunnel; when it carries a header that proxies add (`X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`, or those of Cloudflare and Tailscale Funnel); when it comes from loopback to the host's Tailscale name (Tailscale Serve and Funnel); or when its `Host` or `X-Forwarded-Host` names your own address, from any network address.
 - A proxied request must sign in, as a request from the internet does. On the sign-in page, **Ask the host owner** does not show, and the host refuses it. Approve in Solus, approve as yourself, or use a pairing code.
 - The sign-in metadata names the address that the app used, so the app signs in at the same address.
 
