@@ -1,5 +1,4 @@
 import { writeFile, rename } from 'node:fs/promises'
-import { request as httpRequest } from 'node:http'
 import type { HostActivityReport, HostRegistration, MachineSessionUse } from '@solus/contracts/uplink'
 import { cloudApi, failureError } from '@solus/client-core/sdk/cloud-api'
 import { httpClient } from '@solus/client-core/http-request'
@@ -12,10 +11,6 @@ import { hasManagedCompute } from './machine-kind'
 const log = createLogger('main', 'managed-host-activity')
 
 
-export const SPRITE_API_SOCKET = '/.sprite/api.sock'
-const HOLD_TASK_PATH = '/v1/tasks/solus-work'
-const HOLD_EXPIRE_SECONDS = 600
-const HOLD_RENEW_MS = 4 * 60_000
 const REPORT_RENEW_MS = 60 * 60_000
 const CHECK_MS = 30_000
 const REQUEST_TIMEOUT_MS = 15_000
@@ -48,8 +43,6 @@ export function shouldHold(
     || (facts.nextDueAt !== null && facts.nextDueAt - now <= DUE_HOLD_LEAD_MS)
 }
 
-export type SpriteTaskCall = (method: 'PUT' | 'DELETE', path: string, body?: string) => Promise<number>
-
 export interface ManagedHostActivityDeps {
   isBusy: () => boolean
   isRunning?: (now: number) => boolean
@@ -59,15 +52,12 @@ export interface ManagedHostActivityDeps {
   registration: () => HostRegistration | null
   credential: () => Pick<HostCredential, 'hostAccessToken'> | null
   fetchImpl?: FetchLike
-  spriteTask?: SpriteTaskCall
   now?: () => number
   activityFile?: string
   foregroundHoldGraceMs?: number | null
 }
 
 export class ManagedHostActivity {
-  private heldAt: number | null = null
-  private holdFailed = false
   private reported: HostActivityReport | null = null
   private reportedAt = 0
   private lastBusyAt: number | null = null
@@ -88,7 +78,6 @@ export class ManagedHostActivity {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     await this.checking
-    await this.release()
   }
 
   check(): Promise<void> {
@@ -98,7 +87,6 @@ export class ManagedHostActivity {
 
   private async checkNow(): Promise<void> {
     if (!hasManagedCompute()) {
-      await this.release()
       return
     }
     const now = this.now()
@@ -115,8 +103,7 @@ export class ManagedHostActivity {
       } catch (error) {
         log.warn('host_activity_file_failed', { error: error instanceof Error ? error.message : String(error) })
       }
-    } else if (hold) await this.hold(now)
-    else await this.release()
+    }
     if (facts.busy) this.lastBusyAt = now
     if (facts.running) this.lastRunningAt = now
     await this.report({
@@ -127,26 +114,6 @@ export class ManagedHostActivity {
       lastRunningAt: this.lastRunningAt === null ? null : apiTime(this.lastRunningAt),
       sessionUse: await this.deps.sessionUse?.(),
     }, now)
-  }
-
-  private async hold(now: number): Promise<void> {
-    if (this.heldAt !== null && now - this.heldAt < HOLD_RENEW_MS) return
-    const status = await this.task('PUT', HOLD_TASK_PATH, JSON.stringify({ expire: HOLD_EXPIRE_SECONDS }))
-    if (status >= 200 && status < 300) {
-      if (this.heldAt === null) log.info('sprite_hold_started')
-      this.heldAt = now
-      this.holdFailed = false
-    } else if (!this.holdFailed) {
-      log.warn('sprite_hold_failed', { status })
-      this.holdFailed = true
-    }
-  }
-
-  private async release(): Promise<void> {
-    if (this.heldAt === null) return
-    this.heldAt = null
-    const status = await this.task('DELETE', HOLD_TASK_PATH)
-    log.info('sprite_hold_released', { status })
   }
 
   private async report(next: HostActivityReport, now: number): Promise<void> {
@@ -166,35 +133,9 @@ export class ManagedHostActivity {
     this.reportedAt = now
   }
 
-  private async task(method: 'PUT' | 'DELETE', path: string, body?: string): Promise<number> {
-    try {
-      return await (this.deps.spriteTask ?? spriteSocketTask)(method, path, body)
-    } catch (error) {
-      log.warn('sprite_task_unreachable', { method, error: error instanceof Error ? error.message : String(error) })
-      return 0
-    }
-  }
-
   private now(): number {
     return this.deps.now?.() ?? Date.now()
   }
 }
 
 const peopleOf = (report: HostActivityReport): string => (report.sessionUse ?? []).map((use) => use.userId ?? '').sort().join(',')
-
-const spriteSocketTask: SpriteTaskCall = (method, path, body) => new Promise((resolve, reject) => {
-  const request = httpRequest({
-    socketPath: SPRITE_API_SOCKET,
-    host: 'sprite',
-    path,
-    method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    timeout: REQUEST_TIMEOUT_MS,
-  }, (response) => {
-    response.resume()
-    response.on('end', () => resolve(response.statusCode ?? 0))
-  })
-  request.on('timeout', () => request.destroy(new Error('Sprite task request timed out')))
-  request.on('error', reject)
-  request.end(body)
-})

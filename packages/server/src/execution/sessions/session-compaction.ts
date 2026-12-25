@@ -52,7 +52,7 @@ export async function compactSession(rt: SessionRuntime, ctx: IpcContext, actor:
       sessionId, agentSessionId: threadId, backendId: provider,
       status: 'completed', pendingInputEvents: [],
       runInput: { ...input, provider, agentSessionId: threadId },
-      lastActivityAt: Date.now(), promptCount: 0,
+      lastActivityAt: Date.now(),
     }
     rt.activeSessions.set(sessionId, session)
   }

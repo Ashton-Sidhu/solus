@@ -43,7 +43,7 @@ yield* integration('github', 'request', { path: '/repos/acme/web/pulls', query: 
 yield* integration('atlassian', 'request', { path: '/rest/api/3/search/jql', query: { jql: 'project = ENG', maxResults: 50 } }, z.object({ issues: z.array(z.object({ key: z.string() })) }))
 ```
 
-In `preview_app`, declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls using the caller's connection (`GET`/`HEAD` on built-in connections, and MCP tools marked read-only); mutating and undeclared calls are refused.
+In `preview_app`, declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls using the caller's connection (`GET` on built-in connections, and MCP tools marked read-only); mutating and undeclared calls are refused.
 
 ## Permissions
 

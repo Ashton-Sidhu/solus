@@ -13,7 +13,6 @@ const RUNTIME_PORT = 8080
 const MEMORY_LIMIT = '1g'
 const CPU_LIMIT = '1'
 const PROCESS_LIMIT = '256'
-const STOP_SECONDS = 20
 const COMMAND_TIMEOUT_MS = 120_000
 const PULL_TIMEOUT_MS = 10 * 60_000
 
@@ -162,11 +161,6 @@ export class DockerPlatform implements AppPlatform {
       await this.wait(TAILNET_NAME_POLL_MS)
     }
     throw new Error('The app did not get a name on the tailnet. Check the Tailscale auth key of this host, and that the tailnet has HTTPS on.')
-  }
-
-  async stop(appId: string): Promise<void> {
-    await this.docker(['stop', '--time', String(STOP_SECONDS), this.container(appId)])
-    await this.docker(['stop', this.sidecar(appId)]).catch(() => {})
   }
 
   async status(appId: string): Promise<AppContainerStatus> {

@@ -13,15 +13,6 @@ export const SOLUS_CATALOG_URL = 'https://raw.githubusercontent.com/Ashton-Sidhu
 const FETCH_TIMEOUT_MS = 30_000
 const FRESH_MS = 4 * 60 * 60 * 1000
 
-export const CATALOG_UNAVAILABLE_MESSAGE = 'The integration catalog is unavailable. Try again.'
-
-export class IntegrationCatalogUnavailableError extends Error {
-  constructor() {
-    super(CATALOG_UNAVAILABLE_MESSAGE)
-    this.name = 'IntegrationCatalogUnavailableError'
-  }
-}
-
 const envelopeSchema = z.object({ version: z.literal(1), data: z.array(z.unknown()) })
 
 const feedEntrySchema = z.object({
@@ -130,11 +121,7 @@ export class IntegrationCatalog {
     const builtIn = this.deps.solusServers ?? [...solusServerCatalogEntries(), ...GOOGLE_WORKSPACE_CATALOG]
     const published = await this.solusEntries()
     const solus = mergeCatalogs(builtIn, published)
-    const feed = await this.entries().catch((error) => {
-      if (error instanceof IntegrationCatalogUnavailableError && solus.length) return []
-      throw error
-    })
-    const entries = mergeCatalogs(solus, feed)
+    const entries = mergeCatalogs(solus, await this.entries())
     const { category } = request
     const listed = entries
       .filter((entry) => (!query || matches(entry, query)) && (!category || catalogEntryInCategory(entry, category)))
@@ -187,8 +174,7 @@ export class IntegrationCatalog {
       return entries
     } catch (error) {
       log.warn('integration_catalog_fetch_failed', { error: error instanceof Error ? error.message : String(error), hasCopy: this.copy !== null })
-      if (this.copy) return this.copy.entries
-      throw new IntegrationCatalogUnavailableError()
+      return this.copy?.entries ?? []
     }
   }
 }

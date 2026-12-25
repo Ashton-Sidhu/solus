@@ -43,7 +43,6 @@ const copies = new Map<string, Copy>()
 const syncSwitches = new Map<string, boolean>()
 const writes = new Map<string, Promise<void>>()
 let account: PersonSettingsAccount | null = null
-let now: () => number = Date.now
 
 
 const syncSwitchSchema = z.object({ syncSettings: z.boolean() })
@@ -142,7 +141,7 @@ export async function patchActingPersonalSettings(sent: PersonalSettingsPatch | 
   const settings = structuredClone(copies.get(personKey)?.settings ?? {})
   for (const key of reset) delete settings[key]
   Object.assign(settings, set)
-  await store(personKey, { settings, accountVersion: null, updatedAt: now() })
+  await store(personKey, { settings, accountVersion: null, updatedAt: Date.now() })
   if (ignored.length) log.info('person_settings_keys_ignored', { keys: [...new Set(ignored)].sort(), source: 'client' })
   return { settings: snapshotOf(personKey), ignored: [...new Set(ignored)].sort() }
 }
@@ -156,7 +155,7 @@ export async function setActingSettingsSync(sent: boolean | undefined): Promise<
     kind: 'settings-sync',
     content: JSON.stringify({ syncSettings }),
     accountVersion: null,
-    updatedAt: now(),
+    updatedAt: Date.now(),
   })
   log.info('person_settings_sync_changed', { syncSettings })
   return snapshotOf(personKey)
@@ -187,7 +186,7 @@ export async function pullPersonSettings(personKey: string): Promise<void> {
   const held = copies.get(personKey)
   if (held?.accountVersion === version && JSON.stringify(held.settings) === JSON.stringify(settings)) return
   log.info('person_settings_pulled', { version })
-  await store(personKey, { settings, accountVersion: version, updatedAt: now() })
+  await store(personKey, { settings, accountVersion: version, updatedAt: Date.now() })
 }
 
 export function startPersonSettingsPulls(alsoFor: () => string[], intervalMs = PERSONAL_SETTINGS_PULL_INTERVAL_MS): () => void {
@@ -208,19 +207,4 @@ export function actingPreferences(organizationId: string | null | undefined): Ex
   const { personKey } = requireActingScope("a person's preferences")
   const own = personKey === null ? {} : executionPreferencesOf(copies.get(personKey)?.settings ?? {})
   return hostPolicies().forWork(organizationId ?? LOCAL_ORGANIZATION_ID).withLocks(own, MANAGED_SESSION_SETTING_KEYS)
-}
-
-export async function personSettingsWritten(): Promise<void> {
-  await Promise.all(writes.values())
-}
-
-export function setPersonSettingsForTests(personKey: string, settings: PersonalSettingsDocument): void {
-  copies.set(personKey, { settings: structuredClone(settings), accountVersion: null, updatedAt: now() })
-}
-
-export function resetPersonSettingsForTests(clock: () => number = Date.now): void {
-  copies.clear()
-  syncSwitches.clear()
-  writes.clear()
-  now = clock
 }

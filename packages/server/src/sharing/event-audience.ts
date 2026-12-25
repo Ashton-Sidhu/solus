@@ -26,7 +26,7 @@ export async function eventVisibleTo(principal: Principal, event: HostEvent, sha
   }
   const owned = ownedResourceOf(event)
   if (owned) return await shares.roleFor(principal, owned) !== 'none'
-  if (!resource) return !GUEST_ONLY_HIDDEN.has(event.type) || principal.kind === 'org-member'
+  if (!resource) return principal.kind === 'org-member'
   return await shares.roleFor(principal, resource) !== 'none'
 }
 
@@ -55,29 +55,6 @@ export async function attentionVisibleTo(principal: Principal, entries: readonly
   const visible = await Promise.all(entries.map(async (entry) => await shares.roleFor(principal, { kind: 'session', id: entry.sessionId }) !== 'none'))
   return entries.filter((_entry, index) => visible[index])
 }
-
-const GUEST_ONLY_HIDDEN = new Set<HostEvent['type']>([
-  'device.stateChanged',
-  'session.indexChanged',
-  'attention.snapshotChanged',
-  'issues.invalidated',
-  'issues.sourcesChanged',
-  'projects.changed',
-  'sharedProjects.changed',
-  'folders.changed',
-  'outbox.changed',
-  'config.changed',
-  'usage.limitsChanged',
-  'host.telemetry',
-  'host.loadChanged',
-  'runningServers.changed',
-  'metrics.turnsChanged',
-  'metrics.insightPullChanged',
-  'host.presenceChanged',
-  'host.uplinkStatusChanged',
-  'host.accountChanged',
-  'integration.changed',
-])
 
 export function eventResource(event: HostEvent): ShareResource | null {
   switch (event.type) {

@@ -15,10 +15,6 @@ export const TERMINAL_EDITOR_APPS: readonly TerminalEditorApp[] = [
   { id: 'emacs', name: 'Emacs', bin: 'emacs', args: ['-nw'] },
 ]
 
-export function terminalEditorApp(id: EditorId): TerminalEditorApp | undefined {
-  return TERMINAL_EDITOR_APPS.find((app) => app.id === id)
-}
-
 export function detectTerminalEditors(cliPath: string): DetectedEditor[] {
   return TERMINAL_EDITOR_APPS.flatMap((app) => {
     const binPath = findOnPath(app.bin, cliPath)

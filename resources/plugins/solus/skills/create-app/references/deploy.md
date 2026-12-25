@@ -10,7 +10,7 @@ Run `npm run check` in the app project. Use a focused check for app logic, data 
 - Operations run for real, against a new, empty database with the project's migrations. So the first picture shows the state of a first open. Sample rows that a migration adds are there; the user's own data is not. To see the app with real data, deploy; from your next turn each operation is a tool you can call.
 - A preview is a picture of one route. It does not click or type. Give each state that matters a route (a page, a tab, an open detail view) so that you can check it, and say which behavior you did not check.
 - Preview has no secrets or app files, and refuses workflows, app file writes, and model calls with an error.
-- Declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls in preview using the caller's own connection: `GET` and `HEAD` requests on built-in connections (`github`, `atlassian`), and MCP tools annotated `readOnlyHint: true` (and not `destructiveHint: true`). Mutating integration calls and undeclared integrations are refused with an error. Check writes, secrets, workflows, and background callers on the active app.
+- Declared integrations (`integrations` and `appIntegrations`) allow authenticated read-only calls in preview using the caller's own connection: `GET` requests on built-in connections (`github`, `atlassian`), and MCP tools annotated `readOnlyHint: true` (and not `destructiveHint: true`). Mutating integration calls and undeclared integrations are refused with an error. Check writes, secrets, workflows, and background callers on the active app.
 - `storage` works in memory.
 
 ## Save and deploy

@@ -186,12 +186,3 @@ export async function vendorJson(response: Response): Promise<VendorAnswer> {
   if (!parsed.success) throw new Error('The service answered with something other than JSON.')
   return parsed.data
 }
-
-export async function vendorText(response: Response): Promise<string> {
-  if (!response.ok) {
-    await vendorJson(response)
-    throw new Error(`The service answered HTTP ${response.status}.`)
-  }
-  const text = await response.text()
-  return text.length > RESULT_MAX_CHARS ? `${text.slice(0, RESULT_MAX_CHARS)}\n… (cut at ${RESULT_MAX_CHARS} characters)` : text
-}

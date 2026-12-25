@@ -46,8 +46,3 @@ export function applyApiMode(env: ApiModeEnv = process.env): void {
   }
   log.info('api_mode_applied', { issuer, engine: env.DATABASE_URL?.trim() ? 'postgres' : 'sqlite' })
 }
-
-export function resetApiModeForTests(): void {
-  workspace = undefined
-  config = undefined
-}

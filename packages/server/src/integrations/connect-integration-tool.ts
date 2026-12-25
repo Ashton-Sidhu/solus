@@ -7,7 +7,7 @@ import { reportIntegrationConnection } from '../connections/connection-tools'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
-import { CATALOG_UNAVAILABLE_MESSAGE, IntegrationCatalogUnavailableError, type IntegrationCatalog } from './catalog'
+import type { IntegrationCatalog } from './catalog'
 import { GOOGLE_WORKSPACE_CATALOG, retiredGoogleConnectorMessage } from './google-workspace'
 import { IntegrationProbeRefusedError } from './integration-create'
 import { integrationGateway } from './integration-tools'
@@ -60,13 +60,7 @@ async function connectIntegration(service: string, sessionId: string | undefined
     : installed.find((integration) => !retiredGoogleConnectorMessage(integration.url) && isInstalledService(integration, service))
   if (named) return reportIntegrationConnection(named, sessionId)
 
-  let entries: CatalogEntry[]
-  try {
-    entries = google ? [google] : (await deps.catalog.list({ query: service })).entries
-  } catch (error) {
-    if (error instanceof IntegrationCatalogUnavailableError) return { ok: false, text: `${CATALOG_UNAVAILABLE_MESSAGE} ${ADD_BY_URL_HINT}` }
-    throw error
-  }
+  const entries = google ? [google] : (await deps.catalog.list({ query: service })).entries
   const exact = entries.filter((entry) => isExactEntry(entry, service))
   const chosen = exact.length === 1 ? exact[0] : null
   if (!chosen) {

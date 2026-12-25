@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { MCP_TASK_STATUSES, type McpTaskStatus } from '@solus/contracts/integrations/mcp-task'
-import { firstRow, rows, runSql } from '../db/sql'
+import { rows, runSql } from '../db/sql'
 
 export interface McpTaskRow {
   id: string
@@ -60,10 +60,6 @@ export class McpTaskStore {
       VALUES (${row.id}, ${row.organizationId}, ${row.sessionId}, ${row.integrationId}, ${row.personKey}, ${row.tool}, ${row.upstreamTaskId},
         ${row.status}, ${row.statusMessage}, ${row.traceparent}, ${row.createdAt}, ${row.updatedAt}, ${row.expiresAt}, ${row.deliveredAt})
     `)
-  }
-
-  get(id: string): McpTaskRow | null {
-    return firstRow(sql`SELECT * FROM mcp_task WHERE id = ${id}`, rowSchema)
   }
 
   listForSession(sessionId: string, since: number): McpTaskRow[] {

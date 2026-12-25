@@ -5,11 +5,6 @@ const PROBE_TIMEOUT_MS = 1500
 const MAX_TITLE_BYTES = 16_384
 export type ProbeResult = { kind: 'http'; response: NonNullable<ServerEndpoint['response']>; protocol: 'http' | 'https' } | { kind: 'other' } | { kind: 'timeout' }
 
-export async function probeHttpServer(port: number, address = '127.0.0.1'): Promise<ProbeResult> {
-  const http = await probe('http', port, address)
-  return http.kind === 'other' ? probe('https', port, address) : http
-}
-
 export function probeServerUrl(url: URL): Promise<ProbeResult> {
   const protocol = url.protocol === 'https:' ? 'https' : 'http'
   const port = Number(url.port) || (protocol === 'https' ? 443 : 80)
@@ -52,4 +47,3 @@ function probe(protocol: 'http' | 'https', port: number, address: string, path =
     request.end()
   })
 }
-

@@ -47,7 +47,3 @@ export async function parentSessionIdOf(sessionId: string): Promise<string | nul
   if (record) parentLinks.set(sessionId, record.parentSessionId)
   return record?.parentSessionId
 }
-
-export function resetSessionSettingsForTests(): void {
-  sessions.clear()
-}

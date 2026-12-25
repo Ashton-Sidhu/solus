@@ -204,12 +204,11 @@ export class IntegrationGateway {
       log.info('project_command_approved', { integrationId, personKey })
       this.factsChanged(integrationId)
     }
-    this.known(integrationId, personKey).process.clear()
     if (recheck) {
       this.options.savedFacts?.dropVerdicts(integrationId)
       await this.stopProcess(integrationId)
-      this.known(integrationId, personKey).process.clear()
     }
+    this.known(integrationId, personKey).process.clear()
     try {
       await this.session({ integrationId, personKey }, { starter })
       await this.list(integrationId, personKey)

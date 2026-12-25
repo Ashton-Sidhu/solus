@@ -46,12 +46,6 @@ function createSplitState(): SplitState {
   return { fence: undefined, boundary: 0, start: 0, titleAwaitingContent: false }
 }
 
-export function splitResponseText(text: string) {
-  const state = createSplitState()
-  advanceSplitState(text, state)
-  return { ready: text.slice(0, state.boundary), rest: text.slice(state.boundary) }
-}
-
 type TextChunk = Extract<NormalizedEvent, { type: 'text_chunk' }>
 interface BufferedResponse {
   text: string

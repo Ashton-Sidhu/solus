@@ -72,10 +72,6 @@ export class WorktreeOffers {
     if (!event.isError) this.check(sessionId, call, event.content)
   }
 
-  async settled(sessionId: string): Promise<void> {
-    await this.checks.get(sessionId)
-  }
-
   async decide(
     sessionId: string,
     offerId: string,

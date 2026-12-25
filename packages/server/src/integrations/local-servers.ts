@@ -72,14 +72,12 @@ export class LocalMcpServers {
   private running = 0
   private readonly queue: Array<() => void> = []
   private registry: Pick<RunningServerRegistry, 'list' | 'observeScans'> | null = null
-  private stopObserving: () => void = () => undefined
 
   constructor(private readonly deps: LocalMcpServersDeps) {}
 
   follow(registry: Pick<RunningServerRegistry, 'list' | 'observeScans'>): void {
-    this.stopObserving()
     this.registry = registry
-    this.stopObserving = registry.observeScans((scan) => this.scanned(scan))
+    registry.observeScans((scan) => this.scanned(scan))
   }
 
   async runningNow(): Promise<{ servers: RunningMcpServer[]; portScan: NonNullable<FoundServerList['portScan']> }> {
@@ -100,12 +98,6 @@ export class LocalMcpServers {
   reachable(integration: Pick<Integration, 'kind' | 'url'>): IntegrationReachable | undefined {
     const port = integration.kind === 'mcp' ? loopbackServerPort(integration.url) : null
     return port === null ? undefined : this.portState(port).reachable
-  }
-
-  stop(): void {
-    this.stopObserving()
-    this.verdicts.clear()
-    this.tcpFirstSeen.clear()
   }
 
   private scanned(scan: RunningServerScan): void {

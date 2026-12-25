@@ -68,12 +68,4 @@ export class DeploymentBuilds extends AppRepositories {
     if (folder) assertFilePath(folder)
     return (await filesUnder(this.folder(repository, commit), folder))
   }
-
-  override async hasRevision(): Promise<boolean> {
-    return false
-  }
-
-  override async revisions(): Promise<[]> {
-    return []
-  }
 }

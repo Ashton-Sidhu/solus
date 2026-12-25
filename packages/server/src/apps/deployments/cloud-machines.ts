@@ -11,7 +11,6 @@ export interface CloudMachines {
   problem(): string | null
   run(appId: string, slug: string, env: AppDeploymentSpec['env']): Promise<{ address: string }>
   exists(appId: string): Promise<boolean>
-  sleep(appId: string): Promise<void>
   remove(appId: string): Promise<void>
 }
 
@@ -60,10 +59,6 @@ export class SolusCloudApps implements CloudMachines {
     return (await this.ask(appId, (cloud) => cloud.getAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))).exists
   }
 
-  async sleep(appId: string): Promise<void> {
-    await this.ask(appId, (cloud) => cloud.sleepAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))
-  }
-
   async remove(appId: string): Promise<void> {
     await this.ask(appId, (cloud) => cloud.deleteAppMachine({ path: { appId }, timeoutMs: TIMEOUT_MS }))
   }
@@ -91,8 +86,8 @@ export function workerMachines(options: WorkerMachinesOptions): CloudMachines {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name)) throw new Error('This app has no name that the app Worker takes.')
     return name
   }
-  const ask = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', appId: string, operation = '', body?: { env: AppDeploymentSpec['env'] }) =>
-    (options.fetch ?? fetch)(`${options.url.replace(/\/$/, '')}/_cloud/v1/apps/${machine(appId)}${operation}`, {
+  const ask = (method: 'GET' | 'PUT' | 'DELETE', appId: string, body?: { env: AppDeploymentSpec['env'] }) =>
+    (options.fetch ?? fetch)(`${options.url.replace(/\/$/, '')}/_cloud/v1/apps/${machine(appId)}`, {
       method,
       headers: { authorization: `Bearer ${options.token}`, 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -100,9 +95,8 @@ export function workerMachines(options: WorkerMachinesOptions): CloudMachines {
     }).catch(() => null)
   return {
     problem: () => null,
-    run: async (appId, _slug, env) => machineSchema.parse(await answerOf(await ask('PUT', appId, '', { env }))),
+    run: async (appId, _slug, env) => machineSchema.parse(await answerOf(await ask('PUT', appId, { env }))),
     exists: async (appId) => machineStateSchema.parse(await answerOf(await ask('GET', appId))).exists,
-    sleep: async (appId) => { await answerOf(await ask('POST', appId, '/sleep')) },
     remove: async (appId) => {
       const response = await ask('DELETE', appId)
       if (response?.status !== 404) await answerOf(response)

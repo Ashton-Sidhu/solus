@@ -180,10 +180,6 @@ export class HostRegistrar {
     return this.status()
   }
 
-  async resume(): Promise<HostLinkResponse | null> {
-    return (await this.attemptResume()).remote
-  }
-
   async resumeUntilAnswered(follow: (remote: HostLinkResponse | null, isRetrying: boolean) => Promise<void>): Promise<void> {
     const attempt = await this.attemptResume()
     const isRetrying = attempt.isUnanswered && !this.isResumeStopped

@@ -23,18 +23,17 @@ const toolResultSchema = z.object({
   isError: z.boolean().optional(),
 })
 
-const READ_ONLY_HTTP_METHODS = new Set(['GET', 'HEAD'])
 const previewConnectionMethodSchema = z.object({ method: z.string().optional() })
 
 function assertReadOnlyConnectionRequest(provider: ConnectionProvider, input: CallInput): void {
   const parsed = previewConnectionMethodSchema.safeParse(input)
   if (!parsed.success) {
-    throw new Error(`A preview only allows read-only integration calls: ${CONNECTION_LABELS[provider]} requires a GET or HEAD method in preview.`)
+    throw new Error(`A preview only allows read-only integration calls: ${CONNECTION_LABELS[provider]} requires a GET method in preview.`)
   }
   const rawMethod = parsed.data.method
   if (rawMethod === undefined) return
   const method = rawMethod.trim().toUpperCase()
-  if (!READ_ONLY_HTTP_METHODS.has(method)) {
+  if (method !== 'GET') {
     throw new Error(`A preview only allows read-only integration calls: ${CONNECTION_LABELS[provider]} ${method || 'non-GET'} requests are not allowed in preview.`)
   }
 }

@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createLogger } from '../logger'
 import { resolveResourceMonitorPath } from '../host/resource-monitor'
 
@@ -37,11 +37,6 @@ function parseDescendantGroups(table: string, rootPid: number): Set<number> {
   if (ownGroup !== undefined) groups.delete(ownGroup)
   groups.delete(1)
   return groups
-}
-
-export function descendantGroups(rootPid: number): Set<number> {
-  const table = execFileSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8' })
-  return parseDescendantGroups(table, rootPid)
 }
 
 function signalGroups(groups: Set<number>, signal: NodeJS.Signals): void {

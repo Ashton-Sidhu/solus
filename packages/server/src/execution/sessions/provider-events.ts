@@ -189,7 +189,7 @@ export class ProviderEvents {
 
 
       if (event.type === 'session_init') {
-        backend.permissions.setCurrentSessionId(event.sessionId)
+        backend.permissions.setCurrentSessionId?.(event.sessionId)
         const initHandle = backend.getSessionHandle(event.sessionId)
         const pendingStart = initHandle ? this.rt.launcher.pendingStarts.get(initHandle) : undefined
         const firstDispatchRun = pendingStart?.run.input.agentSessionId && !pendingStart.run.input.forked
@@ -311,7 +311,6 @@ export class ProviderEvents {
         if (existingSession) {
           existingSession.backendId = backend.id
           existingSession.agentSessionId = event.sessionId
-          delete existingSession.handoffFrom
           existingSession.lastActivityAt = Date.now()
           existingSession.runInput ??= runReqInput
           existingSession.gitContext ??= runReqInput?.gitContext ?? undefined
@@ -327,7 +326,6 @@ export class ProviderEvents {
             status: 'running',
             pendingInputEvents: [],
             lastActivityAt: Date.now(),
-            promptCount: 0,
             runInput: runReqInput,
             gitContext: runReqInput?.gitContext ?? undefined,
           })

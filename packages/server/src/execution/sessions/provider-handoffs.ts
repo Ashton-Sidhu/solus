@@ -154,7 +154,6 @@ export class ProviderHandoffs {
         fromProvider,
         fromSessionId: pendingHandoff.fromSessionId,
         restoredSessionId: pendingHandoff.fromSessionId,
-        handoffFrom: session?.handoffFrom,
       }
       await this.rt.recordActivity({ kind: 'session', id: sessionId }, actor, { kind: 'agent_switched', provider: newProvider, fromProvider })
       return result
@@ -222,7 +221,7 @@ export class ProviderHandoffs {
       this.rt.activeSessions.set(sessionId, {
         sessionId, backendId: newProvider, agentSessionId: null,
         status: session.status, pendingInputEvents: [], runInput: session.runInput && runInputOnProvider(session.runInput, newProvider, options.model),
-        gitContext: session.gitContext, lastActivityAt: session.lastActivityAt, promptCount: session.promptCount,
+        gitContext: session.gitContext, lastActivityAt: session.lastActivityAt,
       })
       if (!options.atSend) this.rt.statuses.clearTurn(sessionId)
     }

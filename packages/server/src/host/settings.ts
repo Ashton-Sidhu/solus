@@ -262,12 +262,6 @@ export function setTailscaleServe(enabled: boolean, port: number, funnel = false
   return _settings
 }
 
-export function setMetricsRetentionDays(metricsRetentionDays: number): ServerSettings {
-  _settings = { ...getServerSettings(), metricsRetentionDays: normalizeMetricsRetentionDays(metricsRetentionDays) }
-  persistSettings(_settings)
-  return _settings
-}
-
 export function setTrustLocalNetwork(trustLocalNetwork: boolean): ServerSettings {
   enforce(hostPolicies().settingChangeDenial('trustLocalNetwork', 'Local network trust'))
   if (effectiveRemoteAccess() === 'off') enforce(hostPolicies().settingChangeDenial('remoteAccess', 'Local network trust'))

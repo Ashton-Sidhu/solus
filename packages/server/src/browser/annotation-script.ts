@@ -499,16 +499,6 @@ function installerBody(): string {
       return el && el !== document.documentElement && el !== document.body ? el : null;
     }
 
-    function hit(x, y) {
-      for (let i = state.annotations.length - 1; i >= 0; i--) {
-        const rect = state.annotations[i].rect;
-        if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height) {
-          return state.annotations[i];
-        }
-      }
-      return null;
-    }
-
     function onDown(event) {
       // The select tool hands the page back: the overlay stays up and the marks stay
       // visible, but the pointer goes where it was aimed. It is how a user
@@ -519,14 +509,6 @@ function installerBody(): string {
       if (state.tool === 'pick') {
         const el = target(event);
         if (el) add({ tool: 'pick', rect: box(el), element: describe(el) });
-        return;
-      }
-      if (state.tool === 'erase') {
-        const found = hit(event.clientX, event.clientY);
-        if (found) {
-          state.annotations = state.annotations.filter((a) => a !== found);
-          render();
-        }
         return;
       }
       const point = { x: Math.round(event.clientX), y: Math.round(event.clientY) };
@@ -667,9 +649,6 @@ function installerBody(): string {
       state.pointer = null;
       state.drag = null;
       state.browserRegion = null;
-      // The cursor is the only thing that says a tool is armed once the pointer
-      // is over the page rather than over the pane's toolbar.
-      layer.style.cursor = tool === 'pick' ? 'crosshair' : tool ? 'crosshair' : 'default';
       syncInputLayer();
       render();
     };

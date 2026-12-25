@@ -59,7 +59,6 @@ interface RemoteMachine {
   name: string
   cli: string
   port: number | null
-  hostId: string
 }
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
@@ -99,18 +98,17 @@ export class SshProvisioner {
       }
       if (startedBySolus) machine = await this.check(request)
       if (!machine.cli || machine.port === null) throw new Error(`Solus did not start on ${machine.name}. Run \`solus status\` there.`)
+      progress('identity', `Reading the identity of ${machine.name}`)
+      const { hostId, ...session } = await this.createSession(request, machine)
       const host: ProvisionedHost = {
         target: request.target,
         os: machine.os,
         label: machine.name,
-        hostId: machine.hostId,
+        hostId,
         remotePort: machine.port,
         startedBySolus,
+        session,
       }
-      progress('identity', `Reading the identity of ${machine.name}`)
-      const { hostId, ...session } = await this.createSession(request, machine)
-      host.session = session
-      host.hostId = hostId
       log.info('ssh_host_provisioned', { os: host.os, startedBySolus })
       return { status: 'ready', host }
     } catch (error) {
@@ -150,7 +148,7 @@ export class SshProvisioner {
     return session
   }
 
-  private async runStep(request: ProvisionRequest, machine: RemoteMachine, step: RemoteStep, args: string[], timeoutMs: number, onOutput?: (line: string) => void): Promise<DeviceCommandResult> {
+  private async runStep(request: ProvisionRequest, machine: RemoteMachine, step: Exclude<RemoteStep, 'check'>, args: string[], timeoutMs: number, onOutput?: (line: string) => void): Promise<DeviceCommandResult> {
     const result = machine.shell === 'sh'
       ? await this.run(request, 'sh', unixScript(step, this.place), [machine.cli, ...args], timeoutMs, onOutput)
       : await this.run(request, 'powershell', windowsScript(step, this.place, [machine.cli, ...args]), [], timeoutMs, onOutput)
@@ -184,12 +182,11 @@ export class SshProvisioner {
 type RemoteStep = 'check' | 'install' | 'setup' | 'session' | 'service-uninstall'
 
 const STEP_VERBS = {
-  check: 'read the machine',
   install: 'install Solus',
   setup: 'start Solus',
   session: 'make a session',
   'service-uninstall': 'remove the Solus service',
-} satisfies Record<RemoteStep, string>
+} satisfies Record<Exclude<RemoteStep, 'check'>, string>
 
 const sessionSchema = z.object({
   sessionToken: z.string().min(1),
@@ -239,7 +236,6 @@ function parseCheck(stdout: string, shell: RemoteMachine['shell']): RemoteMachin
     name: fields.get('name') || 'the machine',
     cli: fields.get('cli') ?? '',
     port: Number.isInteger(port) && port > 0 ? port : null,
-    hostId: fields.get('host_id') ?? '',
   }
 }
 
@@ -279,9 +275,7 @@ function unixScript(step: RemoteStep, place: RemoteInstallPlace): string {
       '  pid="$(sed -n \'s/.*"pid": *\\([0-9][0-9]*\\).*/\\1/p\' "$data_dir/server.lock" | head -n 1)"',
       '  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then port="$(sed -n \'s/.*"port": *\\([0-9][0-9]*\\).*/\\1/p\' "$data_dir/server.lock" | head -n 1)"; fi',
       'fi',
-      'host_id=""',
-      '[ -f "$data_dir/server-keys.json" ] && host_id="$(sed -n \'s/.*"hostId": *"\\([^"]*\\)".*/\\1/p\' "$data_dir/server-keys.json" | head -n 1)"',
-      'printf \'os=%s\\nname=%s\\ncli=%s\\nport=%s\\nhost_id=%s\\n\' "$(uname -s)" "$(uname -n)" "$cli" "$port" "$host_id"',
+      'printf \'os=%s\\nname=%s\\ncli=%s\\nport=%s\\n\' "$(uname -s)" "$(uname -n)" "$cli" "$port"',
     ].join('\n')
     case 'install': return [
       'set -eu',
@@ -314,14 +308,10 @@ function windowsScript(step: RemoteStep, place: RemoteInstallPlace, args: string
         "$port = ''",
         "$lock = Join-Path $data 'server.lock'",
         'if (Test-Path -LiteralPath $lock) { try { $held = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json; if (Get-Process -Id $held.pid -ErrorAction SilentlyContinue) { $port = [string]$held.port } } catch {} }',
-        "$hostId = ''",
-        "$keys = Join-Path $data 'server-keys.json'",
-        'if (Test-Path -LiteralPath $keys) { try { $hostId = (Get-Content -LiteralPath $keys -Raw | ConvertFrom-Json).hostId } catch {} }',
         '"os=Windows"',
         '"name=$env:COMPUTERNAME"',
         '"cli=$cli"',
         '"port=$port"',
-        '"host_id=$hostId"',
       ].join('\n')
       case 'install': {
         const flags = '-Setup'

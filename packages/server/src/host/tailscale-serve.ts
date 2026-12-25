@@ -130,10 +130,6 @@ export function serveOwnership(raw: string, servePort: number, localPort: number
   return 'none'
 }
 
-export function serveMappingsToPort(raw: string, localPort: number): number[] {
-  return mappingsToPort(raw, localPort).map((mapping) => mapping.port)
-}
-
 export const systemServeCommand: ServeCommand = async (args) => {
   const executable = await findTailscaleBinAsync()
   if (!executable) throw new Error('Install the Tailscale CLI, then try again.')

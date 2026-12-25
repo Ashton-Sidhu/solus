@@ -58,7 +58,7 @@ import { projectSetupScriptOf, runProjectSetupScript } from '../projects/project
 import { SPAN_SERVICES } from '../../data/insights/registries'
 import { isPullRequestMergeWake } from './session-wake'
 import type { SessionRuntime, SessionRunRequest, SessionRunLifecycle } from '../session-runtime'
-import { taskSystemContext, logNewSessionPrompt } from './run-task-context'
+import { taskSystemContext } from './run-task-context'
 import { taskFolderStages, type CreateSessionTaskFolder, type CreatedSessionTaskFolder, type TaskFolderTurn } from './session-task-folders'
 import type { SessionFoldersTurn } from './session-folders'
 import type { SyncedSession } from './session-sync'
@@ -249,7 +249,6 @@ export class RunLauncher {
       }
     }
 
-    session.promptCount = (session.promptCount ?? 0) + 1
     session.lastActivityAt = Date.now()
     const startsTurn = this.rt.turns.current(session.sessionId)?.isSettled ?? true
     if (startsTurn) this.rt.turnLog.delete(session.sessionId)
@@ -561,7 +560,6 @@ export class RunLauncher {
     this.rt.rateLimitPark.rateLimits.clear(sessionId)
 
     if (existingSession) {
-      existingSession.promptCount = (existingSession.promptCount ?? 0) + 1
       existingSession.lastActivityAt = Date.now()
     }
 
@@ -1072,7 +1070,6 @@ export class RunLauncher {
       runInput: effectiveInput,
       gitContext: effectiveGitCtx ?? undefined,
       lastActivityAt: Date.now(),
-      promptCount: existingSession ? existingSession.promptCount : 1,
     })
     if (resumesThread) turn.markRunning()
     this.rt.statuses.refresh(sessionId, true)
@@ -1141,18 +1138,6 @@ export class RunLauncher {
     const activeRun: SessionRunRequest = { ...request, input: effectiveInput }
     try {
       this.rt.activeRunRequests.set(sessionId, activeRun)
-      if (!dispatchAgentSessionId) {
-        await dispatchStep(
-          'session_log',
-          {
-            provider: backend.id,
-            cwd: effectiveCwd ?? '',
-            fn: 'logNewSessionPrompt',
-            file: 'run-launcher.ts',
-          },
-          () => logNewSessionPrompt(effectiveInput, options, backend.id),
-        )
-      }
       const resources = this.rt.runResources.ofTurn(request)
       const environmentNames = Object.keys(resources?.environment ?? {})
       const userInstructions = buildSystemPrompt({

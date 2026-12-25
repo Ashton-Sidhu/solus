@@ -92,16 +92,6 @@ export class InputRequests {
     return [...(this.rt.activeSessions.get(sessionId)?.pendingInputEvents ?? []), ...asyncQuestionStore.pendingQuestions(sessionId)]
   }
 
-  isPendingAttentionLive(agentSessionId: string): boolean {
-    const sessionId = this.rt.agentSessionToSession.get(agentSessionId)
-    if (!sessionId) return false
-    const session = this.rt.activeSessions.get(sessionId)
-    if (!session?.pendingInputEvents.some(
-      (event) => event.type === 'permission_request' || event.type === 'question_request',
-    )) return false
-    return !!this.rt.watchers.watches.get(sessionId)?.size
-  }
-
   stampTurnAuthor(sessionId: string, event: NormalizedEvent): void {
     if (event.type !== 'permission_request' && event.type !== 'question_request' && event.type !== 'rate_limit') return
     const actor = this.rt.actorOfSession(sessionId)

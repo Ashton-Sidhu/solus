@@ -25,8 +25,3 @@ export function cloudOrganizationId(): string | null {
 export function hasManagedCompute(): boolean {
   return managedCompute
 }
-
-export function resetMachineKindForTests(): void {
-  cloudOrganization = null
-  managedCompute = false
-}

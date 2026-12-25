@@ -21,10 +21,6 @@ export class SolusCloudPlatform implements AppPlatform {
     return { origin: address, address }
   }
 
-  async stop(appId: string): Promise<void> {
-    await this.machines.sleep(appId)
-  }
-
   async status(appId: string): Promise<AppContainerStatus> {
     const exists = await this.machines.exists(appId)
     return { exists, running: exists }
