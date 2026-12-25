@@ -8,20 +8,21 @@ const ROLLOVER_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 let firstRolloverTimer: ReturnType<typeof setTimeout> | null = null
 let rolloverTimer: ReturnType<typeof setInterval> | null = null
+let stopping = new AbortController()
 
-export function runMetricsRollover(retentionDays: number, now = Date.now()): number {
+export function runMetricsRollover(retentionDays: number, signal: AbortSignal, now = Date.now()): Promise<number> {
   const cutoff = now - retentionDays * 24 * 60 * 60 * 1000
   pruneMirroredInsights(cutoff).catch((error) => {
     log.warn('mirrored_insights_prune_failed', { error: error instanceof Error ? error.message : String(error) })
   })
-  return rolloverSpans(cutoff)
+  return rolloverSpans(cutoff, signal)
 }
 
 const FIRST_ROLLOVER_DELAY_MS = 60_000
 
-function rolloverOnTimer(getRetentionDays: () => number): void {
+async function rolloverOnTimer(getRetentionDays: () => number, signal: AbortSignal): Promise<void> {
   try {
-    runMetricsRollover(getRetentionDays())
+    await runMetricsRollover(getRetentionDays(), signal)
   } catch (error) {
     log.error('metrics_rollover_failed', { error: error instanceof Error ? error.message : String(error) })
   }
@@ -29,10 +30,12 @@ function rolloverOnTimer(getRetentionDays: () => number): void {
 
 export function startMetricsRollover(getRetentionDays: () => number): () => void {
   if (rolloverTimer || firstRolloverTimer) return stopMetricsRollover
+  stopping = new AbortController()
+  const { signal } = stopping
   firstRolloverTimer = setTimeout(() => {
     firstRolloverTimer = null
-    rolloverOnTimer(getRetentionDays)
-    rolloverTimer = setInterval(() => rolloverOnTimer(getRetentionDays), ROLLOVER_INTERVAL_MS)
+    void rolloverOnTimer(getRetentionDays, signal)
+    rolloverTimer = setInterval(() => void rolloverOnTimer(getRetentionDays, signal), ROLLOVER_INTERVAL_MS)
     rolloverTimer.unref?.()
   }, FIRST_ROLLOVER_DELAY_MS)
   firstRolloverTimer.unref?.()
@@ -40,6 +43,7 @@ export function startMetricsRollover(getRetentionDays: () => number): () => void
 }
 
 export function stopMetricsRollover(): void {
+  stopping.abort()
   if (firstRolloverTimer) clearTimeout(firstRolloverTimer)
   firstRolloverTimer = null
   if (!rolloverTimer) return

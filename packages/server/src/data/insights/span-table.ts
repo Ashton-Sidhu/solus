@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 import { createLogger } from '../../logger'
 import { getMetricsDb } from './metrics-db'
@@ -280,10 +281,42 @@ export function writeSpanRecord(row: SpanRow, events: LogEventRow[]): number[] {
   return eventIds
 }
 
-export function rolloverSpans(cutoff: number): number {
+// Each batch is one transaction on the main thread, so its size sets how long the host cannot answer.
+const CLEANUP_BATCH_SPANS = 50
+const CLEANUP_BATCH_PAGES = 50
+const CLEANUP_PAUSE_MS = 10
+
+function deleteExpiredBatch(db: DatabaseSync, cutoff: number): number {
+  return Number(db.prepare(`
+    DELETE FROM spans WHERE rowid IN (SELECT rowid FROM spans WHERE started_at < ? ORDER BY started_at LIMIT ?)
+  `).run(cutoff, CLEANUP_BATCH_SPANS).changes)
+}
+
+const freePagesSchema = z.object({ freelist_count: z.number() })
+
+function countFreePages(db: DatabaseSync): number {
+  return freePagesSchema.parse(db.prepare('PRAGMA freelist_count').get()).freelist_count
+}
+
+function vacuumBatch(db: DatabaseSync): boolean {
+  const before = countFreePages(db)
+  if (before === 0) return false
+  db.exec(`PRAGMA incremental_vacuum(${CLEANUP_BATCH_PAGES})`)
+  return countFreePages(db) < before
+}
+
+const cleanupPause = () => sleep(CLEANUP_PAUSE_MS, undefined, { ref: false })
+
+export async function rolloverSpans(cutoff: number, signal: AbortSignal): Promise<number> {
   const db = getMetricsDb()
-  const removed = Number(db.prepare('DELETE FROM spans WHERE started_at < ?').run(cutoff).changes)
-  if (removed === 0) return 0
-  db.exec('PRAGMA incremental_vacuum')
+  let removed = 0
+  while (!signal.aborted) {
+    const batch = deleteExpiredBatch(db, cutoff)
+    if (batch === 0) break
+    removed += batch
+    await cleanupPause()
+  }
+  // Runs even when nothing expired: an earlier run may have stopped before it released its pages.
+  while (!signal.aborted && vacuumBatch(db)) await cleanupPause()
   return removed
 }
