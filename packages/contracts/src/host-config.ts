@@ -20,6 +20,7 @@ export interface HostConfig {
   reviewWarmingByProject: Record<string, boolean>
   archivedAutomationRetentionDays: number
   unfiledRecordingRetentionDays: number
+  sessionRepositoryRetentionDays: number
   otel: OtelSettings
   analyticsEnabled: boolean
   githubAccounts: GithubAccountChoice
@@ -87,6 +88,7 @@ export const HOST_CONFIG_FIELDS = {
   reviewWarmingByProject: field(z.record(z.string(), z.boolean()).catch({}).describe('By project path on this host: when true, the host writes review guides before they are asked for, for open pull requests that are not drafts, when their head has not changed for a minute.'), {}),
   archivedAutomationRetentionDays: field(z.number().int().min(1).max(3650), 30),
   unfiledRecordingRetentionDays: field(z.number().int().min(1).max(3650).describe('Browser recordings that are not filed on an issue or a pull request, or sent to an agent, are deleted after this number of days.'), 30),
+  sessionRepositoryRetentionDays: field(z.number().int().min(1).max(3650).describe('The local copy of a session is deleted after this number of days without activity, if the host can make it again from the transcript of the agent. Sessions with a copy in Solus Cloud keep theirs.'), 14),
   otel: field(otelPatchSchema.catch({}), DEFAULT_OTEL_SETTINGS),
   analyticsEnabled: field(z.boolean().catch(true), true),
   githubAccounts: field(githubAccountsPatchSchema.describe('The gh login on this host that reads and writes GitHub for each repository on github.com: `repositories` by owner/name first, then `owners`, then `account`. A login that gh does not hold gives way to the next. With none, gh uses its active login.'), DEFAULT_GITHUB_ACCOUNT_CHOICE),
@@ -123,6 +125,7 @@ export const SHARED_HOST_CONFIG_KEYS = [
   'continueSessionsAfterHostRestart',
   'archivedAutomationRetentionDays',
   'unfiledRecordingRetentionDays',
+  'sessionRepositoryRetentionDays',
   'otel',
   'analyticsEnabled',
 ] as const satisfies readonly HostConfigKey[]
