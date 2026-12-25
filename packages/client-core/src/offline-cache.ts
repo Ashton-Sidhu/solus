@@ -23,18 +23,10 @@ export const OFFLINE_CACHE_LIMITS = {
   maxRecordBytes: 4 * 1024 * 1024,
 } as const
 
+const encoder = new TextEncoder()
+
 export function utf8Length(text: string): number {
-  let bytes = 0
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index)
-    if (code < 0x80) bytes += 1
-    else if (code < 0x800) bytes += 2
-    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
-      bytes += 4
-      index += 1
-    } else bytes += 3
-  }
-  return bytes
+  return encoder.encode(text).length
 }
 
 export function prunedCacheKeys(entries: readonly OfflineCacheEntry[], now: number, limits = OFFLINE_CACHE_LIMITS): string[] {
