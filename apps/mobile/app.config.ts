@@ -150,7 +150,6 @@ const config: ExpoConfig = {
   ios: {
     icon: appIcon,
     supportsTablet: true,
-    requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     entitlements: {
       "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
@@ -170,24 +169,11 @@ const config: ExpoConfig = {
       NSPhotoLibraryAddUsageDescription: "Allow Solus to save images to your photo library.",
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
-      ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
-        ? {
-            "UISupportedInterfaceOrientations~ipad": [
-              "UIInterfaceOrientationPortrait",
-              "UIInterfaceOrientationPortraitUpsideDown",
-              "UIInterfaceOrientationLandscapeLeft",
-              "UIInterfaceOrientationLandscapeRight",
-            ],
-          }
-        : {}),
     },
   },
   android: {
     icon: appIcon,
     package: variant.androidPackage,
-    ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
-      ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
-      : {}),
     adaptiveIcon: {
       backgroundColor: "#FFFFFF",
       foregroundImage: brandMark,
@@ -195,9 +181,6 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: true,
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
-  },
-  web: {
-    favicon: appIcon,
   },
   plugins: [
     "expo-asset",
@@ -348,9 +331,6 @@ const config: ExpoConfig = {
   ],
   extra: {
     appVariant: APP_VARIANT,
-    secretsFeatureEnabled: ["1", "true"].includes(
-      process.env.T3CODE_FEATURE_SECRETS?.trim().toLowerCase() ?? "",
-    ),
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,

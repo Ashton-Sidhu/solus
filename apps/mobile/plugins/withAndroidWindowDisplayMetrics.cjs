@@ -51,32 +51,12 @@ module.exports = function withAndroidWindowDisplayMetrics(config) {
       DISPLAY_METRICS_METHODS,
       "the MainActivity class declaration",
     );
-    const overrideStart = contents.indexOf(
-      "override fun onConfigurationChanged(newConfig: Configuration) {",
+    contents = insertAfter(
+      contents,
+      "super.onConfigurationChanged(newConfig)",
+      "\n    DisplayMetricsHolder.initDisplayMetrics(this)",
+      "the onConfigurationChanged override from withAndroidTabletOrientation",
     );
-    if (overrideStart !== -1) {
-      contents =
-        contents.slice(0, overrideStart) +
-        insertAfter(
-          contents.slice(overrideStart),
-          "super.onConfigurationChanged(newConfig)",
-          "\n    DisplayMetricsHolder.initDisplayMetrics(this)",
-          "the super call in the onConfigurationChanged override",
-        );
-    } else {
-      contents = addImport(contents, "import android.content.res.Configuration");
-      contents = insertAfter(
-        contents,
-        "class MainActivity : ReactActivity() {",
-        `
-  override fun onConfigurationChanged(newConfig: Configuration) {
-    super.onConfigurationChanged(newConfig)
-    DisplayMetricsHolder.initDisplayMetrics(this)
-  }
-`,
-        "the MainActivity class declaration",
-      );
-    }
 
     nextConfig.modResults.contents = contents;
     return nextConfig;
