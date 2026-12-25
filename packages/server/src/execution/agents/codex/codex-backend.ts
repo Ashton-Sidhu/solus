@@ -456,7 +456,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       if (!idle) throw new Error('Too many Codex seats are active on this host. Try again in a moment.')
       this.stopSeatClient(idle[0])
     }
-    const client = new CodexAppServerClient({ codexHome: runtime?.homePath ?? seat?.home, launch: runtime?.launch ?? seat?.launch, binaryPath: runtime?.binaryPath, launchArgs: runtime?.launchArgs })
+    // Codex refuses to start when CODEX_HOME names a missing folder, and the host's own ~/.codex may not exist yet.
+    const seatHome = seat?.seat.kind === 'host-login' ? undefined : seat?.home
+    const client = new CodexAppServerClient({ codexHome: runtime?.homePath ?? seatHome, launch: runtime?.launch ?? seat?.launch, binaryPath: runtime?.binaryPath, launchArgs: runtime?.launchArgs })
     this.processUpdate.hold(client)
     this.attachClient(client)
     const entry: SeatClient = { client, historyReference: runtime?.historyReference, activeRuns: 0, idleTimer: null }

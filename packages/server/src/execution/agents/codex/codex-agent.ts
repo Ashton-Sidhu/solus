@@ -178,11 +178,9 @@ export class CodexAppServerClient extends EventEmitter {
       throw new Error('Codex was not found on this host. Install it through Solus setup, then try again.')
     }
     signal?.throwIfAborted()
-    const memberLaunch = codexHome ? this.options.launch : undefined
-    const launch: LaunchOptions = memberLaunch
-      ? memberLaunch.user ? memberLaunch : { ...memberLaunch, env: { ...memberLaunch.env, CODEX_HOME: codexHome } }
-      : { env: hostCliEnv() }
-    const run = launchedProcess(this.options.launch ?? launch, this.options.binaryPath ?? 'codex', [
+    const given = this.options.launch ?? { env: hostCliEnv() }
+    const launch: LaunchOptions = codexHome && !given.user ? { ...given, env: { ...given.env, CODEX_HOME: codexHome } } : given
+    const run = launchedProcess(launch, this.options.binaryPath ?? 'codex', [
       'app-server',
       '-c',
       'thread_unload_delay_secs=0',
