@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mcpAppToolMetadataSchema } from '@solus/contracts/mcp-apps'
-import { integrationToolName, type Integration, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { integrationToolName, type Integration, type IntegrationFacts, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { recordScopeOf } from '../admission/principal'
@@ -51,7 +51,7 @@ function failureCacheFor(source: IntegrationGateway): Map<string, number> {
 
 export const RUN_LIST_TIMEOUT_MS = 10_000
 
-async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<UpstreamTool[] | null> {
+async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<{ tools: UpstreamTool[]; facts: IntegrationFacts } | null> {
   const cache = failureCacheFor(source)
   const key = `${integration.id}\0${personKey ?? ''}`
   const failedAt = cache.get(key)
@@ -66,7 +66,7 @@ async function toolsForRun(source: IntegrationGateway, integration: Integration,
     } else {
       cache.delete(key)
     }
-    return tools
+    return tools && { tools, facts: source.savedFactsFor(integration.id, personKey) }
   } catch (error) {
     cache.set(key, Date.now())
     log.warn('integration_tools_unavailable', { integrationId: integration.id, personKey, error: error instanceof Error ? error.message : String(error) })
@@ -140,7 +140,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     const disabled = new Set(integration.disabledTools)
     const account = current.accountOf(integration.id, personKey)
     const described = account ? { ...integration, name: `${integration.name} (${account})` } : integration
-    for (const upstream of listed[index] ?? []) {
+    for (const upstream of listed[index]?.tools ?? []) {
       if (disabled.has(upstream.name)) continue
       const appMetadata = mcpAppToolMetadataSchema.safeParse(upstream._meta)
       if (appMetadata.success && appMetadata.data.ui?.visibility && !appMetadata.data.ui.visibility.includes('model')) continue
@@ -159,7 +159,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     }
   })
   const listedIntegrations = integrations.filter((_integration, index) => listed[index] !== null)
-  const facts = await Promise.all(listedIntegrations.map((integration) => current.factsFor(integration.id, personKey)))
+  const facts = listed.flatMap((server) => server?.facts ?? [])
   const instructions: IntegrationInstruction[] = []
   listedIntegrations.forEach((integration, index) => {
     const text = facts[index].instructions
