@@ -77,10 +77,6 @@ export function changeBreakdown(files: readonly Pick<ChangedFileStat, 'path' | '
   return touched.length > 1 ? touched : []
 }
 
-export function changeBreakdownText(parts: readonly ChangeBreakdownPart[]): string {
-  return parts.map((part) => `${part.label} +${part.additions.toLocaleString()} −${part.deletions.toLocaleString()}`).join(' · ')
-}
-
 export function filterChangedFiles<T>(files: T[], kinds: readonly ChangeKind[] | null, pathOf: (file: T) => string): T[] {
   return kinds === null ? files : files.filter((file) => kinds.includes(changedFileKind(pathOf(file))))
 }

@@ -106,10 +106,6 @@ const FILE_ICON_COLORS = {
   folder: ["#84848a", "#adadb1"],
 } as const satisfies Readonly<Record<FileIconToken, readonly [string, string]>>;
 
-export function fileIconColor(token: FileIconToken, appearance: "light" | "dark"): string {
-  return FILE_ICON_COLORS[token][appearance === "dark" ? 1 : 0];
-}
-
 function cssIconColor(token: FileIconToken): string {
   const [light, dark] = FILE_ICON_COLORS[token];
   return `light-dark(${light}, ${dark})`;

@@ -1,4 +1,4 @@
-import type { SessionCloudHead, SessionHostTurn, SessionHostTurns } from './session-heads'
+import type { SessionCloudHead, SessionHostTurns } from './session-heads'
 
 export type SessionCloudState =
   | { kind: 'push-refused'; continuedOnServerId: string | null; continuedOnHostId: string | null }
@@ -26,20 +26,4 @@ export function sessionCloudStateText(state: SessionCloudState, hostLabel: (serv
     case 'push-refused': return `This session continued on ${hostLabel(state.continuedOnServerId)}. The turns on this machine are not in it.`
     case 'running-elsewhere': return `Running on ${hostLabel(state.runningServerId)}`
   }
-}
-
-export function conversationAwaitsMachine(input: {
-  hasStarted: boolean
-  messageCount: number
-  isLoadingHistory: boolean
-  hasStatusCard: boolean
-  runServerId: string
-  isRunHostAway: boolean
-  runTurn: SessionHostTurn | undefined
-  cloud: SessionCloudHead | null | undefined
-}): boolean {
-  if (!input.hasStarted || input.messageCount > 0 || input.isLoadingHistory || input.hasStatusCard) return false
-  if (!input.cloud || input.cloud.syncedTurn <= 0) return false
-  if (input.cloud.lastRunServerId === input.runServerId && !input.isRunHostAway) return false
-  return !input.runTurn || input.runTurn.syncedTurn <= 0
 }

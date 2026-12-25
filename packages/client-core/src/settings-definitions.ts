@@ -349,9 +349,6 @@ export const settingsDefinitions = {
     label: "Project names for this folder",
     description: "For projects formed from this folder. Saved in .solus/config.json.",
   },
-  "projects.project-names": {
-    label: "Project names",
-  },
   "source-control.files-copied-to-other-hosts": {
     label: "Files copied to other hosts",
     description: "Run on copies the ignored files in .worktreeinclude, like .env.",
@@ -413,14 +410,6 @@ export const settingsDefinitions = {
   "organization.allow-cloud-hosts": {
     label: "Allow cloud hosts",
     description: "Members can create cloud hosts, add organization machines, and run work on them.",
-  },
-  "organization.default-packages": {
-    label: "Default packages",
-    description: "The apt packages a new cloud host starts with.",
-  },
-  "organization.default-setup-script": {
-    label: "Default setup script",
-    description: "The script a new cloud host runs when it starts.",
   },
   "organization.services": {
     label: "Services",

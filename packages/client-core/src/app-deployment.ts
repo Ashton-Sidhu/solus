@@ -274,16 +274,6 @@ export function withoutSubject(subjects: readonly AppAccessSubject[], subject: S
   return subjects.filter((entry) => !sameSubject(entry.subject, subject))
 }
 
-export function subjectsSummary(subjects: readonly AppAccessSubject[]): string {
-  const count = (kind: Subject['kind']) => subjects.filter((entry) => entry.subject.kind === kind).length
-  const parts = [
-    count('user') > 0 ? `${count('user')} ${count('user') === 1 ? 'person' : 'people'}` : null,
-    count('team') > 0 ? `${count('team')} ${count('team') === 1 ? 'team' : 'teams'}` : null,
-    count('organization') > 0 ? (count('organization') === 1 ? 'the organization' : `${count('organization')} organizations`) : null,
-  ].filter((part) => part !== null)
-  return parts.length > 0 ? parts.join(' · ') : 'Only you'
-}
-
 export function sameSubjects(a: readonly AppAccessSubject[], b: readonly AppAccessSubject[]): boolean {
   return a.length === b.length && a.every((entry) => b.some((other) => sameSubject(entry.subject, other.subject) && entry.role === other.role))
 }

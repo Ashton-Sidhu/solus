@@ -70,14 +70,6 @@ export class RunningServersController {
   get status() { return this.state.status }
   get error() { return this.state.error }
   get servers(): readonly RunningServers[] { return this.state.servers }
-  inCheckout(path: string | null): RunningServers[] {
-    void this.state.revision
-    if (path && !this.checkoutRoots.has(path)) return []
-    return this.servers.filter((server) => server.matchesCheckout(path, path ? this.checkoutRoots.get(path) ?? undefined : undefined))
-  }
-  rows(path?: string | null): RunningServersRow[] {
-    return this.groupRows(path === undefined ? this.servers : this.inCheckout(path))
-  }
 
   rowsForScope({ checkoutPaths, sessionId }: RunningServersScope) {
     void this.state.revision
@@ -255,7 +247,7 @@ export class RunningServersController {
       }
       for (const { path, root } of roots) if (this.checkoutPaths.has(path)) this.checkoutRoots.set(path, root)
       if (eventVersion === this.eventVersion) this.set({ status: 'ready', servers, error: null })
-      if (roots.length) { this.view = { ...this.view }; this.changed() }
+      if (roots.length) this.changed()
       if (this.recoveredForwards) void this.renewForwards()
       else void this.recoverForwards(epoch)
     } catch (error) {
@@ -281,7 +273,7 @@ export class RunningServersController {
       else this.models.set(data.serverId, this.createServer(data, {
         source: () => this.source, forwarding: this.forwarding,
         retain: (path) => this.retainCheckout(path), refresh: () => this.refresh(),
-        changed: () => { this.view = { ...this.view }; this.changed() },
+        changed: () => this.changed(),
       }))
     }
     const items = view.servers.map((data) => this.models.get(data.serverId)!)

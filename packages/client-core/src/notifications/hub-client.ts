@@ -124,7 +124,6 @@ export class NotificationHubClient {
   readonly sources: Map<string, HubSourceState>
   readonly pending: Set<string>
   private readonly runtimes = new Map<string, SourceRuntime>()
-  private readonly inFlight = new Set<Promise<unknown>>()
   private isStopped = false
   private filter: HubFilter = { place: 'inbox' }
   private historyVisible = false
@@ -209,7 +208,7 @@ export class NotificationHubClient {
       runtime.readAgain = true
       return runtime.reading
     }
-    runtime.reading = this.track(this.readFirstPage(runtime)).finally(() => {
+    runtime.reading = this.readFirstPage(runtime).finally(() => {
       runtime.reading = null
       if (runtime.readAgain && this.runtimes.get(sourceId) === runtime) {
         runtime.readAgain = false
@@ -251,7 +250,7 @@ export class NotificationHubClient {
 
   async loadMore(): Promise<void> {
     if (!this.historyVisible) return
-    await this.track(Promise.all([...this.runtimes.values()].map(async (runtime) => {
+    await Promise.all([...this.runtimes.values()].map(async (runtime) => {
       const state = this.sources.get(runtime.source.sourceId)
       if (state?.status !== 'ready' || runtime.cursors.size === 0 || runtime.reading) return
       const generation = runtime.generation
@@ -262,7 +261,7 @@ export class NotificationHubClient {
       } catch (error) {
         if (this.isCurrent(runtime, generation)) this.setStatus(runtime.source.sourceId, 'offline', error instanceof Error ? error.message : String(error))
       }
-    })))
+    }))
   }
 
   canChange(rowKey: string): boolean {
@@ -278,7 +277,7 @@ export class NotificationHubClient {
     const runtime = this.runtimes.get(row.sourceId)
     if (!runtime) return false
     try {
-      const result = await this.track(runtime.link.api.notificationsSetDone({ id: row.notification.id, done: false }))
+      const result = await runtime.link.api.notificationsSetDone({ id: row.notification.id, done: false })
       return result.ok
     } catch {
       return false
@@ -311,7 +310,7 @@ export class NotificationHubClient {
       if (this.events.get(rowKey) === loading) this.events.set(rowKey, next)
     }
     try {
-      const answer = await this.track(runtime.link.api.notificationsEvents({ id: row.notification.id }))
+      const answer = await runtime.link.api.notificationsEvents({ id: row.notification.id })
       settle({ status: 'ready', events: answer?.events ?? [] })
     } catch {
       settle({ ...loading, status: 'failed' })
@@ -321,7 +320,7 @@ export class NotificationHubClient {
   async readEvent(sourceId: string, eventId: string): Promise<NewNotification | null> {
     const runtime = this.runtimes.get(sourceId)
     if (!runtime) return null
-    const answer = await this.track(runtime.link.api.notificationsEvents({ id: eventId }))
+    const answer = await runtime.link.api.notificationsEvents({ id: eventId })
     const event = answer?.events.find(({ id }) => id === eventId)
     return answer && event ? { source: runtime.source, notification: answer.notification, event } : null
   }
@@ -329,14 +328,14 @@ export class NotificationHubClient {
   async readAutomationRun(serverId: string, automationRunId: string): Promise<void> {
     const runtime = [...this.runtimes.values()].find(item => item.source.serverId === serverId)
     if (!runtime || !runtime.capability) return
-    const result = await this.track(runtime.link.api.notificationsSetRead({ automationRunId, read: true })).catch(() => null)
+    const result = await runtime.link.api.notificationsSetRead({ automationRunId, read: true }).catch(() => null)
     if (result?.ok) await this.refresh(runtime.source.sourceId)
   }
 
   async setEventRead(sourceId: string, eventId: string): Promise<void> {
     const runtime = this.runtimes.get(sourceId)
     if (!runtime) return
-    await this.track(runtime.link.api.notificationsSetRead({ id: eventId, read: true })).catch(() => {})
+    await runtime.link.api.notificationsSetRead({ id: eventId, read: true }).catch(() => {})
     await this.refresh(sourceId)
   }
 
@@ -363,10 +362,6 @@ export class NotificationHubClient {
       unread += state.count.unread
     }
     return { needsYou, unread, isComplete }
-  }
-
-  async idle(): Promise<void> {
-    while (this.inFlight.size > 0) await Promise.allSettled(this.inFlight)
   }
 
   stop(): void {
@@ -434,12 +429,6 @@ export class NotificationHubClient {
 
   private async countRefused(choices: readonly Promise<boolean>[]): Promise<number> {
     return (await Promise.all(choices)).filter((confirmed) => !confirmed).length
-  }
-
-  private track<T>(work: Promise<T>): Promise<T> {
-    this.inFlight.add(work)
-    void work.finally(() => this.inFlight.delete(work)).catch(() => {})
-    return work
   }
 
   private isCurrent(runtime: SourceRuntime, generation: number): boolean {
@@ -581,7 +570,7 @@ export class NotificationHubClient {
     const { sourceId } = row
     const filter = this.filter
     try {
-      const result = await this.track(send(runtime.link.api, row.notification.id))
+      const result = await send(runtime.link.api, row.notification.id)
       if (this.runtimes.get(sourceId) !== runtime) return false
       if (filter !== this.filter || !this.historyVisible) return result.ok
       if (!result.ok) {

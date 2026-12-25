@@ -3,7 +3,6 @@ import type { PolicyDocument } from '@solus/contracts/policy'
 
 
 export const POLICY_PREFERENCE_DOMAIN = 'com.solus.app'
-export const POLICY_REGISTRY_KEY = 'HKLM\\SOFTWARE\\Policies\\Solus'
 export const POLICY_REGISTRY_VALUE = 'Policy'
 
 export interface PolicyExportFile {

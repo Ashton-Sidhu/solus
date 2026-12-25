@@ -6,7 +6,7 @@ import { forgetHostConnections, type HostConnectionOwner } from './forget-host'
 import type { ConnectionsServerInfo, NativeSolusAPI, SolusAPI } from '@solus/contracts/host-api'
 import { mergeNativeOnlySolusApi } from './native-api-overlay'
 import { catalogHostTarget, createSolusConnection, type SolusServerTarget } from './server-connection'
-import { awaitsManagedCompute, chooseRunOnHost, LOCAL_SERVER_ID, managedHostIsBooting, managedHostNeedsStart, type KnownHost } from './known-host'
+import { awaitsManagedCompute, chooseRunOnHost, LOCAL_SERVER_ID, managedHostIsBooting, managedHostNeedsStart } from './known-host'
 import { hostCatalog, type HostCatalog } from './host-catalog'
 import { activeWorkspace, ambiguousOrganizationIds, workspaceTarget } from './workspace-registry'
 import { solusApiId } from '@solus/contracts/uplink'
@@ -90,18 +90,6 @@ export class ServerConnections {
 
   attachNativeBridge(serverId: string, bridge: { refreshSessionToken: () => Promise<string>; nativeApi: NativeSolusAPI }): void {
     this.localBridges.set(serverId, bridge)
-  }
-
-  registerPrimary(serverId: string, api: SolusAPI, transport: WsTransport, host: KnownHost): ManagedConnection {
-    this.catalog.addPageHost(host)
-    const existing = this.connections.get(serverId)
-    if (existing && existing.transport !== transport) this.destroyConnection(existing)
-    const connection = this.managedConnection(serverId, catalogHostTarget(this.catalog, host), transport, api, 'present')
-    this.connections.set(serverId, connection)
-    this.primaryServerId = serverId
-    this.emitPrimaryChange()
-    this.emitConnectionCreated(connection)
-    return connection
   }
 
   startCatalogSupervisors(): void {

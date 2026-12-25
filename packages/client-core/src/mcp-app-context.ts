@@ -4,7 +4,6 @@ export const MCP_APP_MAX_HEIGHT = 2000
 export const MCP_APP_DISPLAY_MODES = ['inline', 'fullscreen', 'pip'] as const
 export type McpAppDisplayMode = (typeof MCP_APP_DISPLAY_MODES)[number]
 
-export const MCP_APP_PIP_SIZE = { width: 384, height: 256 }
 export const MCP_APP_PIP_MIN_CONVERSATION_WIDTH = 480
 export const MCP_APP_DOCKED_HEIGHT = 200
 

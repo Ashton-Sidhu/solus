@@ -196,10 +196,6 @@ export function projectsHolding(projects: readonly Project[], folder: RootPlace)
     && project.roots.some((root) => root.hostId === folder.hostId && isInsideHostPath(root.path, folder.path)))
 }
 
-export function repositoriesFoundIn(scan: Pick<ProjectFolderScan, 'members'>): ProjectMemberFolder[] {
-  return scan.members.filter((member) => member.discovered && member.state === 'git')
-}
-
 export const projectScopeKey = (projectId: string): string => `project::${projectId}`
 
 export function projectIdFromScope(key: string | null | undefined): string | null {

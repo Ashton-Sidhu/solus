@@ -2,7 +2,6 @@ import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import type { HostPairingHealth, HostPairing, HostPairingsSnapshot } from '@solus/contracts/host-pairing'
 import { type HostRoute, routeForUrl } from '@solus/contracts/host-routes'
 import { permissionsAllow } from '@solus/contracts/permissions'
-import { lastSeenText } from './host-readiness'
 
 
 export interface PairingHolder {
@@ -58,8 +57,4 @@ export function pairingHealthText(state: PairingHealthState): string {
     case 'failing': return 'Failing'
     case 'expired': return 'Expired'
   }
-}
-
-export function lastReachedText(health: HostPairingHealth, now: number): string {
-  return `Last reached ${lastSeenText(health.lastReachedAt, now)}`
 }

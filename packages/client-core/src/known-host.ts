@@ -19,16 +19,6 @@ export interface KnownHostUplink {
   serviceMachine?: NonNullable<DirectoryHost['serviceMachine']>
 }
 
-export function cloudHostSettingsUrl(uplink: KnownHostUplink | undefined): string | null {
-  if (uplink?.kind !== 'cloud') return null
-  try {
-    const url = new URL(`/hosts/${encodeURIComponent(uplink.hostId)}?tab=settings`, uplink.directoryUrl)
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
-  } catch {
-    return null
-  }
-}
-
 export function serviceMachineDeletionText(machine: NonNullable<KnownHostUplink['serviceMachine']>): string {
   return machine.deletesAt
     ? `Solus deletes this machine on ${new Date(machine.deletesAt).toLocaleDateString()}. Work that is not pushed is lost.`

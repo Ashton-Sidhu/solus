@@ -40,13 +40,3 @@ export function providerOperationText(operation: ProviderUpdateOperation | undef
   }
   return null
 }
-
-export function providerCheckText(status: ProviderUpdateStatus): string {
-  switch (status.check.kind) {
-    case 'idle': return status.check.reason ?? 'Not checked yet'
-    case 'checking': return 'Checking for updates…'
-    case 'available': return `${status.check.latestVersion} available`
-    case 'up-to-date': return `Up to date · checked ${new Date(status.check.checkedAt).toLocaleString()}`
-    case 'error': return `Cannot check for updates: ${status.check.message}${status.check.latestVersion ? ` Last known release: ${status.check.latestVersion}.` : ''}`
-  }
-}

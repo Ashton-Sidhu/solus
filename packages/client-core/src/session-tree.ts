@@ -1,8 +1,7 @@
 import type { ChangedFileStat } from '@solus/contracts/git-types'
-import type { DigestTurnChanges, SessionChangeSummary, SessionDigest, SessionTree, SessionTreeNode } from '@solus/contracts/session-digest'
+import type { DigestTurnChanges, SessionDigest, SessionTree, SessionTreeNode } from '@solus/contracts/session-digest'
 import type { AgentId, SessionRecord, SessionRecordStatus } from '@solus/contracts/types'
-import type { OverviewChange, OwnedArtifact } from './session-overview'
-import { overviewChanges } from './session-overview'
+import type { OwnedArtifact } from './session-overview'
 import { timelineWorkMs, type TimelineTurn, type TurnCost } from './turn-timeline'
 
 
@@ -37,10 +36,6 @@ export function turnChanges(digest: SessionDigest | null, turnId: string): Diges
   return digest?.turns.find((turn) => turn.id === turnId)?.changes ?? null
 }
 
-export function changeRows(summary: SessionChangeSummary | null): OverviewChange[] {
-  return overviewChanges(summary?.files ?? [], [])
-}
-
 export function mergedFileChanges(lists: readonly (readonly ChangedFileStat[])[]): ChangedFileStat[] {
   const files = new Map<string, ChangedFileStat>()
   for (const list of lists) {
@@ -58,25 +53,6 @@ export type AgentScope = 'all' | string
 
 export function scopedNodes(tree: SessionTree, scope: AgentScope): SessionTreeNode[] {
   return scope === 'all' ? tree.nodes : tree.nodes.filter((node) => node.record.sessionId === scope)
-}
-
-export interface TreeTotals {
-  filesChanged: number
-  additions: number
-  deletions: number
-  complete: boolean
-}
-
-export function treeTotals(tree: SessionTree): TreeTotals | null {
-  const summaries = tree.nodes.flatMap((node) => (node.digest?.changes ? [node.digest.changes] : []))
-  if (summaries.length === 0) return null
-  const files = mergedFileChanges(summaries.map((summary) => summary.files))
-  return {
-    filesChanged: files.length,
-    additions: files.reduce((total, file) => total + file.additions, 0),
-    deletions: files.reduce((total, file) => total + file.deletions, 0),
-    complete: summaries.every((summary) => summary.files.length >= summary.filesChanged),
-  }
 }
 
 export interface TreeSessionRow {

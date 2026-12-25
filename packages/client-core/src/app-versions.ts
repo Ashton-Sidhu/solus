@@ -128,8 +128,3 @@ export function deployEventDetail(event: Pick<AppDeployEvent, 'kind' | 'previous
     case 'building': return 'The host builds this version now.'
   }
 }
-
-export function revisionStatsText(stats: AppRevisionView['stats']): string {
-  if (stats.files === 0) return 'No file changed'
-  return `${stats.files === 1 ? '1 file' : `${stats.files} files`} · +${stats.additions} −${stats.deletions}`
-}

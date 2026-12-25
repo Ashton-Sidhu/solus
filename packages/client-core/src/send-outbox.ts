@@ -4,9 +4,6 @@ import { queueAttachmentSchema, queuedComposerSchema, type QueueAttachment, type
 import { forwardCompatibleArray } from './forward-compat'
 import { HostGoneError, TransportDisconnectedError } from './rpc-error'
 
-
-export type DeliveryAction = 'wait' | 'remove' | 'send'
-
 export interface OutboxPromptPayload {
   issueId?: string
   taskHostId?: string

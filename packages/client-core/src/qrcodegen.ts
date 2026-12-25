@@ -38,12 +38,6 @@ export class QrCode {
     return QrCode.encodeSegments(segs, ecl);
   }
 
-  public static encodeBinary(data: Readonly<Array<byte>>, ecl: QrCodeEcc): QrCode {
-    const seg: QrSegment = QrSegment.makeBytes(data);
-    return QrCode.encodeSegments([seg], ecl);
-  }
-
-
   public static encodeSegments(
     segs: Readonly<Array<QrSegment>>,
     ecl: QrCodeEcc,
@@ -632,20 +626,6 @@ export class QrSegment {
     else return [QrSegment.makeBytes(QrSegment.toUtf8ByteArray(text))];
   }
 
-  public static makeEci(assignVal: int): QrSegment {
-    let bb: Array<bit> = [];
-    if (assignVal < 0) throw new RangeError("ECI assignment value out of range");
-    else if (assignVal < 1 << 7) appendBits(assignVal, 8, bb);
-    else if (assignVal < 1 << 14) {
-      appendBits(0b10, 2, bb);
-      appendBits(assignVal, 14, bb);
-    } else if (assignVal < 1000000) {
-      appendBits(0b110, 3, bb);
-      appendBits(assignVal, 21, bb);
-    } else throw new RangeError("ECI assignment value out of range");
-    return new QrSegment(QrSegment.Mode.ECI, 0, bb);
-  }
-
   public static isNumeric(text: string): boolean {
     return QrSegment.NUMERIC_REGEX.test(text);
   }
@@ -736,8 +716,6 @@ class QrSegmentMode {
   public static readonly NUMERIC = new QrSegmentMode(0x1, [10, 12, 14]);
   public static readonly ALPHANUMERIC = new QrSegmentMode(0x2, [9, 11, 13]);
   public static readonly BYTE = new QrSegmentMode(0x4, [8, 16, 16]);
-  public static readonly KANJI = new QrSegmentMode(0x8, [8, 10, 12]);
-  public static readonly ECI = new QrSegmentMode(0x7, [0, 0, 0]);
 
   public readonly modeBits: int;
   private readonly numBitsCharCount: [int, int, int];

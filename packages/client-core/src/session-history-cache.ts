@@ -34,10 +34,10 @@ function isCacheableRequest(request: HistoryCacheKeyRequest): boolean {
   return !request.before && !request.throughEntryId && !request.find
 }
 
-function storageKey(scope: string, request: HistoryCacheKeyRequest): string {
+function storageKey(request: HistoryCacheKeyRequest): string {
   return JSON.stringify([
     request.deferArtifactUpdates ? 'history-page-v2' : 'history-page-v1',
-    scope,
+    'local',
     request.sessionId,
     request.provider,
     request.turnLimit,
@@ -48,8 +48,8 @@ function storageKey(scope: string, request: HistoryCacheKeyRequest): string {
   ])
 }
 
-function memoryKey(scope: string, serverId: string, request: HistoryCacheKeyRequest): string {
-  return `${serverId}\u0000${storageKey(scope, request)}`
+function memoryKey(serverId: string, request: HistoryCacheKeyRequest): string {
+  return `${serverId}\u0000${storageKey(request)}`
 }
 
 export class SessionHistoryCache implements HostHistoryCache {
@@ -59,33 +59,23 @@ export class SessionHistoryCache implements HostHistoryCache {
     maxEntryBytes: MAX_ENTRY_BYTES,
   })
   private readonly diskReads = new Map<string, Promise<SessionHistoryPage | null>>()
-  private scope = 'local'
   private storage: OfflineCache | null = null
 
-  constructor(private readonly now: () => number = Date.now) {
-    this.memory.ensureScope(this.scope)
-  }
+  constructor(private readonly now: () => number = Date.now) {}
 
   attachStorage(storage: OfflineCache): void {
     this.storage = storage
   }
 
-  setScope(scope: string): void {
-    if (this.scope === scope) return
-    this.scope = scope
-    this.memory.ensureScope(scope)
-    this.diskReads.clear()
-  }
-
   getSync(serverId: string, request: HistoryCacheKeyRequest): SessionHistoryPage | null {
     if (!serverId || !isCacheableRequest(request)) return null
-    return this.memory.get(memoryKey(this.scope, serverId, request))?.page ?? null
+    return this.memory.get(memoryKey(serverId, request))?.page ?? null
   }
 
   private savedKey(serverId: string, request: HistoryCacheKeyRequest): string {
-    const key = storageKey(this.scope, request)
+    const key = storageKey(request)
     if (request.deferArtifactUpdates && this.storage?.hasResponseKey(serverId, key) === false) {
-      const legacy = storageKey(this.scope, { ...request, deferArtifactUpdates: false })
+      const legacy = storageKey({ ...request, deferArtifactUpdates: false })
       if (this.storage.hasResponseKey(serverId, legacy)) return legacy
     }
     return key
@@ -96,15 +86,14 @@ export class SessionHistoryCache implements HostHistoryCache {
     const mem = this.getSync(serverId, request)
     if (mem) return mem
     if (!this.storage) return null
-    const activeScope = this.scope
-    const key = memoryKey(activeScope, serverId, request)
+    const key = memoryKey(serverId, request)
     const inflight = this.diskReads.get(key)
     if (inflight) return inflight
     const diskKey = this.savedKey(serverId, request)
     const read = this.storage.readWithSize<SessionHistoryPage>(serverId, diskKey).then((stored) => {
-      if (!stored || this.scope !== activeScope) return null
+      if (!stored) return null
       const { value: page, bytes } = stored
-      this.writeMemory(activeScope, serverId, request, page, bytes, this.storage?.responseWrittenAt(serverId, diskKey) ?? this.now())
+      this.writeMemory(serverId, request, page, bytes, this.storage?.responseWrittenAt(serverId, diskKey) ?? this.now())
       return page
     }, () => null).finally(() => {
       if (this.diskReads.get(key) === read) this.diskReads.delete(key)
@@ -116,23 +105,22 @@ export class SessionHistoryCache implements HostHistoryCache {
   write(serverId: string, request: HistoryCacheKeyRequest, page: SessionHistoryPage): void {
     if (!serverId || !isCacheableRequest(request) || page.messages.length === 0) return
     const savedAt = this.now()
-    const activeScope = this.scope
-    const saved = this.memory.peek(memoryKey(activeScope, serverId, request))
+    const saved = this.memory.peek(memoryKey(serverId, request))
     if (saved?.page === page) {
       saved.savedAt = savedAt
       return
     }
     const payload = JSON.stringify(page)
     const bytes = utf8Length(payload)
-    if (!this.writeMemory(activeScope, serverId, request, page, bytes, savedAt)) return
+    if (!this.writeMemory(serverId, request, page, bytes, savedAt)) return
     if (this.storage) {
-      void this.storage.writePayload(serverId, storageKey(activeScope, request), payload, bytes)
+      void this.storage.writePayload(serverId, storageKey(request), payload, bytes)
     }
   }
 
   savedAt(serverId: string, request: HistoryCacheKeyRequest): number | undefined {
     if (!serverId || !isCacheableRequest(request)) return undefined
-    const mem = this.memory.peek(memoryKey(this.scope, serverId, request))
+    const mem = this.memory.peek(memoryKey(serverId, request))
     if (mem) return mem.savedAt
     return this.storage?.responseWrittenAt(serverId, this.savedKey(serverId, request))
   }
@@ -148,12 +136,11 @@ export class SessionHistoryCache implements HostHistoryCache {
     isCurrent: () => boolean = () => true,
   ): Promise<void> {
     if (!serverId || !this.storage || !requests.length) return
-    const activeScope = this.scope
     await this.storage.readResponseKeys(serverId)
-    if (this.scope !== activeScope || !isCurrent()) return
+    if (!isCurrent()) return
     let loaded = 0
     for (const request of requests) {
-      if (loaded >= limit || this.scope !== activeScope || !isCurrent()) break
+      if (loaded >= limit || !isCurrent()) break
       if (!isCacheableRequest(request)) continue
       if (this.getSync(serverId, request)) {
         loaded++
@@ -187,7 +174,6 @@ export class SessionHistoryCache implements HostHistoryCache {
   }
 
   private writeMemory(
-    scope: string,
     serverId: string,
     request: HistoryCacheKeyRequest,
     page: SessionHistoryPage,
@@ -195,7 +181,7 @@ export class SessionHistoryCache implements HostHistoryCache {
     savedAt: number,
   ): boolean {
     return this.memory.set(
-      memoryKey(scope, serverId, request),
+      memoryKey(serverId, request),
       { serverId, sessionId: request.sessionId, page, savedAt },
       bytes,
     )

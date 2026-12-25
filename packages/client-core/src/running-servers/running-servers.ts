@@ -46,8 +46,7 @@ export class RunningServers {
     if (data.serverId !== this.serverId) throw new Error('A server cannot change its process identity.')
     this.state.data = keepEqual(data, this.state.data)
   }
-  matchesCheckout(path: string | null, root?: string): boolean {
-    if (!path) return this.location.worktreePath === null
+  matchesCheckout(path: string, root?: string): boolean {
     const directory = this.checkoutPath
     if (!directory) return false
     if (root) return sameHostPath(directory, root)
