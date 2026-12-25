@@ -91,6 +91,8 @@ import type {
   CodexThreadListResponse,
   CodexThreadStartParams,
   CodexThreadReadResponse,
+  CodexThreadResumeParams,
+  CodexThreadResumeResponse,
   CodexThreadStartResponse,
   CodexTurnStartParams,
   CodexTurnStartResponse,
@@ -784,8 +786,9 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         response = await withUnarchivedThread(handle.client, resumedThreadId, async () => {
           this.reportStartup(handle, 'resuming')
           try {
-            return await handle.client.request('thread/resume', handle.isCompaction ? { threadId: resumedThreadId } : {
+            return await handle.client.request<CodexThreadResumeResponse, CodexThreadResumeParams>('thread/resume', handle.isCompaction ? { threadId: resumedThreadId, excludeTurns: true } : {
               threadId: resumedThreadId,
+              excludeTurns: true,
               ...threadConfig,
             })
           } finally {
@@ -1280,7 +1283,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     } catch (error) {
       if (!(error instanceof Error) || !isThreadNotLoadedError(error)) throw error
       onResume?.()
-      await client.request('thread/resume', { threadId: sessionId })
+      await client.request<CodexThreadResumeResponse, CodexThreadResumeParams>('thread/resume', { threadId: sessionId, excludeTurns: true })
       this.loadedThreads.loadedUnknown(client, sessionId)
       this.armThreadIdle(client, sessionId)
       return read()
