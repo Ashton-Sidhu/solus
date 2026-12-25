@@ -1060,43 +1060,66 @@ async function readWorktreeFile(
   }
 }
 
+async function changedPaths(cwd: string, revisions: string[], paths: string[]): Promise<string[]> {
+  const out = await runAsync('git',
+    ['--literal-pathspecs', 'diff', '--name-only', '--no-renames', '-z', '--end-of-options', ...revisions, '--', ...paths],
+    cwd,
+    { raw: true },
+  )
+  return out.split('\0')
+}
+
+async function changedInWorkTree(workTree: string, repoRoot: string, base: string, paths: string[]): Promise<string[]> {
+  const [tracked, untracked] = await Promise.all([
+    changedPaths(workTree, [base], paths).catch(async (error) => {
+      if (base !== 'HEAD' || !await isUnbornHead(workTree)) throw error
+      return changedPaths(workTree, [await writeEmptyTree(workTree, repoRoot)], paths)
+    }),
+    runAsync('git', ['--literal-pathspecs', 'ls-files', '--others', '--exclude-standard', '-z', '--', ...paths], workTree, { raw: true }),
+  ])
+  return [...tracked, ...untracked.split('\0')]
+}
+
+interface DiffSides {
+  changed(paths: string[]): Promise<string[]>
+  readOld(path: string): Promise<DiffFileContent | null>
+  readNew(path: string): Promise<DiffFileContent | null>
+}
+
+async function diffSides(workTree: string | null, repoRoot: string, sessionId: string | null, scope: DiffScope): Promise<DiffSides | null> {
+  if (scope.kind !== 'turn' && workTree) {
+    const base = scope.kind === 'pr' ? scope.baseSha
+      : scope.kind === 'working-tree' ? 'HEAD'
+        : scope.kind === 'branch' ? await getCheckoutComparisonBase(workTree)
+          : sessionId && await resolveSessionBase(repoRoot, sessionId)
+    return base ? {
+      changed: (paths) => changedInWorkTree(workTree, repoRoot, base, paths),
+      readOld: (path) => readBlobAt(repoRoot, base, path),
+      readNew: (path) => readWorktreeFile(workTree, path),
+    } : null
+  }
+  const range = sessionId && await resolveScope(repoRoot, sessionId, scope)
+  return range ? {
+    changed: (paths) => changedPaths(repoRoot, [range.from, range.to], paths),
+    readOld: (path) => readBlobAt(repoRoot, range.from, path),
+    readNew: (path) => readBlobAt(repoRoot, range.to, path),
+  } : null
+}
+
 export async function getDiffFileContents(
   workTree: string | null,
   repoRoot: string,
   sessionId: string | null,
   request: DiffFileContentsRequest,
 ): Promise<DiffFileContentsResult | null> {
+  const sides = await diffSides(workTree, repoRoot, sessionId, request.scope)
+  if (!sides) return null
   const oldPath = request.previousPath ?? request.path
-  let oldFile: DiffFileContent | null
-  let newFile: DiffFileContent | null
+  // Whoever may see only the changes must not read an ignored or unchanged file here.
+  const changed = await sides.changed([oldPath, request.path]).catch((): string[] => [])
+  if (!changed.includes(oldPath) || !changed.includes(request.path)) return null
 
-  if (request.scope.kind === 'branch' || request.scope.kind === 'working-tree' || request.scope.kind === 'pr') {
-    if (!workTree) return null
-    const base = request.scope.kind === 'pr'
-      ? request.scope.baseSha
-      : request.scope.kind === 'branch' ? await getCheckoutComparisonBase(workTree) : 'HEAD'
-    ;[oldFile, newFile] = await Promise.all([
-      readBlobAt(repoRoot, base, oldPath),
-      readWorktreeFile(workTree, request.path),
-    ])
-  } else if (!sessionId) {
-    return null
-  } else if (request.scope.kind === 'session' && workTree) {
-    const base = await resolveSessionBase(repoRoot, sessionId)
-    if (!base) return null
-    ;[oldFile, newFile] = await Promise.all([
-      readBlobAt(repoRoot, base, oldPath),
-      readWorktreeFile(workTree, request.path),
-    ])
-  } else {
-    const range = await resolveScope(repoRoot, sessionId, request.scope)
-    if (!range) return null
-    ;[oldFile, newFile] = await Promise.all([
-      readBlobAt(repoRoot, range.from, oldPath),
-      readBlobAt(repoRoot, range.to, request.path),
-    ])
-  }
-
+  const [oldFile, newFile] = await Promise.all([sides.readOld(oldPath), sides.readNew(request.path)])
   if (isStaleFile(oldFile, request.expectedOldObjectId) || isStaleFile(newFile, request.expectedNewObjectId)) {
     return null
   }
