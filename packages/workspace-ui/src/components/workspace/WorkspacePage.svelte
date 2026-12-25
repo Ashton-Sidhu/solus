@@ -67,11 +67,7 @@
 
   const open = $derived(workspace?.router.at("folio") ?? true);
 
-  const worksList: WorkListing[] = $derived(
-    session.worksStore.visibleWorks.filter(
-      (w) => session.worksStore.pendingWorkDelete?.id !== w.id,
-    ),
-  );
+  const worksList: WorkListing[] = $derived(session.worksStore.visibleWorks);
   const allItems: WorkspaceItem[] = $derived(
     buildWorkspaceItems(worksList, {
       keyOf: (work) => {

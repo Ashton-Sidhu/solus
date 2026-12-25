@@ -14,7 +14,7 @@ import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
 import { hosts } from '../hosts/hosts.svelte'
 import { organizationSelection } from '../connections/organization-selection.store.svelte'
 import { LOCAL_ORGANIZATION_ID, recordVisibleInWindow } from '../../lib/organization-filter'
-import { createSubscriber, SvelteMap } from 'svelte/reactivity'
+import { createSubscriber, SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { firstHeadingTitle, isPlaceholderWorkTitle } from './work-title'
 import { reconcileComments } from './comment-sync'
 import { OpenWork, unavailableReasonOf, type OpenWorkHost } from './open-work.svelte'
@@ -32,7 +32,7 @@ export class WorksStore {
   readonly reviews = new WorkReviewsStore(workId => this.apiForWork(workId), serverId => serverConnections.apiFor(serverId), workId => this.hostFor(workId))
   works = $state<Record<string, WorkListing>>({})
   saved = $state<Record<string, Work>>({})
-  pendingWorkDelete = $state<WorkListing | null>(null)
+  readonly pendingWorkDeletes = new SvelteSet<string>()
   annotations = $state<Record<string, WorkAnnotations>>({})
   pendingThread = $state<{ workId: string; threadId: string } | null>(null)
   streaming = $state<Record<string, boolean>>({})
@@ -128,7 +128,7 @@ export class WorksStore {
 
   get visibleWorks(): WorkListing[] {
     const activeOrganizationId = organizationSelection.activeOrganizationId
-    return Object.values(this.works).filter((work) => recordVisibleInWindow(work.organizationId, activeOrganizationId, this.hostByWorkId.get(work.id)))
+    return Object.values(this.works).filter((work) => !this.pendingWorkDeletes.has(work.id) && recordVisibleInWindow(work.organizationId, activeOrganizationId, this.hostByWorkId.get(work.id)))
   }
 
   markPublished(workId: string, organizationId: string, cloudServerId: string): void {
@@ -494,18 +494,16 @@ export class WorksStore {
     }
   }
 
-  beginWorkDelete(work: WorkListing): void {
-    this.pendingWorkDelete = work
+  beginWorkDelete(workId: string): void {
+    this.pendingWorkDeletes.add(workId)
   }
 
-  commitWorkDelete(): void {
-    const work = this.pendingWorkDelete
-    this.pendingWorkDelete = null
-    if (work) void this.remove(work.id)
+  commitWorkDelete(workId: string): void {
+    void this.remove(workId).finally(() => this.pendingWorkDeletes.delete(workId))
   }
 
-  undoWorkDelete(): void {
-    this.pendingWorkDelete = null
+  undoWorkDelete(workId: string): void {
+    this.pendingWorkDeletes.delete(workId)
   }
 
   async duplicate(workId: string): Promise<Work> {

@@ -165,7 +165,7 @@
     isGuest || !listsRecords(resultType, "works")
       ? []
       : workRecords(
-          session.worksStore.visibleWorks.filter((work) => session.worksStore.pendingWorkDelete?.id !== work.id),
+          session.worksStore.visibleWorks,
           {
             keyOf: (work) => {
               const serverId = session.worksStore.hostFor(work.id);

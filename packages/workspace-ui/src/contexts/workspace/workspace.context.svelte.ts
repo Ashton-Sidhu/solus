@@ -1420,10 +1420,10 @@ export class WorkspaceContext implements SurfaceContext {
 
   requestWorkDelete(work: WorkListing): void {
     if (this.router.params('work')?.workId === work.id) this.router.close('work')
-    toasts.undo('Document deleted', () => this.worksStore.undoWorkDelete(), {
-      onDismiss: () => this.worksStore.commitWorkDelete(),
+    this.worksStore.beginWorkDelete(work.id)
+    toasts.undo('Document deleted', () => this.worksStore.undoWorkDelete(work.id), {
+      onDismiss: () => this.worksStore.commitWorkDelete(work.id),
     })
-    this.worksStore.beginWorkDelete(work)
   }
 
   async createBlankWork(type: 'doc' | 'slides'): Promise<void> {

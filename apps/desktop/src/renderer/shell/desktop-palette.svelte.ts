@@ -451,7 +451,7 @@ export function createDesktopPalette(
         (w) =>
           w.title &&
           !session.worksStore.streaming[w.id] &&
-          session.worksStore.pendingWorkDelete?.id !== w.id,
+          !session.worksStore.pendingWorkDeletes.has(w.id),
       )
       .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
       .map((w) => ({
