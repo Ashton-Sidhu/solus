@@ -11,8 +11,6 @@ const guardedRoot = 'packages/server/src/'
 const privateRoots = new Set(['dataDir', 'solusDir'])
 const launchCalls = new Set(['launchProcess', 'launchedProcess'])
 
-const knownFiles = new Map<string, string>()
-
 function repositoryPath(cwd: string, filename: string): string {
   return relative(cwd, filename).split(sep).join('/')
 }
@@ -52,7 +50,7 @@ export const noPrivatePathToMemberRule = defineRule({
   },
   create(context) {
     const path = repositoryPath(context.cwd, context.filename)
-    if (!path.startsWith(guardedRoot) || knownFiles.has(path)) return {}
+    if (!path.startsWith(guardedRoot)) return {}
     return {
       CallExpression(node) {
         const root = calleeName(node)

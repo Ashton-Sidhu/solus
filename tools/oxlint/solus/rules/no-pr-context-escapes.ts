@@ -21,7 +21,6 @@ const checkedRoots = [
 const prFactRpcs = new Set([
   'prList',
   'prListProjects',
-  'prNeedsReview',
   'prGetOverview',
   'prGetDetail',
   'prChangedFiles',
@@ -46,7 +45,6 @@ const prFactRpcs = new Set([
   'prDeleteIssueComment',
   'prSubmitReview',
   'prGenerateGuides',
-  'prInvalidate',
 ])
 
 
@@ -56,7 +54,6 @@ const prRecordTypes = new Set(['PullRequest'])
 
 const searchResultFiles = new Set([
   'apps/desktop/src/renderer/shell/desktop-palette.svelte.ts',
-  'packages/workspace-ui/src/components/editor/unified-autocomplete/reference-index.svelte.ts',
 ])
 
 function repositoryPath(cwd: string, filename: string): string {

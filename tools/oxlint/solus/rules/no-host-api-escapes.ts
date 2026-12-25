@@ -5,14 +5,7 @@ import type { ESTree } from '@oxlint/plugins'
 
 type TypeAssertion = ESTree.TSAsExpression | ESTree.TSTypeAssertion
 
-const allowedFiles = new Set([
-  'packages/client-core/src/host-api.ts',
-  'packages/client-core/src/native-api-overlay.ts',
-  'packages/client-core/src/local-api.ts',
-  'apps/desktop/src/renderer/main.ts',
-  'apps/client/src/main.ts',
-])
-
+const allowedFile = 'packages/client-core/src/host-api.ts'
 
 const checkedRoots = [
   'packages/workspace-ui/src/',
@@ -23,10 +16,6 @@ const checkedRoots = [
 
 function repositoryPath(cwd: string, filename: string): string {
   return relative(cwd, filename).split(sep).join('/')
-}
-
-function isAllowedFile(path: string): boolean {
-  return allowedFiles.has(path) || path.startsWith('apps/desktop/src/preload/')
 }
 
 function isCheckedFile(path: string): boolean {
@@ -77,7 +66,7 @@ export const noHostApiEscapesRule = defineRule({
   },
   create(context) {
     const path = repositoryPath(context.cwd, context.filename)
-    if (!isCheckedFile(path) || isAllowedFile(path)) return {}
+    if (!isCheckedFile(path) || path === allowedFile) return {}
 
     const checkAssertion = (node: TypeAssertion) => {
       const typeName = assertedTypeName(node)

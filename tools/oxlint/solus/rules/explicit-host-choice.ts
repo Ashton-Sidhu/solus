@@ -24,13 +24,9 @@ const allowedFiles = new Set([
   'packages/workspace-ui/src/components/servers/project-picker.svelte.ts',
   'packages/workspace-ui/src/components/servers/run-on.ts',
   'packages/workspace-ui/src/components/session/unified-picker/lib/conversation-search.svelte.ts',
-  'packages/workspace-ui/src/components/settings/lib/settings-host.svelte.ts',
-  'packages/workspace-ui/src/components/settings/SettingsPage.svelte',
   'packages/workspace-ui/src/components/settings/SettingsTabKeybindings.svelte',
-  'packages/workspace-ui/src/components/ui/ProjectFavicon.svelte',
   'packages/workspace-ui/src/contexts/app/runtime-boot.ts',
   'packages/workspace-ui/src/contexts/connections/servers.store.svelte.ts',
-  'packages/workspace-ui/src/contexts/projects/projects.store.svelte.ts',
   'packages/workspace-ui/src/contexts/seats/agent-profile.store.svelte.ts',
   'packages/workspace-ui/src/contexts/workspace/workspace.context.svelte.ts',
 ])
