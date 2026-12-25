@@ -3,23 +3,12 @@
   import {
     ExternalLink as ArrowSquareOutIcon,
     Activity as ActivityIcon,
-    MessageCircleMore as ChatCircleDotsIcon,
     Check as CheckIcon,
     Copy as CopyIcon,
-    ListChecks as ListChecksIcon,
-    Play as PlayIcon,
-    Pen as PencilSimpleIcon,
-    CircleStop as StopCircleIcon,
     Trash2 as TrashIcon,
-    X as XIcon,
   } from "@lucide/svelte";
-  import { GitPullRequestIcon } from "../ui/octicons";
   import type { Issue } from "@solus/contracts/task-types";
   import type { IssueStatusCategory } from "@solus/contracts/task-sources";
-  import type { PrReviewTab } from "../../contexts/prs/pr-view.svelte";
-  import type { PrChoice } from "./lib/sidebar-rows";
-  import TaskPrMenuLabel from "./TaskPrMenuLabel.svelte";
-  import { prMenuTitle } from "./lib/pr-menu";
   import { askInsights } from "../insights/lib/ask-insights";
   import { getSurfaceContext } from "../../contexts";
   import { toasts } from "../../lib/toasts";
@@ -33,22 +22,10 @@
     y: number;
     task: Issue;
     hasLinkedSession: boolean;
-    isRunning: boolean;
-    onStart?: () => void;
-    onResume?: () => void;
-    onStop?: () => void;
     onOpenTask: () => void;
     onOpenSource?: () => void;
-    prChoices?: PrChoice[];
-    onOpenPr?: (choice: PrChoice, tab?: PrReviewTab) => void;
-    onOpenPrWeb?: (choice: PrChoice) => void;
-    onUnlinkPr?: (choice: PrChoice) => void;
-    onStartRename?: () => void;
     onSetStatus?: (category: IssueStatusCategory) => void;
-    onRemove?: () => void;
     onDelete?: () => void;
-    onLinkPr?: () => void;
-    sessionId?: string | null;
     portalTarget?: HTMLElement | null;
     onClose: () => void;
   }
@@ -58,22 +35,10 @@
     y,
     task,
     hasLinkedSession,
-    isRunning,
-    onStart,
-    onResume,
-    onStop,
     onOpenTask,
     onOpenSource,
-    prChoices = [],
-    onOpenPr,
-    onOpenPrWeb,
-    onUnlinkPr,
-    onStartRename,
     onSetStatus,
-    onRemove,
     onDelete,
-    onLinkPr,
-    sessionId = null,
     portalTarget = null,
     onClose,
   }: Props = $props();
@@ -110,99 +75,12 @@
     requestInputFocus();
   }
 
-  async function copySessionId() {
-    const id = sessionId;
-    onClose();
-    if (!id) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(id);
-      } else {
-        const textarea = document.createElement("textarea");
-        textarea.value = id;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        textarea.remove();
-      }
-      toasts.success("Session ID copied");
-    } catch {
-      toasts.error("Couldn't copy session ID");
-    }
-    requestInputFocus();
-  }
-
   function select(action: () => void) {
     action();
     onClose();
   }
 
-
-  async function copyPrValue(value: string, label: string) {
-    onClose();
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
-      else {
-        const textarea = document.createElement("textarea");
-        textarea.value = value;
-        textarea.style.position = "fixed";
-        textarea.style.opacity = "0";
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand("copy");
-        textarea.remove();
-      }
-      toasts.success(`${label} copied`);
-    } catch {
-      toasts.error(`Couldn't copy ${label.toLowerCase()}`);
-    }
-    requestInputFocus();
-  }
 </script>
-
-{#snippet prActions(choice: PrChoice)}
-  {@const pullRequest = choice.pullRequest}
-  {@const headRef = pullRequest && "headRef" in pullRequest ? pullRequest.headRef : null}
-  <ContextMenu.Item onSelect={() => select(() => onOpenPr?.(choice))}>
-    <GitPullRequestIcon />
-    Open pull request
-  </ContextMenu.Item>
-  <ContextMenu.Item onSelect={() => select(() => onOpenPr?.(choice, "diff"))}>
-    <ListChecksIcon />
-    Review changes
-  </ContextMenu.Item>
-  {#if onOpenPrWeb}
-    <ContextMenu.Item onSelect={() => select(() => onOpenPrWeb(choice))}>
-      <ArrowSquareOutIcon />
-      Open in web
-    </ContextMenu.Item>
-  {/if}
-  {#if choice.url || headRef}
-    <ContextMenu.Separator />
-    {#if choice.url}
-      {@const url = choice.url}
-      <ContextMenu.Item onSelect={() => void copyPrValue(url, "Pull request link")}>
-        <CopyIcon />
-        Copy pull request link
-      </ContextMenu.Item>
-    {/if}
-    {#if headRef}
-      <ContextMenu.Item onSelect={() => void copyPrValue(headRef, "Branch name")}>
-        <CopyIcon />
-        Copy branch name
-      </ContextMenu.Item>
-    {/if}
-  {/if}
-  {#if onUnlinkPr}
-    <ContextMenu.Separator />
-    <ContextMenu.Item variant="destructive" onSelect={() => select(() => onUnlinkPr(choice))}>
-      <XIcon />
-      Unlink from issue
-    </ContextMenu.Item>
-  {/if}
-{/snippet}
 
 <ContextMenu.Root
   onOpenChange={(open) => {
@@ -218,12 +96,6 @@
       <CopyIcon />
       Copy issue ID
     </ContextMenu.Item>
-    {#if sessionId}
-      <ContextMenu.Item onSelect={copySessionId}>
-        <CopyIcon />
-        Copy session ID
-      </ContextMenu.Item>
-    {/if}
     <ContextMenu.Separator />
 
     <ContextMenu.Item onSelect={() => select(onOpenTask)}>
@@ -236,51 +108,6 @@
         Open on {PROVIDER_NAMES[task.providerId]}
       </ContextMenu.Item>
     {/if}
-    {#if onOpenPr && prChoices.length}
-      <ContextMenu.Sub>
-        <ContextMenu.SubTrigger>
-          <GitPullRequestIcon />
-          {prChoices.length === 1 ? `Pull request #${prChoices[0].number}` : `Pull requests (${prChoices.length})`}
-        </ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="w-72 min-w-0 max-w-[calc(100vw-2rem)] max-h-[min(20rem,var(--bits-context-menu-content-available-height))] overflow-y-auto overscroll-contain">
-          {#if prChoices.length === 1}
-            {@render prActions(prChoices[0])}
-          {:else}
-            {#each prChoices as choice (`${choice.targetScope}:${choice.number}`)}
-              <div class="flex items-center">
-                <ContextMenu.Item
-                  class="min-w-0 flex-1 text-workspace-chrome"
-                  title={`Open #${choice.number} ${prMenuTitle(choice)}`}
-                  onSelect={() => select(() => onOpenPr?.(choice))}
-                >
-                  <TaskPrMenuLabel {choice} />
-                </ContextMenu.Item>
-                <ContextMenu.Sub>
-                  <ContextMenu.SubTrigger
-                    class="shrink-0 text-workspace-chrome"
-                    aria-label={`Actions for pull request #${choice.number}`}
-                    title={`Actions for #${choice.number}`}
-                  >
-                    <span aria-hidden="true">…</span>
-                  </ContextMenu.SubTrigger>
-                  <ContextMenu.Portal to={portalTarget ?? undefined}>
-                    <ContextMenu.SubContent class="min-w-48">
-                      {@render prActions(choice)}
-                    </ContextMenu.SubContent>
-                  </ContextMenu.Portal>
-                </ContextMenu.Sub>
-              </div>
-            {/each}
-          {/if}
-        </ContextMenu.SubContent>
-      </ContextMenu.Sub>
-    {/if}
-    {#if onLinkPr}
-      <ContextMenu.Item onSelect={() => select(onLinkPr)}>
-        <GitPullRequestIcon />
-        Link pull request…
-      </ContextMenu.Item>
-    {/if}
     {#if hasLinkedSession && session.workspace}
       <ContextMenu.Item onSelect={openInInsights}>
         <ActivityIcon />
@@ -290,12 +117,6 @@
 
     <ContextMenu.Separator />
 
-    {#if isRunning && onStop}
-      <ContextMenu.Item onSelect={() => select(onStop)}>
-        <StopCircleIcon />
-        Stop run
-      </ContextMenu.Item>
-    {/if}
     {#if onSetStatus}
       <ContextMenu.Sub>
         <ContextMenu.SubTrigger>
@@ -318,18 +139,6 @@
 
     <ContextMenu.Separator />
 
-    {#if onStartRename}
-      <ContextMenu.Item onSelect={() => select(onStartRename)}>
-        <PencilSimpleIcon />
-        Rename issue
-      </ContextMenu.Item>
-    {/if}
-    {#if onRemove}
-      <ContextMenu.Item variant="destructive" onSelect={() => select(onRemove)}>
-        <XIcon />
-        Remove from sidebar
-      </ContextMenu.Item>
-    {/if}
     {#if onDelete}
       <ContextMenu.Item variant="destructive" onSelect={() => select(onDelete)}>
         <TrashIcon />

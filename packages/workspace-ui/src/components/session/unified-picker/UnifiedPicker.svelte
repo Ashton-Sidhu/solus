@@ -411,11 +411,6 @@
     session.goToTask(taskId);
   }
 
-  function resumeTask(task: Issue): void {
-    close();
-    void session.opening.openTaskLinkedSession(task);
-  }
-
   function openOnProvider(task: Issue): void {
     if (!task.url) return;
     close();
@@ -711,8 +706,6 @@
     bind:menu={rowMenu}
     {sessionsFor}
     portalTarget={layer.el}
-    onStart={select}
-    onResume={resumeTask}
     onOpenTask={openTaskPage}
     onOpenSource={openOnProvider}
   />

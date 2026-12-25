@@ -827,34 +827,4 @@ export class SessionOpening {
     }
     return draft
   }
-
-  async openTaskLinkedSession(task: Issue): Promise<void> {
-    const opening = ++this.taskOpenCount
-    const stillWanted = () => opening === this.taskOpenCount
-    const links = this.workspace.issuesStore.get(task.id).sessions
-    const link = links?.[links.length - 1]
-    if (!link?.sessionId) {
-      await this.openTaskSession(task)
-      return
-    }
-
-    const ownerServerId = await this.workspace.issuesStore.get(task.id).ownerHost()
-    if (!ownerServerId || !stillWanted()) return
-    const sessionServerId = serverConnections.resolveId(link.executionServerId ?? ownerServerId)
-    const openTab = findOpenTabForSession(
-      link.sessionId,
-      this.workspace.tabs,
-      this.workspace.sessions.byId,
-      this.workspace.tabOrder,
-      undefined,
-      sessionServerId,
-    )
-    if (openTab) this.workspace.selectTab(openTab, 'click')
-    else {
-      const meta = await readSessionMeta(sessionServerId, link.sessionId)
-      if (!meta || !stillWanted()) return
-      await this.resumeSession(meta, { stillWanted })
-    }
-    if (stillWanted()) requestInputFocus()
-  }
 }

@@ -14,12 +14,10 @@
     menu: PickerRowMenu | null;
     sessionsFor: (task: Issue) => SidebarSessionChild[];
     portalTarget: HTMLElement | null;
-    onStart: (task: Issue) => void;
-    onResume: (task: Issue) => void;
     onOpenTask: (task: Issue) => void;
     onOpenSource: (task: Issue) => void;
   }
-  let { menu = $bindable(), sessionsFor, portalTarget, onStart, onResume, onOpenTask, onOpenSource }: Props = $props();
+  let { menu = $bindable(), sessionsFor, portalTarget, onOpenTask, onOpenSource }: Props = $props();
 
   const session = getWorkspaceContext();
   const sidebarStore = getSessionSidebarStore();
@@ -69,9 +67,6 @@
     y={menu.y}
     task={menuTask}
     hasLinkedSession={hasSessions}
-    isRunning={false}
-    onStart={() => onStart(menuTask)}
-    onResume={hasSessions ? () => onResume(menuTask) : undefined}
     onOpenTask={() => onOpenTask(menuTask)}
     onOpenSource={menuTask.url ? () => onOpenSource(menuTask) : undefined}
     onSetStatus={(category) => void moveTask(menuTask, category)}

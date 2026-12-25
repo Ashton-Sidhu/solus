@@ -99,7 +99,7 @@ export type WorkspaceCommands = Pick<WorkspaceContext,
   | 'ui'
 > & {
   readonly drafts: Pick<SessionDrafts, 'openDraft'>
-  readonly opening: Pick<SessionOpening, 'resumeSession' | 'openTaskSession' | 'openTaskLinkedSession'>
+  readonly opening: Pick<SessionOpening, 'resumeSession' | 'openTaskSession'>
   readonly prReview: Pick<PrReviewActions, 'openReviewMode'>
 }
 

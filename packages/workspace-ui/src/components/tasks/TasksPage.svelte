@@ -412,19 +412,6 @@
     openTaskId = task.id;
   }
 
-  async function onStart(task: Issue) {
-    if (!workspace) return;
-    try {
-      await workspace.opening.openTaskSession(task);
-    } catch (error) {
-      toastTaskError("start issue", error);
-    }
-  }
-
-  function onResume(task: Issue) {
-    void workspace?.opening.openTaskLinkedSession(task);
-  }
-
   function openTaskRoute(task: Issue) {
     openTaskId = null;
     session.goToTask(task.id, "click");
@@ -876,9 +863,6 @@
         y={taskContextMenu.y}
         task={menuTask}
         hasLinkedSession={linkedSessionCount > 0}
-        isRunning={false}
-        onStart={workspace ? () => onStart(menuTask) : undefined}
-        onResume={workspace && linkedSessionCount > 0 ? () => onResume(menuTask) : undefined}
         onOpenTask={() => onOpen(menuTask)}
         onOpenSource={menuTask.url ? () => onOpenLink(menuTask) : undefined}
         onSetStatus={(category) => void onMoveTask(menuTask, { category })}
