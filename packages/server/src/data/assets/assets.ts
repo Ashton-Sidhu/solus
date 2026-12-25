@@ -32,6 +32,7 @@ import { webStreamOf } from '../../files/web-stream'
 import { getAssetSigningSecret, readSignedToken, signToken } from '../../admission/signed-token'
 
 export const ASSET_URL_TTL_MS = 60 * 60 * 1000
+const STORED_IMAGE_EXPIRY_STEP_MS = 60 * 60 * 1000
 const MAX_ASSET_FIND_CANDIDATES = 16
 
 const IMAGE_EXTENSION = new Map<string, string>([
@@ -114,8 +115,15 @@ export function verifyAssetToken(token: string, secret: Buffer, now = Date.now()
 
 interface SignOptions { secret?: Buffer; now?: number; ttlMs?: number }
 
+function isStoredImage({ path, mime }: Omit<AssetTokenPayload, 'expiresAt'>): boolean {
+  return ASSET_ID.test(basename(path)) && !!(mime ?? mediaTypeFor(path)?.mime)?.startsWith('image/')
+}
+
 function signAssetUrl(payload: Omit<AssetTokenPayload, 'expiresAt'>, options: SignOptions): AssetCreateUrlResult {
-  const expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
+  let expiresAt = (options.now ?? Date.now()) + (options.ttlMs ?? ASSET_URL_TTL_MS)
+  // A stored image never changes, so links minted in the same hour share one URL and the browser keeps its copy.
+  // Other files need a new URL per mint: a page reuses an image it has already drawn when the URL is the same.
+  if (isStoredImage(payload)) expiresAt = Math.ceil(expiresAt / STORED_IMAGE_EXPIRY_STEP_MS) * STORED_IMAGE_EXPIRY_STEP_MS
   const token = signToken({ ...payload, expiresAt } satisfies AssetTokenPayload, options.secret ?? getAssetSigningSecret())
   return { relativeUrl: `/api/assets/${token}`, expiresAt }
 }
