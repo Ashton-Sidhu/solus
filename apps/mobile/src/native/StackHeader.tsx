@@ -186,6 +186,12 @@ export function NativeStackScreenOptions(props: {
   const latestOptionFunctionsRef = useRef(new Map<string, (...args: unknown[]) => unknown>());
   const optionFunctionWrappersRef = useRef(new Map<string, (...args: unknown[]) => unknown>());
 
+  // Activity disconnects the toolbar's layout effects but preserves its refs.
+  // The native items may have been cleared when the tab went into the background.
+  useLayoutEffect(() => () => {
+    lastAppliedOptionsSignatureRef.current = undefined;
+  }, []);
+
   useLayoutEffect(() => {
     const normalizedOptions = normalizeScreenOptions(props.options);
     const stableOptions = normalizedOptions

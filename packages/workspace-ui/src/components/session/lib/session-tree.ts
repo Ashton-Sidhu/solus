@@ -4,33 +4,44 @@ import { isGlyphStatus, sidebarStatusFor } from './sidebar-rows'
 import type { SidebarSession, SidebarStatus } from './sidebar-rows'
 import type { AttentionState } from '../../../lib/sessionUtils'
 
-export function nestedRowParents(
-  rows: readonly Pick<SidebarSession, 'id' | 'lifecycle'>[],
-  parentSessionOf: ReadonlyMap<string, string>,
-  rowOfSession: ReadonlyMap<string, string>,
-): Map<string, string> {
-  const lifecycleOf = new Map(rows.map((row) => [row.id, row.lifecycle]))
-
-  function topRowOf(rowId: string): string | null {
-    const seen = new Set([rowId])
-    let current = rowId
-    for (;;) {
-      const parentSessionId = parentSessionOf.get(current)
-      const parentRowId = parentSessionId ? rowOfSession.get(parentSessionId) : undefined
-      if (!parentRowId || !lifecycleOf.has(parentRowId) || parentRowId === current) return current
-      if (seen.has(parentRowId)) return null
-      seen.add(parentRowId)
-      current = parentRowId
+export function groupSidebarRows<T extends Pick<SidebarSession, 'id' | 'sessionId' | 'tabIds'>>(
+  rows: readonly T[],
+  sessionFor: (tabId: string) => { id: string; parentSessionId?: string | null } | undefined,
+) {
+  const roots: T[] = []
+  const children = new Map<string, { row: T; tabId: string; sessionId: string; parentSessionId: string }>()
+  for (const row of rows) {
+    const tabId = row.tabIds[0]
+    const session = tabId ? sessionFor(tabId) : undefined
+    if (session?.parentSessionId) {
+      children.set(row.id, { row, tabId, sessionId: session.id, parentSessionId: session.parentSessionId })
+    } else {
+      roots.push(row)
     }
   }
 
-  const parents = new Map<string, string>()
-  for (const rowId of parentSessionOf.keys()) {
-    if (!lifecycleOf.has(rowId)) continue
-    const top = topRowOf(rowId)
-    if (top && top !== rowId && lifecycleOf.get(top) === 'active') parents.set(rowId, top)
+  const parentRowIds = new Map<string, string>()
+  if (children.size) {
+    const rowBySession = new Map<string, string>()
+    for (const row of rows) {
+      const id = row.sessionId ?? sessionFor(row.tabIds[0])?.id
+      if (id) rowBySession.set(id, row.id)
+    }
+    for (const [rowId, child] of children) {
+      const seen = new Set([rowId])
+      let parent = rowBySession.get(child.parentSessionId)
+      while (parent && !seen.has(parent)) {
+        const ancestor = children.get(parent)
+        if (!ancestor) {
+          parentRowIds.set(rowId, parent)
+          break
+        }
+        seen.add(parent)
+        parent = rowBySession.get(ancestor.parentSessionId)
+      }
+    }
   }
-  return parents
+  return { roots, children, parentRowIds }
 }
 
 export function delegatedRows<T>(
@@ -134,4 +145,37 @@ export function revealSessionGroup(group: HTMLElement, smooth: boolean): void {
   if (overflow > 0 && room > 0) {
     viewport.scrollBy({ top: Math.min(overflow, room), behavior: smooth ? 'smooth' : 'instant' })
   }
+}
+
+export const SESSION_GROUP_PAGE_SIZE = 8
+
+export function sessionGroupPreview<T>(
+  children: readonly T[],
+  idOf: (child: T) => string | undefined,
+  parentIdOf: (child: T) => string | null | undefined,
+  keepVisible: (child: T) => boolean,
+  limit: number,
+) {
+  const byId = new Map(children.map(child => [idOf(child), child]))
+  const branches = new Map<T | undefined, T[]>()
+  for (const child of children) {
+    const id = parentIdOf(child)
+    const parent = id ? byId.get(id) : undefined
+    const siblings = branches.get(parent)
+    if (siblings) siblings.push(child)
+    else branches.set(parent, [child])
+  }
+  const ordered: { child: T; depth: number; parent?: T }[] = []
+  const visible = new Set<T>()
+  const visit = (parent: T | undefined, depth: number) => {
+    for (const child of branches.get(parent) ?? []) {
+      if (ordered.length < limit || keepVisible(child)) visible.add(child)
+      ordered.push({ child, depth, parent })
+      visit(child, depth + 1)
+      if (visible.has(child) && parent) visible.add(parent)
+    }
+  }
+  visit(undefined, 1)
+  const rows = ordered.filter(row => visible.has(row.child))
+  return { rows, hiddenCount: ordered.length - rows.length }
 }

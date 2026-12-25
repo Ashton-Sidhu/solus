@@ -1,4 +1,4 @@
-import type { NotificationView, SolusNotification } from '@solus/contracts/notifications'
+import type { NotificationPeriod, NotificationView, SolusNotification } from '@solus/contracts/notifications'
 
 export interface HubRow {
   sourceId: string
@@ -6,6 +6,7 @@ export interface HubRow {
 }
 
 export interface HubPageState {
+  periods?: NotificationPeriod[]
   hasMore: boolean
   oldestLoadedAt: number | null
 }

@@ -47,10 +47,10 @@ export function kindsForGroups(groups: readonly NotificationGroup[]): Notificati
   return notificationKindSchema.options.filter((kind) => groups.includes(NOTIFICATION_KINDS[kind].group))
 }
 
-export function needsYouLabel({ needsYou, isComplete }: HubCount): string | null {
-  if (needsYou === 0) return null
-  if (needsYou > 99) return '99+'
-  return isComplete ? String(needsYou) : `${needsYou}+`
+export function notificationBadgeLabel({ unread, isComplete }: HubCount): string | null {
+  if (unread === 0) return null
+  if (unread > 99) return '99+'
+  return isComplete ? String(unread) : `${unread}+`
 }
 
 export function sourceStatusNote(state: HubSourceState): string | null {

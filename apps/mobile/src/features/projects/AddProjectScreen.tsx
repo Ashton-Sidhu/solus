@@ -20,7 +20,7 @@ import {
   githubCloneUrl,
   isIncompleteGithubOwnerPath,
   normalizePastedCloneUrl,
-} from "@solus-mobile/lib/shared/clone-url";
+} from "@solus/client-core/clone-url";
 import {
   getAddProjectInitialQuery,
   getCloneDestinationBrowsePath,
@@ -498,8 +498,7 @@ export function AddProjectRepositoryScreen(props: {
       return;
     }
 
-    const slug = repositoryInput
-      .trim()
+    const slug = normalizePastedCloneUrl(repositoryInput)
       .replace(/^https?:\/\/github\.com\//i, "")
       .replace(/\.git\/?$|\/$/g, "");
     if (!/^[\w.-]+\/[\w.-]+$/.test(slug)) {

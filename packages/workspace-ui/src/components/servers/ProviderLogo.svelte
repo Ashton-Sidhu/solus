@@ -20,10 +20,10 @@
   {#if provider === "github"}
     <Icon icon={PROVIDER_LOGOS.github} width={18} height={18} />
   {:else if provider === "claude"}
-    <span class="flex text-(--brand-claude)"><ClaudeIcon size={18} /></span>
+    <ClaudeIcon size={18} />
   {:else if provider === "agy"}
     <ProviderMark mark="antigravity" size={18} transparent />
   {:else}
-    <OpenAIBlossom size={17} fill="currentColor" />
+    <OpenAIBlossom size={17} />
   {/if}
 </span>

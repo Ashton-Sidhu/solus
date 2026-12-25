@@ -84,7 +84,7 @@ export class SettingsContext {
     for (const key of DEVICE_SETTING_KEYS) Object.defineProperty(this, key, { get: () => this.device.values[key], enumerable: true })
     for (const key of DEVICE_LAYOUT_KEYS) Object.defineProperty(this, key, { get: () => this.device.layout[key], enumerable: true })
 
-    applyTheme(this.isDark)
+    this.paintTheme()
     for (const key of FONT_PREFERENCE_KEYS) this.paintFont(key)
     for (const key of PERSONAL_SETTING_KEYS) if (isPaintedSizeKey(key)) this.paintSize(key)
     applyConversationWidth(this.personal.values.conversationWidth)
@@ -203,9 +203,14 @@ export class SettingsContext {
 
   setSystemTheme(isDark: boolean): void {
     this._systemIsDark = isDark
-    if (this.personal.values.themeMode === 'system') applyTheme(isDark)
+    if (this.personal.values.themeMode === 'system') this.paintTheme()
   }
 
+
+  private paintTheme(): void {
+    const isDark = this.isDark
+    applyTheme(isDark, this.personal.values.colorTheme[isDark ? 'dark' : 'light'])
+  }
 
   private fontFamilyOf(key: FontPreferenceKey): string {
     return effectiveFontFamily(key, this.personal.values, this.device.values).family
@@ -222,8 +227,8 @@ export class SettingsContext {
 
   private repaint(change: PersonalChange): void {
     const keys = [...Object.keys(change.set), ...change.reset]
+    if (keys.includes('themeMode') || keys.includes('colorTheme')) this.paintTheme()
     for (const key of keys) {
-      if (key === 'themeMode') applyTheme(this.isDark)
       if (key === 'conversationWidth') applyConversationWidth(this.personal.values.conversationWidth)
       if (key === 'themeCss') applyThemeCss(this.personal.values.themeCss)
       const fontKey = FONT_PREFERENCE_KEYS.find((candidate) => candidate === key)

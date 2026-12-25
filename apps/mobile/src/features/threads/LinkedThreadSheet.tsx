@@ -189,6 +189,14 @@ export function ReadOnlyThreadHistory({
   const atEnd = useRef(true);
   const showHistoryError = view.ready && view.hasOlder && view.historyFailed;
   const lastLayoutHadHistoryError = useRef(false);
+  const height = useRef(0);
+  const loading = useRef(false);
+  const fill = (distance: number) => {
+    if (!view.ready || !view.hasOlder || view.paging || view.historyFailed || loading.current ||
+        !height.current || distance > height.current * 2) return;
+    loading.current = true;
+    void view.loadEarlier().finally(() => { loading.current = false; });
+  };
   return (
     <ScrollView
       ref={scroll}
@@ -197,12 +205,15 @@ export function ReadOnlyThreadHistory({
       contentInsetAdjustmentBehavior="automatic"
       contentContainerClassName="gap-3 px-5 pb-3 pt-3"
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+      onLayout={event => { height.current = event.nativeEvent.layout.height; }}
       scrollEventThrottle={64}
       onScroll={({ nativeEvent }) => {
         const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
         atEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
+        fill(atEnd.current ? contentSize.height - layoutMeasurement.height : contentOffset.y);
       }}
-      onContentSizeChange={() => {
+      onContentSizeChange={(_width, contentHeight) => {
+        if (atEnd.current) fill(contentHeight - height.current);
         const historyErrorChanged = lastLayoutHadHistoryError.current !== showHistoryError;
         lastLayoutHadHistoryError.current = showHistoryError;
         if (atEnd.current && !historyErrorChanged) scroll.current?.scrollToEnd({ animated: false });
@@ -221,25 +232,24 @@ export function ReadOnlyThreadHistory({
         )
       ) : (
         <>
-          {view.hasOlder ? (
+          {view.paging ? <AppActivityIndicator size="small" /> : null}
+          {showHistoryError ? (
             <View className="flex-row flex-wrap justify-center">
               <Button
                 size="compact"
                 tone="text"
-                label={gt("Load earlier")}
+                label={gt("Try again")}
                 loading={view.paging}
                 disabled={view.paging}
                 onPress={view.loadEarlier}
               />
-              {showHistoryError ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  accessibilityRole="alert"
-                  className="w-full text-center text-xs text-danger-foreground"
-                >
-                  {gt("Could not load earlier turns. Try again.")}
-                </Text>
-              ) : null}
+              <Text
+                accessibilityLiveRegion="polite"
+                accessibilityRole="alert"
+                className="w-full text-center text-xs text-danger-foreground"
+              >
+                {gt("Could not load earlier turns. Try again.")}
+              </Text>
             </View>
           ) : null}
           {view.scope ? <ReadOnlyTranscript scope={view.scope} /> : <EmptyTranscript />}

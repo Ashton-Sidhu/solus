@@ -46,6 +46,9 @@ const thisHost: IntroductionSelf = {
 }
 
 export class IntroducedHosts {
+  // A simulator can be paired to both a test server and the developer's real hosts.
+  readonly automatic = process.env.SOLUS_ISOLATED_DEV !== '1'
+
   constructor(
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
@@ -63,6 +66,7 @@ export class IntroducedHosts {
   list(): IntroducedHostsSummary {
     const { hosts, refused } = this.load()
     return {
+      automatic: this.automatic,
       hosts: hosts.map(({ hostId, label, url, identityKey, introducedAt }) => ({ hostId, label, url, identityKey, introducedAt })),
       refused,
     }

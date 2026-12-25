@@ -83,7 +83,6 @@ export function gitFolderOf(row: GitRepositoryRow | null): SessionFolderPlace | 
 }
 
 export interface GitRepositoryReading {
-  badge: string | undefined
   diffStat: { insertions: number; deletions: number } | undefined
   tooltip: string
 }
@@ -99,7 +98,6 @@ export function gitRepositoryReading(row: GitRepositoryRow, status: GitState | n
     changes.tooltip ?? null,
   ].filter((fact): fact is string => !!fact)
   return {
-    badge: row.isObserved ? 'Not attached' : undefined,
     diffStat: changes.lines,
     tooltip: facts.join(' · '),
   }

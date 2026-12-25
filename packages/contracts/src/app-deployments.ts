@@ -188,7 +188,7 @@ export const appPublishRequestSchema = z.object({
   newLink: z.boolean().default(false),
   hostId: z.string().min(1).max(200).nullable().optional(),
   subjects: z.array(appAccessSubjectSchema).max(200).optional(),
-  /** Push again by itself when a vault item that the app binds changes (docs/plans/password-vault.md §8.2). Absent, the setting stays; on for a new deployment. */
+  /** Push again by itself when a vault item that the app binds changes. Absent, the setting stays; on for a new deployment. */
   updateOnSecretChange: z.boolean().optional(),
 })
 export type AppPublishRequest = z.input<typeof appPublishRequestSchema>
@@ -211,7 +211,7 @@ export interface AppDeploymentView {
   createdAt: number
   running: boolean
   status: AppDeploymentStatus | null
-  /** Push again by itself when a bound vault item changes (docs/plans/password-vault.md §8.2). */
+  /** Push again by itself when a bound vault item changes. */
   updateOnSecretChange: boolean
   /**
    * A bound vault item changed since the last push: `pending` waits for the

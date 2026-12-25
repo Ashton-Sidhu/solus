@@ -1,4 +1,5 @@
 import type { CloneProtocol } from '@solus/contracts/types'
+import { repositoryUrlFromPage } from '@solus/client-core/clone-url'
 
 export type CloneIntent =
   | { kind: 'empty' }
@@ -30,7 +31,7 @@ export function classifyCloneInput(raw: string): CloneIntent {
 
   if (/^(https|ssh):\/\//.test(value)) {
     try {
-      const url = new URL(value)
+      const url = new URL(repositoryUrlFromPage(value) ?? value)
       const repoPath = url.pathname.replace(/^\/+/, '').replace(/\/+$/, '')
       if (repoPath.includes('/')) {
         const protocol: CloneProtocol = url.protocol === 'ssh:' ? 'ssh' : 'https'

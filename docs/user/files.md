@@ -2,7 +2,17 @@
 
 Open **Files** from the project panel, or select a file link in chat to open its preview.
 
+On desktop and web, chat links open in a dialog so you can keep your diff in place. You can edit writable text files and Markdown right in the dialog. Changes save automatically. Press **Escape** to return to your diff, or choose **Open in pane** to keep the file beside chat. Turn off **Open chat files in a dialog** in **Settings → Chat** to open files directly in the pane.
+
+Double-click inline code in a conversation to select the whole snippet. Turn off **Double-click to select inline code** in **Settings → Chat** to select individual words.
+
 You can browse and preview files with paths up to 4,096 characters when the host file system supports those paths. Host file permissions and operating system limits still apply.
+
+## Keep a file open in its own tab
+
+A click in the **Files** tree shows the file in the tree's preview, and the next click replaces it. To keep a file open, open its context menu in the tree and select **Open in new tab**. The file opens in its own tab beside the tree, on the same host. The tree keeps its preview, so you can keep several files open, PDFs included. Select a tab to switch back, and close it from the tab strip. This is not available in a session window.
+
+On a tablet, touch and hold a file in the file inspector and select **Open in new screen**. The current file stays one step back.
 
 ## Quote source lines in chat
 
@@ -13,6 +23,12 @@ Solus adds the complete lines, the file path on the host, and the line range to 
 ## Open a changed file in the diff
 
 Right-click a file link in chat or touch and hold it on mobile. Select **Open diff** to show the file in the session changes. This action appears when the link matches a changed path in that session. A normal click or tap still opens the file.
+
+## Copy a file to another app
+
+On desktop, right-click a file in chat or the Files tree and choose **Copy file**. Paste it into a folder or an app that accepts files. Solus fetches the file from the checkout host, even when it’s on another machine. Paste within ten minutes and before quitting Solus. For files over 32 MiB, choose **Save file** instead.
+
+To hide this action, turn off **Show Copy file in context menus** in **Settings → Chat**. These chat preferences apply on this device.
 
 ## Copy a file or folder path
 
@@ -51,3 +67,9 @@ A folder link can lead outside the checkout if the host gives you access to the 
 ## Preview an image in a diff
 
 On desktop and web, open **Changes** or **Uncommitted** and expand an image file with no text diff. Solus shows the current image from the selected checkout. Deleted images and historical diffs have no working-tree preview.
+
+## Zoom in on an image or play a recording
+
+In Files, pinch over an image to zoom. On desktop and web, you can also hold Ctrl and scroll over the image. Scroll without Ctrl to move around a large image. Click a fitted large image to show its actual size. Click a zoomed image to fit it again. On mobile, pinch to zoom and drag to pan. Tap to open the full-screen preview.
+
+Solus treats `.m2t` and `.m2ts` recordings as MPEG transport stream video. It keeps `.ts` and `.mts` files as TypeScript. Playback depends on the player and the recording's codecs. Solus does not convert the video. If playback fails, select **Download** on desktop or web, or **Save or share** in the mobile Files menu. Open the file with a player that supports the recording.

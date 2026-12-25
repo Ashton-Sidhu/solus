@@ -28,6 +28,7 @@ import { localApi } from "@solus/client-core/local-api";
 import { isSolusApiId } from "@solus/contracts/uplink";
 import { notificationAlertHost } from "@solus/workspace-ui/components/notifications/lib/notification-alert-host";
 import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
+import { openSystemAlert } from "@solus/workspace-ui/contexts/notifications/open-system-alert";
 import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
 import { followDeviceRequests } from "@solus/workspace-ui/contexts/devices/device-feature";
 import { revealBrowserSurface } from "@solus/workspace-ui/components/browser/lib/surface-reveal";
@@ -165,7 +166,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   });
 
   onMount(() => {
-    return window.solusNative?.onSystemAlertClick?.((target) => notificationHubStore.openAlert(target));
+    return window.solusNative?.onSystemAlertClick?.(openSystemAlert);
   });
 
   onMount(() => {

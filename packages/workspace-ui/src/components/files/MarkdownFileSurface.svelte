@@ -52,7 +52,6 @@
   let isFindOpen = $state(false);
   let findBar: FindReplaceBar | undefined = $state();
   let hasMountedRendered = $state(untrack(() => mode === "rendered"));
-  let hasMountedSource = $state(untrack(() => mode === "source"));
   const diagramExtensions = [createMermaidBlockExtension()];
 
   $effect(() => {
@@ -62,19 +61,18 @@
 
   $effect(() => {
     if (mode === "rendered") hasMountedRendered = true;
-    else hasMountedSource = true;
   });
 
   function setSaveState(state: FileSaveState) {
     onSaveStateChange?.(state);
   }
 
-  async function saveRenderedContents(nextContents: string): Promise<boolean> {
-    if (isReadOnly) return true;
-    let saved = false;
+  function handleRenderedChange(nextContents: string) {
+    if (isReadOnly) return;
+    renderedContents = nextContents;
     saveQueue = saveQueue.then(async () => {
       if (nextContents === lastSavedContents) {
-        saved = true;
+        setSaveState("idle");
         return;
       }
       setSaveState("saving");
@@ -87,7 +85,6 @@
       if (result.ok) {
         lastSavedContents = nextContents;
         setSaveState("saved");
-        saved = true;
         return;
       }
       if (result.conflict) {
@@ -101,17 +98,25 @@
       toasts.error("Save failed", {
         description: `${displayPath || filePath} — ${result.error}`,
       });
+    }).catch(() => {
+      setSaveState("error");
+      toasts.error("Save failed", { description: displayPath || filePath });
     });
-    await saveQueue;
-    return saved;
   }
 
-  async function handleRenderedChange(nextContents: string) {
-    renderedContents = nextContents;
-    const saved = await saveRenderedContents(nextContents);
-    if (saved && mode === "rendered") {
-      sourceEditorRef?.replaceContents(nextContents);
-    }
+  export async function flushSave() {
+    if (mode === "source") return sourceEditorRef?.flushSave();
+    richEditorRef?.flushPendingEmit();
+    await saveQueue;
+  }
+
+  // ProseMirror prevents the native dialog's Escape even when no editor command runs.
+  function handleEditorKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.isComposing || isFindOpen || !(event.target instanceof Element)) return false;
+    const dialog = event.target.closest("dialog");
+    if (!dialog) return false;
+    if (!richEditorRef?.getEditor()?.storage.slashCommand.onEscape?.()) dialog.requestClose();
+    return true;
   }
 
   export function openFind() {
@@ -128,19 +133,11 @@
     return true;
   }
 
-  export async function prepareModeChange(nextMode: MarkdownFileViewMode) {
-    if (nextMode === mode) return;
+  export function prepareModeChange(nextMode: MarkdownFileViewMode) {
     isFindOpen = false;
-    if (nextMode === "source") {
-      richEditorRef?.cancelPendingEmit();
-      const nextContents = richEditorRef?.getCurrentMarkdown() ?? renderedContents;
-      renderedContents = nextContents;
-      const saved = await saveRenderedContents(nextContents);
-      sourceEditorRef?.replaceContents(nextContents, saved);
-      return;
+    if (nextMode === "rendered") {
+      renderedContents = sourceEditorRef?.getCurrentContents() ?? renderedContents;
     }
-    await sourceEditorRef?.flushSave();
-    renderedContents = sourceEditorRef?.getCurrentContents() ?? renderedContents;
   }
 
   export function currentContents(): string {
@@ -178,8 +175,9 @@
       <DocumentEditor
         bind:this={richEditorRef}
         value={renderedContents}
+        onKeyDown={handleEditorKey}
         onInput={() => setSaveState("dirty")}
-        onValueChange={(nextContents) => void handleRenderedChange(nextContents)}
+        onValueChange={handleRenderedChange}
         readOnly={isReadOnly}
         extraExtensions={diagramExtensions}
         placeholder="Start writing…"
@@ -188,12 +186,8 @@
     </div>
   {/if}
 
-  {#if hasMountedSource}
-    <div
-      class="h-full min-h-0 min-w-0 flex-1"
-      style:display={mode === "source" ? undefined : "none"}
-      aria-hidden={mode !== "source"}
-    >
+  {#if mode === "source"}
+    <div class="h-full min-h-0 min-w-0 flex-1">
       <FilePreviewStream
         bind:this={sourceEditorRef}
         {api}
@@ -202,15 +196,12 @@
         {filePath}
         {positionKey}
         {displayPath}
-        {contents}
+        contents={renderedContents}
         {line}
         {revealEpoch}
         {isDark}
         {isReadOnly}
         {onSaveStateChange}
-        onContentsChange={(nextContents) => {
-          renderedContents = nextContents;
-        }}
         onContentsSaved={(savedContents) => {
           lastSavedContents = savedContents;
         }}

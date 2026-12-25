@@ -30,7 +30,7 @@ export function useSessionStore(app: SessionStoreApp, hostId: string | null, ses
     setHeld((current) => current.key === key && current.store === store ? current : { key, store })
     return store ? app.observeConversation(store) : undefined
   }, [app, key, hostId, sessionId, listed, connected])
-  const store = held.key === key ? held.store : null
+  const store = held.key === key ? held.store : hostId && sessionId ? app.openConversation(hostId, sessionId) : null
   return store && app.sessionCache.scope() === scope && store.controller.hostId === hostId && store.controller.run.sessionId === sessionId
     ? store
     : null

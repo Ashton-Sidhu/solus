@@ -272,18 +272,3 @@ export function workspaceTabNavigationState<
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];
   return { ...state, index: routes.length - 1, routes };
 }
-
-export function workspaceTabPage(
-  state: { readonly routes: readonly RouteLike[] },
-  tab: WorkspaceTab | "settings",
-  selections: WorkspaceSelections,
-  options: {
-    readonly columns: boolean;
-    readonly check: WorkspaceSelectionCheck;
-  },
-) {
-  const page = workspaceTabNavigationState(state, tab, selections, options).routes.find(
-    (route) => route.name !== "Home" && route.name !== "Settings",
-  );
-  return page?.key === undefined ? undefined : { ...page, key: page.key };
-}

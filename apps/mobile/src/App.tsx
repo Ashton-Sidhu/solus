@@ -5,7 +5,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { requireNativeModule } from "expo";
 import { useLocale } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Platform, StatusBar } from "react-native";
+import { AccessibilityInfo, Appearance, Platform, StatusBar } from "react-native";
 import { markStart } from "@solus-mobile/lib/start-trace";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -217,11 +217,11 @@ disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.ho
 const SPLASH_WAIT_MS = 1_500;
 
 function SplashScreenCoordinator() {
-  const { isReady } = useAppearancePreferences();
+  const { isReady, themeMode, themeAppearance } = useAppearancePreferences();
   const shellCachesRead = useSolusShellCachesRead();
   const homeRowsPending = useLaunchSplashHomeRowsPending();
   const [waitEnded, setWaitEnded] = useState(false);
-  const hidden = useRef(false);
+  const [hidden, setHidden] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setWaitEnded(true), SPLASH_WAIT_MS);
@@ -235,14 +235,22 @@ function SplashScreenCoordinator() {
       homeRowsPending: homeRowsPending || launchSplashHomeRowsPending(),
       waitEnded,
     });
-    if (!canHide || hidden.current) return;
-    hidden.current = true;
+    if (!canHide || hidden) return;
     settleLaunchSplashHomeRows();
     markStart(waitEnded ? "splash_hide_limit" : "splash_hide");
-    void SplashScreen.hide();
-  }, [isReady, shellCachesRead, homeRowsPending, waitEnded]);
+    SplashScreen.hide();
+    setHidden(true);
+  }, [isReady, shellCachesRead, homeRowsPending, waitEnded, hidden]);
 
-  return null;
+  // iOS draws the splash with the window's appearance until the fade starts.
+  const applyAppearance = Platform.OS !== "ios" || hidden;
+  useEffect(() => {
+    if (applyAppearance) Appearance.setColorScheme(themeMode === "system" ? "unspecified" : themeMode);
+  }, [applyAppearance, themeMode]);
+
+  return applyAppearance ? (
+    <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
+  ) : null;
 }
 
 function QuickActionsLanguage() {
@@ -284,8 +292,6 @@ function AppContent() {
       <GestureHandlerRootView className="flex-1">
         <KeyboardProvider statusBarTranslucent>
           <SafeAreaProvider>
-            <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
-            { }
             <GlobalVoiceInputControl>
               <NativeLayoutMetricsProvider>
                 <Navigation

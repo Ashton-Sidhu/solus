@@ -22,6 +22,9 @@ import { solus } from "../../runtime";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { replaceTextSelection } from "@solus-mobile/lib/client/textPaste";
+import { detectPastedSecrets, pastedSecretReference } from "@solus/contracts/pasted-secrets";
+import { pastedKeys } from "@solus-mobile/features/composer/pasted-keys";
+import { PastedKeysRow } from "./PastedKeysRow";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { isUsageLimitsCommand } from "@solus-mobile/lib/shared/usageLimits";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
@@ -30,8 +33,6 @@ import type { ReactNode } from "react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { PromptTourAnchor } from "../onboarding/WorkspaceTour";
 import { Keyboard, Platform, View } from "react-native";
-import { composerImageGallery } from "../../lib/composerImageGallery";
-import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import Animated from "react-native-reanimated";
 import { AnimatedComposerSection } from "./AnimatedComposerSection";
@@ -164,6 +165,7 @@ export interface ThreadComposerProps {
   readonly onAttachRecording?: AttachRecording;
   readonly onPickDraftFiles: () => Promise<void>;
   readonly onNativePasteImages: (uris: ReadonlyArray<string>, onPreviewReady: () => void) => Promise<boolean>;
+  readonly onSecurePastedKey: (value: string) => Promise<string>;
   readonly onSaveHostDraftImage?: SaveHostDraftImage;
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly onRemoveDraftImage: (imageId: string) => void;
@@ -429,16 +431,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
   const onPressPreview = (source: FilePreviewSource) => {
     wasExpandedBeforePreviewRef.current = isFocused;
     setPreviewVideo(null);
-    setPreviewFile(
-      (current) =>
-        current ?? {
-          ...source,
-          gallery: filePreviewGallery(
-            source,
-            composerImageGallery([...(props.hostMedia ?? []), ...draftAttachments]),
-          ),
-        },
-    );
+    setPreviewFile((current) => current ?? source);
   };
 
   const closePreview = () => {
@@ -463,6 +456,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     open: (attachment: Parameters<typeof imageEdit.open>[0]) => {
       wasExpandedBeforePreviewRef.current = isFocused;
       Keyboard.dismiss();
+      setPreviewFile(null);
       imageEdit.open(attachment);
     },
   };
@@ -486,8 +480,24 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
+  const appendDraftLines = (lines: string) => {
+    const current = getComposerDraftSnapshot(composerDraftKey).text;
+    onChangeDraftMessage(current.trim() ? `${current.trimEnd()}\n${lines}` : lines);
+  };
+  const securePastedKeys = async () => {
+    try {
+      const saved = await pastedKeys.secure(composerDraftKey, props.onSecurePastedKey);
+      if (saved.length) appendDraftLines(saved.map(({ name, file }) => pastedSecretReference(name, file)).join("\n"));
+    } catch (error) {
+      Dialog.alert(gt("Could not secure the pasted keys"), error instanceof Error ? error.message : undefined);
+    }
+  };
   const handleSend = async (followUp?: ActiveTurnComposerAction, advance = false, dictated = false) => {
     if (imageEdit.editorProps || props.hidden || sendBlocked) return;
+    if (pastedKeys.has(composerDraftKey)) {
+      Dialog.alert(gt("Secure or remove the pasted keys before you send."));
+      return;
+    }
     if (advance && nativeImageSubmit.hasPendingImages()) return;
     if (nativeImageSubmit.deferSend(followUp, advance, canDictateAndSend ? voiceInput.finishForSend : undefined)) return;
     if (
@@ -728,6 +738,14 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
+          <PastedKeysRow
+            ownerKey={composerDraftKey}
+            onSecure={() => void securePastedKeys()}
+            onPasteAsText={(keyId) => {
+              const key = pastedKeys.remove(composerDraftKey, keyId);
+              if (key) appendDraftLines(key.text);
+            }}
+          />
           <AnimatedComposerSection open={hasEditingAttachments} initialHeight={90}>
             {editingAttachments}
           </AnimatedComposerSection>
@@ -793,6 +811,7 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                   onChangeText={(text) => {
                     if (!blocked) setComposerDraftText(composerDraftKey, text);
                   }}
+                  onPastedKeys={(secrets) => pastedKeys.add(composerDraftKey, secrets)}
                   onPasteImages={(uris, reservedCount = 0) => {
                     if (blocked || (nativeImageSubmit.waitingForVoice && !reservedCount)) {
                       nativeImageSubmit.adjustImageReservations(-reservedCount);
@@ -816,10 +835,12 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
                       );
                       return;
                     }
+                    const found = detectPastedSecrets(paste.text);
+                    if (found) pastedKeys.add(composerDraftKey, found.secrets);
                     const insertion = replaceTextSelection({
                       value: paste.value,
                       selection: paste.selection,
-                      text: paste.text,
+                      text: found ? found.text : paste.text,
                     });
                     props.onChangeDraftMessage(insertion.value);
                     rememberComposerDraftSelection(composerDraftKey, insertion.value, {

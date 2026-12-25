@@ -148,6 +148,19 @@ export function useLinkedSession(target: LinkedSessionTarget, active: boolean, p
   }, [scope, sourceScope, cloud, provider, connected, via, parentSessionId, isLinked, environmentId, active, threadId, attempt]);
 
   const copyScope = useTranscriptCopyScope(environmentId, threadId, store ? null : mirror?.model);
+  const cloudScope = useMemo(() => {
+    const model = mirror?.model;
+    if (!copyScope || !model || !cloud || mirror.relay) return copyScope;
+    return {
+      ...copyScope,
+      async revealWork(ids: readonly string[]) {
+        const ready = await model.revealWork(ids, request => solus.cloudHistory.workDetails(model, request),
+          () => solus.cloudSessions.connection === cloud);
+        if (ready) copyScope.feed.refreshCopy();
+        return ready;
+      },
+    };
+  }, [copyScope, cloud, mirror?.model, mirror?.relay]);
   const storeScope = useMemo<FeedRowScope | null>(
     () => store && { hostId: environmentId, sessionId: threadId, items: store, feed: store.feed, store },
     [store, environmentId, threadId],
@@ -179,7 +192,7 @@ export function useLinkedSession(target: LinkedSessionTarget, active: boolean, p
     connected,
     relayed: !!mirror?.relay,
     canOpen: !!store && store.controller.mayDrive,
-    scope: storeScope ?? copyScope,
+    scope: storeScope ?? cloudScope,
     ready: !!mirror?.model || phaseKind === "ready" || hasItems,
     title: (record ? record.customTitle ?? record.title : undefined) ?? mirror?.title,
     working,

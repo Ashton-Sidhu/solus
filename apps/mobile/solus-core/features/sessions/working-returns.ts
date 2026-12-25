@@ -21,15 +21,19 @@ export class WorkingReturns {
   private readonly states = new Map<string, { isWorking: boolean; deadline: number | null; position: string | null }>()
   private readonly returns = new Map<string, number>()
   private timer: ReturnType<typeof setTimeout> | undefined
+  private held?: { placements: readonly SessionPlacement[]; observation: WorkingObservation; expiresAt: number }
 
   observe(placements: readonly SessionPlacement[] | null, now = Date.now()): WorkingObservation {
     if (placements === null) {
+      this.held = undefined
       clearTimeout(this.timer)
       this.timer = undefined
       this.states.clear()
       this.returns.clear()
       return NOT_OBSERVED
     }
+    if (this.held?.placements === placements && now < this.held.expiresAt) return this.held.observation
+    let expiresAt = Infinity
     const present = new Set<string>()
     for (const placement of placements) {
       const { key } = placement
@@ -41,10 +45,12 @@ export class WorkingReturns {
       const hasMoved = previous !== undefined && previous.position !== position
       const isExcluded = placement.archivedAt !== null || placement.pinnedAt !== null || placement.settledAt !== null || isSnoozedAt(placement, now)
       const hasEndedLongAgo = placement.completedAt !== null && placement.completedAt <= now - STALE_EXIT_MS
-      const deadline = !placement.isWorking && previous?.isWorking && !placement.hasRaisedHand && !hasMoved && !isExcluded && !hasEndedLongAgo
+      const deadline = !placement.isWorking && previous?.isWorking && placement.groupStatus !== 'background'
+        && !placement.hasRaisedHand && !hasMoved && !isExcluded && !hasEndedLongAgo
         ? previous.deadline ?? now + WORKING_EXIT_GRACE_MS
         : null
       const isWorking = placement.isWorking || (deadline !== null && deadline > now)
+      if (isWorking && deadline !== null) expiresAt = Math.min(expiresAt, deadline, (placement.completedAt ?? Infinity) + STALE_EXIT_MS)
       if (previous?.isWorking && !isWorking) this.returns.set(key, now)
       this.states.set(key, { isWorking, deadline: isWorking ? deadline : null, position })
     }
@@ -57,10 +63,12 @@ export class WorkingReturns {
     const observedWorking = new Map<string, boolean>()
     this.states.forEach((state, key) => observedWorking.set(key, state.isWorking))
     const observedReturns = new Map(this.returns)
-    return {
+    const observation: WorkingObservation = {
       isWorking: placement => observedWorking.get(placement.key) ?? placement.isWorking,
       returnedAt: key => observedReturns.get(key),
     }
+    this.held = { placements, observation, expiresAt }
+    return observation
   }
 
   private schedule(): void {
@@ -72,6 +80,7 @@ export class WorkingReturns {
     }
     if (next === Infinity) return
     this.timer = setTimeout(() => {
+      this.held = undefined
       const now = Date.now()
       for (const [key, state] of this.states) {
         if (state.deadline === null || state.deadline > now) continue

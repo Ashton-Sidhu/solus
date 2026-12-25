@@ -16,7 +16,7 @@ export interface ThreadHeaderActions {
   readonly onOpenBrowser?: () => void;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector?: () => void;
-  readonly continueAction?: AppBarAction | null;
+  readonly continueAction?: AppBarMenuItem | null;
 }
 
 interface ThreadNavigationProps extends ThreadHeaderActions {
@@ -64,7 +64,7 @@ export function ThreadNavigationHeader(props: ThreadNavigationProps & { readonly
   const { startNewTask, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const fileActions: AppBarAction[] = props.onOpenFilesInspector
+  const actions: AppBarAction[] = props.onOpenFilesInspector
     ? [
         {
           accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
@@ -75,8 +75,8 @@ export function ThreadNavigationHeader(props: ThreadNavigationProps & { readonly
         },
       ]
     : [];
-  const actions = props.continueAction ? [...fileActions, props.continueAction] : fileActions;
   const items: AppBarMenuItem[] = [];
+  if (props.continueAction) items.push(props.continueAction);
   if (props.onOpenBrowser) {
     items.push({ id: "browser", title: gt("Browser"), icon: "globe", onPress: props.onOpenBrowser });
   }

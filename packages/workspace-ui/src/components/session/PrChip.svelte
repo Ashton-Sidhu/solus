@@ -22,6 +22,8 @@
     onWarm?: (choice: PrChoice) => void;
     onUnlink?: (choice: PrChoice) => (() => void) | null;
     onLink?: () => void;
+    onCloseAutoFocus?: (event: Event) => void;
+    side?: "top" | "bottom";
   }
   let props: RowProps | { sessionCount: number } = $props();
   const row = $derived("chip" in props ? props : null);
@@ -72,7 +74,7 @@
 
 {#snippet mark(text: string)}
   <StateIcon size={12.5} class="shrink-0" aria-hidden="true" />
-  <span class="tabular-nums">{text}</span>
+  <span data-chip-label class="tabular-nums">{text}</span>
 {/snippet}
 
 {#if "sessionCount" in props}
@@ -120,16 +122,17 @@
         >
           {@render mark(`#${row.chip.number}`)}
           {#if hasMenu}
-            <span class="tabular-nums text-muted-foreground">+{moreCount}</span>
+            <span data-chip-label class="tabular-nums text-muted-foreground">+{moreCount}</span>
             <ChevronDownIcon size={11} class="-mr-[0.14rem] shrink-0" aria-hidden="true" />
           {/if}
         </button>
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content
-      side="bottom"
+      side={row.side ?? "bottom"}
       align="end"
       sideOffset={7}
+      onCloseAutoFocus={row.onCloseAutoFocus}
       class="w-[min(20rem,calc(100vw-2rem))] min-w-0 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] overscroll-contain text-workspace-chrome"
     >
       <PullRequestsMenu serverId={row.serverId} {choices} {onOpen} {onUnlink} {onLink} />

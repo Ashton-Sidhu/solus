@@ -25,6 +25,7 @@ export function accountSyncStateLabel(summary: AccountSyncSummary): string {
 
 const KEY_LABELS = new Map<PersonalSettingKey, string>([
   ['themeMode', 'Theme'],
+  ['colorTheme', 'Color theme'],
   ['themeCss', 'Custom CSS'],
   ['activeAgent', 'Default agent'],
   ['defaultPermissionMode', 'Default permission mode'],

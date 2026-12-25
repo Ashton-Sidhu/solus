@@ -59,6 +59,7 @@ import type {
   MessageLinkHandlers,
   MessageLinkSource,
   MessageMarkdownStyles,
+  MessagePreviewSource,
 } from "./message-environment";
 
 export interface MessagePreview {
@@ -72,7 +73,7 @@ export interface MessageMedia {
   readonly linkHandlers: MessageLinkHandlers;
   readonly renderImage: MarkdownImageRenderer;
   readonly renderViewedImage: (path: string) => ReactNode;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly onPressPreview: (source: MessagePreviewSource) => void;
   readonly onPlaybackStart: () => void;
   readonly preview: MessagePreview;
 }
@@ -442,9 +443,9 @@ export function useMessageMedia(input: {
     }
   };
   const onPlaybackStart = () => linkRequest.current?.abort();
-  const onPressPreview = (source: FilePreviewSource) => {
+  const onPressPreview = (source: MessagePreviewSource) => {
     linkRequest.current?.abort();
-    openPreview(scope, { file: source });
+    openPreview(scope, "kind" in source ? { file: source } : { video: source });
   };
   const renderImage: MarkdownImageRenderer = (image) => {
     const media = resolveMarkdownMediaPreview(image.href, {
@@ -603,7 +604,7 @@ export function useMessageMedia(input: {
       linkHandlers,
       renderImage: ((image) => latest.current.renderImage(image)) as MarkdownImageRenderer,
       renderViewedImage: (path: string) => latest.current.renderViewedImage(path),
-      onPressPreview: (source: FilePreviewSource) => latest.current.onPressPreview(source),
+      onPressPreview: (source: MessagePreviewSource) => latest.current.onPressPreview(source),
       onPlaybackStart: () => latest.current.onPlaybackStart(),
     };
   }, [scope, workspaceRoot, skills, changes]);

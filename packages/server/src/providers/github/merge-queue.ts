@@ -5,7 +5,7 @@ export const MERGE_QUEUE_FIELDS = 'isMergeQueueEnabled isInMergeQueue mergeQueue
 export interface GithubQueueFields {
   isMergeQueueEnabled: boolean
   isInMergeQueue: boolean
-  mergeQueueEntry: { position: number; state: string } | null
+  mergeQueueEntry?: { position: number; state: string } | null
 }
 
 export function mergeQueueOf(pr: GithubQueueFields): PullRequest['mergeQueue'] {

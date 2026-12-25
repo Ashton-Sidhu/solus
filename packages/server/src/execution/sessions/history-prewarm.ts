@@ -47,7 +47,7 @@ export class HistoryPrewarm {
 
   constructor(private readonly rt: SessionRuntime) {}
 
-  async warm(sessionIds: readonly string[]): Promise<void> {
+  async warm(sessionIds: readonly string[], afterTurn = false): Promise<void> {
     if (isApiMode()) return
     const queue = sessionIds.slice(0, RECENT_SESSIONS).filter((sessionId) => !this.warming.has(sessionId))
     if (!queue.length) return
@@ -57,7 +57,7 @@ export class HistoryPrewarm {
     const immediate = queue.splice(0, IMMEDIATE_PREWARM)
     const warmOne = async (sessionId: string) => {
       try {
-        await this.warmSession(sessionId)
+        await this.warmSession(sessionId, afterTurn)
       } catch (error) {
         log.warn('history_prewarm_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
       } finally {
@@ -83,10 +83,10 @@ export class HistoryPrewarm {
 
   afterTurn(sessionId: string): void {
     if (isApiMode()) return
-    setTimeout(() => void this.warm([sessionId]), AFTER_TURN_MS).unref?.()
+    setTimeout(() => void this.warm([sessionId], true), AFTER_TURN_MS).unref?.()
   }
 
-  private async warmSession(sessionId: string): Promise<void> {
+  private async warmSession(sessionId: string, afterTurn: boolean): Promise<void> {
     const meta = await this.rt.history.getSessionInfo(sessionId)
     if (!meta) return
     for (const turnLimit of FIRST_PAGE_TURN_LIMITS) {
@@ -96,6 +96,8 @@ export class HistoryPrewarm {
         projectPath: meta.cwd || undefined,
         turnLimit,
         ...sessionFeedHistoryOptions,
+        // Reuse the second warm read for mobile after a turn. Keep startup reads shallow.
+        compactTurns: afterTurn && turnLimit === 5,
         knownHistoryBlocks: [],
       })
     }

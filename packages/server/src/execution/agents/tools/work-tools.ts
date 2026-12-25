@@ -11,7 +11,7 @@ import type { WorkspaceCreateWork, WorkspaceRecordHome } from '@solus/contracts/
 import { createLogger } from '../../../logger'
 import type { AgentTool } from './agent-tool'
 import { resolveHomePath } from '../../../platform/paths'
-import { readWorkFile } from './work-file'
+import { readWorkFile, turnImages } from './work-file'
 import { previewArtifactHtml, saveCheckPreview } from '../../../data/works/artifact-preview'
 import { artifactLayoutStore } from '../../../data/works/artifact-layout'
 import type { ArtifactLayout } from '@solus/contracts/artifact-page'
@@ -73,7 +73,7 @@ export interface WorkToolDeps {
 }
 
 async function savedArtifactLayout(workId: string, contentVersion: number, html: string, deps: WorkToolDeps): Promise<ArtifactLayout | undefined> {
-  return artifactLayoutStore.keepVersionLayout(workId, contentVersion, await saveCheckPreview(html, deps.preview))
+  return artifactLayoutStore.keepVersionLayout(workId, contentVersion, await saveCheckPreview(html, turnImages(deps.ctx), deps.preview))
 }
 
 
@@ -200,12 +200,12 @@ function markdownPathOnArtifact(title: string): WorkToolResult {
   return { ok: false, text: `markdown_path is for documents and decks. "${title}" is an artifact; pass html_path or its HTML as content. Nothing was saved.` }
 }
 
-async function workBody(tool: string, args: WorkToolArgs, cwd: string): Promise<{ content: string } | WorkToolResult> {
+async function workBody(tool: string, args: WorkToolArgs, context: WorkCreateCtx | undefined): Promise<{ content: string } | WorkToolResult> {
   const sources = [args.content, args.markdown_path, args.html_path].filter((source) => source !== undefined)
   if (sources.length > 1) return { ok: false, text: `${tool} takes one of content, markdown_path, or html_path.` }
   const input = args.markdown_path !== undefined ? 'markdown_path' : args.html_path !== undefined ? 'html_path' : null
   if (!input) return { content: args.content ?? '' }
-  const read = await readWorkFile(input, args[input] ?? '', cwd)
+  const read = await readWorkFile(input, args[input] ?? '', context)
   if ('error' in read) return { ok: false, text: `${tool} error: ${read.error}` }
   return { content: read.body }
 }
@@ -290,7 +290,7 @@ export async function executeWorkTool(
       const title = args.title?.trim() ? args.title : 'Untitled'
       const docType = args.doc_type === 'slides' ? 'slides' : 'doc'
       if (args.html_path !== undefined) return { ok: false, text: 'create_work makes documents and decks; call render_artifact for an HTML file.' }
-      const body = await workBody('create_work', args, deps.ctx?.cwd ?? '~')
+      const body = await workBody('create_work', args, deps.ctx)
       if (!('content' in body)) return body
       const { content } = body
       if (!content.trim()) return { ok: false, text: 'create_work requires non-empty content or a markdown_path.' }
@@ -308,7 +308,7 @@ export async function executeWorkTool(
     if (name === 'update_work') {
       const workId = String(args.work_id ?? '')
       if (!workId) return { ok: false, text: 'update_work requires a work_id.' }
-      const body = await workBody('update_work', args, deps.ctx?.cwd ?? '~')
+      const body = await workBody('update_work', args, deps.ctx)
       if (!('content' in body)) return body
       const { content } = body
       if (!content.trim()) return { ok: false, text: 'update_work requires non-empty content, a markdown_path, or an html_path.' }

@@ -94,7 +94,7 @@ export function sessionCloudReadView(input: SessionCloudReadViewInput): SessionC
 
 export type SessionCloudPageRequest = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems'
+  'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'compactTurns' | 'workKeys'
 > & { turnLimit?: number }
 
 export function cloudHistoryPageRequest(request: SessionCloudPageRequest): SessionHistoryPageRequest {

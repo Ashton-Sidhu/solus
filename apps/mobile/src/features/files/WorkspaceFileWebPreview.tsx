@@ -14,6 +14,7 @@ import { useHardwareBack } from "../../lib/backHandler";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
 import { useContentTopInset } from "../../components/ui/useBarInset";
+import { HtmlPreviewView } from "../../native/HtmlPreviewView";
 
 export function WorkspaceFileWebPreview(props: {
   readonly uri: string | null;
@@ -60,7 +61,7 @@ function DocumentWebPreview(props: { readonly uri: string; readonly pdf?: boolea
           </SafeAreaView>
         </View>
       ) : null}
-      <View className="flex-1" style={linkedPdf ? { display: "none" } : undefined}>
+      <HtmlPreviewView style={{ flex: 1, display: linkedPdf ? "none" : "flex" }}>
         <WebView
           source={{ uri: props.uri }}
           contentInsetAdjustmentBehavior="automatic"
@@ -110,7 +111,7 @@ function DocumentWebPreview(props: { readonly uri: string; readonly pdf?: boolea
             </View>
           ) : null}
         </View>
-      </View>
+      </HtmlPreviewView>
     </View>
   );
 }

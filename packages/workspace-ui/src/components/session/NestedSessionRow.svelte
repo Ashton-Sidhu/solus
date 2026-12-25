@@ -37,7 +37,6 @@
     onRenameCancel: () => void;
     onMore: (event: MouseEvent | PointerEvent) => void;
     onClose: () => void;
-    showsArchive: boolean;
     onDragStart?: (event: DragEvent) => void;
   }
   let {
@@ -58,7 +57,6 @@
     onRenameCancel,
     onMore,
     onClose,
-    showsArchive,
     onDragStart,
   }: Props = $props();
 
@@ -128,15 +126,15 @@
       {/if}
     </span>
 
-    {#if session.tabId && showsArchive}
+    {#if session.tabId}
       <span class="invisible -mr-1 flex group-hover/session:visible group-focus-within/session:visible pointer-coarse:visible">
         <button
           type="button"
           onpointerdown={(event) => event.stopPropagation()}
           ondblclick={(event) => event.stopPropagation()}
           class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-[color,background] duration-[120ms] hover:bg-[color-mix(in_oklch,var(--foreground)_7%,transparent)] hover:text-foreground"
-          title="Archive"
-          aria-label={`Archive ${session.label}`}
+          title="Close session"
+          aria-label={`Close ${session.label}`}
           onclick={(event) => {
             event.stopPropagation();
             onClose();

@@ -17,7 +17,9 @@ export function promptSummary(text: string): string {
   return text.trim().split(/\r?\n/, 1)[0] ?? "";
 }
 
+const SENDER_FALLBACK = { agent: "Agent", automation: "Automation", service: "Service" } as const satisfies Record<PromptSender["kind"], string>;
+
 export function promptSenderLabel(sender: PromptSender, currentName?: string): string {
   const sentName = sender.kind === "agent" ? sender.title : sender.name;
-  return currentName?.trim() || sentName?.trim() || (sender.kind === "agent" ? "Agent" : "Automation");
+  return currentName?.trim() || sentName?.trim() || SENDER_FALLBACK[sender.kind];
 }

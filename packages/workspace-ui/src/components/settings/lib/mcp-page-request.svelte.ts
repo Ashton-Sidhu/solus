@@ -1,6 +1,6 @@
 class McpPageRequest {
   isAddServerAsked = $state(false)
-  view = $state<'found' | null>(null)
+  view = $state<'found' | 'startup' | null>(null)
   private addServerSource = ''
 
   askAddServer(source = ''): void {

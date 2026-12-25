@@ -24,7 +24,7 @@ export const PROJECT_PANEL_SECTIONS = [
     label: "Environment",
     rows: [
       { id: "environment.folders", label: "Project" },
-      ...SESSION_LOCATION_ROWS,
+      SESSION_LOCATION_ROWS[0],
       { id: "environment.terminal", label: "Open in" },
       { id: "environment.view", label: "Browser, builds, and threads" },
       { id: "environment.mcp", label: "MCP servers" },
@@ -37,17 +37,19 @@ export const PROJECT_PANEL_SECTIONS = [
     rows: [
       { id: "git.repositories", label: "Repositories" },
       { id: "git.branch", label: "Branch" },
-      { id: "git.commit", label: "Commit and push" },
-      { id: "git.changes", label: "Changes" },
-      { id: "git.pullRequestAction", label: "Create or sync pull request" },
-      { id: "git.discard", label: "Discard changes" },
       { id: "git.conflicts", label: "Merge conflicts" },
       { id: "git.pullRequest", label: "Linked pull request" },
       { id: "git.otherPullRequests", label: "Other linked pull requests" },
       { id: "git.issues", label: "Linked issues" },
+      { id: "git.commit", label: "Commit and push" },
+      { id: "git.changes", label: "Changes" },
+      { id: "git.pullRequestAction", label: "Create or sync pull request" },
+      { id: "git.discard", label: "Discard changes" },
       { id: "git.setup", label: "Repository setup" },
     ],
   },
+  { id: "resources", label: "Host resources", rows: [] },
+  { id: "bookmarks", label: "Bookmarks", rows: [] },
   { id: "servers", label: "Running servers", rows: [] },
   {
     id: "goal",
@@ -73,7 +75,7 @@ export type PanelSection = (typeof PROJECT_PANEL_SECTIONS)[number]
 export type PanelSectionId = PanelSection["id"]
 export type PanelRowId = PanelSection["rows"][number]["id"]
 export type UsageProviderItemId = `environment.usage.${string}`
-export type ProjectPanelItemId = PanelSectionId | PanelRowId | UsageProviderItemId
+export type ProjectPanelItemId = PanelSectionId | PanelRowId | UsageProviderItemId | "environment.checkout"
 
 const USAGE_PROVIDER_PREFIX = 'environment.usage.'
 
@@ -83,7 +85,9 @@ export function usageProviderItemId(provider: string): UsageProviderItemId {
 
 function childItemIds(id: string): string[] {
   if (id === "environment.usage") return QUOTA_PROVIDER_IDS.map(usageProviderItemId)
-  return PROJECT_PANEL_SECTIONS.find((section) => section.id === id)?.rows.map((row) => row.id) ?? []
+  const children: string[] = PROJECT_PANEL_SECTIONS.find((section) => section.id === id)?.rows.map((row) => row.id) ?? []
+  if (id === "environment") children.push("environment.checkout")
+  return children
 }
 
 function parentItemIds(id: string): string[] {

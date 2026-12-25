@@ -1,4 +1,4 @@
-import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionStarterFromHost, SessionStatus, ThreadGoal } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, PermissionMode, RateLimitInfo, ReasoningEffort, SessionOrigin, SessionStatus, ThreadGoal } from '@solus/contracts/types'
 import type { SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import type { WorkPolicy } from '@solus/contracts/host-policies'
 import { mcpAppLiveFor } from '@solus/client-core/mcp-app-live'
@@ -37,11 +37,9 @@ export interface ConversationMeta {
   optimisticQueued: readonly Extract<TranscriptItem, { kind: 'user' }>[]
   queue: SessionQueueSnapshot
   hasUnsentPrompts: boolean
-  canFillOpeningHistory: boolean
-  hasOpeningPage: boolean
   historyGapOrdinal: number | null
   history: HistoryMeta
-  startedBy: SessionStarterFromHost | null
+  startedBy: SessionOrigin | null
   pendingPlan: Extract<TranscriptItem, { kind: 'plan' }> | null
   setupStep: string | null
   agentPlans: readonly AgentPlanAwaiting[]
@@ -251,8 +249,6 @@ export class ConversationStore {
       optimisticQueued,
       queue: this.controller.queue,
       hasUnsentPrompts: this.controller.hasUnsentPrompts,
-      canFillOpeningHistory: this.controller.canFillOpeningHistory,
-      hasOpeningPage: this.controller.hasOpeningPage,
       history: model.history,
       historyGapOrdinal: model.historyGapOrdinal,
       startedBy: this.controller.startedBy,

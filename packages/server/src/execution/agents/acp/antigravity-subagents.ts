@@ -1,5 +1,5 @@
 /**
- * agy's subagents and swarm (docs/plans/antigravity-provider.md §5.2): a
+ * agy's subagents and swarm: a
  * subagent launch or a swarm worker shows as a subagent card, and the other
  * swarm calls get readable titles.
  *

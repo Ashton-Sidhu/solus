@@ -93,7 +93,11 @@
   const kicker = $derived(permissionKicker(permission))
   const destructive = $derived(command ? destructiveStatement(command.code) : null)
   const othersTurn = $derived(othersTurnLabel(permission.turnAuthor, self))
-  const eyebrow = $derived(othersTurn ? othersTurnTitle(kicker.title, othersTurn) : `${agentName} asks for permission`)
+  const eyebrow = $derived(
+    permission.subagent ? `Agent “${permission.subagent}” asks for permission`
+      : othersTurn ? othersTurnTitle(kicker.title, othersTurn)
+        : `${agentName} asks for permission`,
+  )
   const cwd = $derived(runCwd || permissionCwd(permission, sess))
   const cwdParts = $derived(cwd ? splitPathTail(abbreviateHome(cwd)) : null)
   const waiting = $derived(formatWaiting(now - askedAt))

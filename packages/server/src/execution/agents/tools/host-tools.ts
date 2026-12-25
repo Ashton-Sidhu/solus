@@ -30,6 +30,8 @@ import { mayPairHosts } from './host-pairing-tools'
 import { connectRemoteHost, listedRemoteHosts, reachCallerOf, type ReachCaller } from './session-tools'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 import { getHostId } from '../../../admission/auth'
+import { environmentNameSchema } from '../../../host/environment-name'
+import { HOST_LABEL_MAX_LENGTH } from '@solus/contracts/host-list'
 
 
 type HostKind = DirectoryHost['kind'] | 'unknown'
@@ -51,7 +53,7 @@ async function nearbyHosts(): Promise<{ name: string; hostId: string; url: strin
 
 function actionsFor(row: { kind: HostKind; hasManagedCompute: boolean; source: ListedRemoteHost['source'] | null; isThisHost: boolean }, isSignedIn: boolean): string[] {
   const actions = ['solus_host_check']
-  if (!row.isThisHost) actions.push('solus_host_update release')
+  actions.push(row.isThisHost ? 'solus_host_update name' : 'solus_host_update name release')
   if (row.source && row.source !== 'account') actions.push('solus_host_remove')
   if (!isSignedIn) return actions
   if (row.kind === 'cloud' && row.hasManagedCompute && !row.isThisHost) actions.push('solus_host_start', 'solus_host_stop', 'solus_host_restart', 'solus_host_update packages setup_script')
@@ -80,6 +82,7 @@ async function machineOf(reads: MachineReads): Promise<HostMachine | null> {
     const [capabilities, resources] = await Promise.race([Promise.all([reads.capabilities(), reads.resources()]), late])
     const platform = capabilities.platform ?? null
     return {
+      environmentName: capabilities.environmentName ?? null,
       os: platform ? osName(platform) : null,
       platform,
       solusVersion: capabilities.version ?? null,
@@ -110,6 +113,7 @@ async function thisMachine(context: AgentToolContext): Promise<HostMachine | nul
 }
 
 interface HostMachine {
+  environmentName: string | null
   os: string | null
   platform: string | null
   solusVersion: string | null
@@ -126,7 +130,7 @@ function toolReachCaller(context: AgentToolContext): ReachCaller | null {
 
 export const listHostsAgentTool: AgentTool<Record<string, never>> = {
   name: 'solus_host_list',
-  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name, kind, organizations, state, connection status, machine (for an online host: OS, Solus version, headless, agent CLIs, CPU count, memory, and disk; null when it does not answer), and the actions that apply to each (not-paired: use solus_host_add). Also this host with its machine, your organizations, the sizes of a new cloud machine, and, for the local owner, nearby: Solus hosts on the LAN or tailnet here that are not added (use solus_host_add url). Use an id or name as host in the other host tools, list_agent_targets, or solus_session_start. No credentials are returned.',
+  description: 'List every host you reach: your own computers and the cloud machines of your organizations, with id, name (the label in your host list), kind, organizations, state, connection status, machine (for an online host: its environment name (null: it shows its machine name), OS, Solus version, headless, agent CLIs, CPU count, memory, and disk; null when it does not answer), and the actions that apply to each (not-paired: use solus_host_add). Also this host with its machine, your organizations, the sizes of a new cloud machine, and, for the local owner, nearby: Solus hosts on the LAN or tailnet here that are not added (use solus_host_add url). Use an id or name as host in the other host tools, list_agent_targets, or solus_session_start. No credentials are returned.',
   inputFields: {},
   requiresApproval: false,
   async execute(_input, context) {
@@ -169,7 +173,7 @@ export const listHostsAgentTool: AgentTool<Record<string, never>> = {
     const known = new Set(hosts.map((row) => row.id))
     const nearby = found?.filter((server) => !known.has(server.hostId)).map((server) => ({ ...server, actions: ['solus_host_add url'] }))
     return answered({
-      thisHost: { id: self, machine: ownMachine, actions: ['solus_host_check'], note: 'This host never stops, restarts, updates, or deletes itself.' },
+      thisHost: { id: self, machine: ownMachine, actions: ['solus_host_check', 'solus_host_update name'], note: 'This host never stops, restarts, updates, or deletes itself. It can change its environment name.' },
       hosts,
       nearby,
       ...(directory ? {
@@ -184,6 +188,7 @@ const NO_STORED_SETUP = 'This host has no stored setup. Install packages on it y
 
 const updateFields = {
   host: hostField,
+  name: z.string().max(HOST_LABEL_MAX_LENGTH).optional().describe('The environment name that the host reports to every client; "" resets it to the machine name. Any host, this host too. Needs host admin access there.'),
   release: z.boolean().optional().describe('true: install the newest Solus release. Any host.'),
   packages: packagesField.describe('The full list of apt packages; [] clears it. Only a cloud machine that Solus runs.'),
   setup_script: setupScriptField.describe('The full setup script; "" clears it. Only a cloud machine that Solus runs.'),
@@ -204,7 +209,34 @@ async function updateRelease(named: string, context: AgentToolContext): Promise<
   return answered({ updating: true, host: remote.label, from: status.currentVersion, to: check.latestVersion, note: 'The host restarts to take the update. It answers again in a minute or two.' })
 }
 
-const NAME_A_CHANGE = 'Name what to change: release: true installs the newest Solus release. packages and setup_script apply only to a cloud machine that Solus runs.'
+const SAVED_LABEL_NOTE = 'Each client that connects to the host shows this name. A label that a person saved for the host in their host list (Settings → Hosts → Saved host label), and the label of an organization cloud host, keep priority on their devices: solus_host_list shows that saved label as name.'
+
+async function updateName(named: string, value: string, context: AgentToolContext): Promise<AgentToolResult> {
+  const reset = value.trim() === ''
+  const parsed = reset ? null : environmentNameSchema.safeParse(value)
+  if (parsed && !parsed.success) return failed(parsed.error.issues[0]?.message ?? 'Enter a single-line environment name.')
+  const name = parsed?.data ?? null
+  const result = (host: string, capabilities: HostCapabilities) => answered({
+    host,
+    environmentName: capabilities.environmentName ?? null,
+    shownName: capabilities.environmentName || capabilities.name || null,
+    note: SAVED_LABEL_NOTE,
+  })
+  if (namesThisHost(named)) {
+    return asPerson('solus_host_update', context, async (call) => {
+      await call('environmentNameSet', name)
+      return result('this host', await call('serverGetCapabilities'))
+    })
+  }
+  const remote = await connectRemoteHost(named, toolReachCaller(context))
+  if ('error' in remote) return failed(remote.error)
+  const before = await remote.call('the capabilities', () => remote.api.serverGetCapabilities())
+  if (before.environmentName === undefined) return failed(`${remote.label} cannot change its environment name for you. It needs a newer Solus release (release: true), and you need host admin access there.`)
+  await remote.call('the name change', () => remote.api.environmentNameSet(name))
+  return result(remote.label, await remote.call('the capabilities', () => remote.api.serverGetCapabilities()))
+}
+
+const NAME_A_CHANGE = 'Name what to change: name sets the environment name, release: true installs the newest Solus release. packages and setup_script apply only to a cloud machine that Solus runs.'
 
 async function isReachedHost(named: string, context: AgentToolContext): Promise<boolean> {
   const name = named.trim()
@@ -236,12 +268,16 @@ async function updateSetup(input: z.output<z.ZodObject<typeof updateFields>>, co
 
 export const updateHostAgentTool: AgentTool<typeof updateFields> = {
   name: 'solus_host_update',
-  description: 'Update a host. release: true installs the newest Solus release, on any host. packages and setup_script change the stored setup of a cloud machine that Solus runs; with none of them on such a machine, a card shows the current setup so the person can edit it. Each change restarts the host. Never this host.',
+  description: 'Update a host. name sets the environment name that the host reports to every client, on any host and this host too; "" resets it to the machine name; it does not change a label saved in a host list, and it does not restart the host. release: true installs the newest Solus release, on any host. packages and setup_script change the stored setup of a cloud machine that Solus runs; with none of them on such a machine, a card shows the current setup so the person can edit it. Each of those changes restarts the host, so never on this host.',
   inputFields: updateFields,
   requiresApproval: false,
   async execute(input, context) {
-    if (namesThisHost(input.host)) return failed(NOT_THIS_HOST)
     const changesSetup = input.packages !== undefined || input.setup_script !== undefined || input.idle_timeout_minutes !== undefined
+    if (input.name !== undefined) {
+      if (input.release || changesSetup) return failed('Give name alone: release, packages, and setup_script restart the host. Change the name in its own call.')
+      return updateName(input.host, input.name, context)
+    }
+    if (namesThisHost(input.host)) return failed(NOT_THIS_HOST)
     if (input.release && changesSetup) return failed('Give release, or packages and setup_script, in one call: each change restarts the host.')
     if (input.release) return updateRelease(input.host, context)
     const person = await cloudPerson(context)

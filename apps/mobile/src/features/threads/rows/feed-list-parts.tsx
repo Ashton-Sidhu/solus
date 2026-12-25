@@ -1,7 +1,9 @@
 import { useViewabilityAmount, type LegendListRef } from "@legendapp/list/react-native";
-import { useGT } from "gt-react-native";
+import { useGT, useLocale } from "gt-react-native";
 import {
   useCallback,
+  useDeferredValue,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ComponentPropsWithRef,
@@ -10,21 +12,21 @@ import {
 import { View } from "react-native";
 import Animated from "react-native-reanimated";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import { useUniwindTheme } from "../../../lib/useUniwindTheme";
 import { NativeScrollViewMarker } from "../../../native/NativeScrollViewMarker";
 import { THREAD_DISCLOSURE_TRANSITION_MS } from "../thread-work-log";
+import { useFeedRowScope } from "./feed-row-scope";
 import { ThreadMediaRetainContext, ThreadMediaVisibleContext } from "../ThreadMarkdownVideo";
 
 export interface FeedHistoryControls {
+  readonly ready: boolean;
   readonly historyCursor?: string | null;
   readonly hasMoreHistory: boolean;
   readonly loading: boolean;
   readonly error: string | null;
-  readonly hasOpeningPage?: boolean;
-  readonly fillOpeningHistory?: (beforeInsert: () => Promise<void>) => Promise<void>;
-  readonly onLoadEarlier: () => void;
+  readonly onLoadEarlier: (beforeInsert?: () => void) => Promise<void>;
   readonly onLoadThrough: (entryId: string) => void;
   readonly gapOrdinal: number | null;
   readonly onLoadGap: () => Promise<unknown>;
@@ -187,33 +189,71 @@ export function FeedGapControl(props: { readonly onLoad: () => Promise<unknown> 
   );
 }
 
-export function FeedLoadEarlierControl(props: FeedHistoryControls) {
+function HistoryProgress({ loading }: { loading: boolean }) {
   const gt = useGT();
-  const theme = useUniwindTheme();
-  const mutedColor = theme["--color-icon-subtle"];
-  if (!props.hasMoreHistory && props.error === null) return null;
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!loading) {
+      setDelayed(false);
+      return;
+    }
+    const timer = setTimeout(() => setDelayed(true), 250);
+    return () => clearTimeout(timer);
+  }, [loading]);
+
+  return (
+    <View className="mb-3 min-h-[44px] items-center justify-center android:min-h-[48px]">
+      {loading && delayed ? <AppActivityIndicator size="small" accessibilityLabel={gt("Loading…")} /> : null}
+    </View>
+  );
+}
+
+export function FeedHistoryHeader(props: {
+  readonly paged: boolean;
+  readonly history?: FeedHistoryControls;
+  readonly firstPromptId: string | null;
+  readonly origin: ReactNode;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const { items } = useFeedRowScope();
+  const { paged, history, firstPromptId, origin } = props;
+  // Defer the date so it doesn't flash above the old first row during a prepend.
+  const showStart = useDeferredValue(paged && !history?.hasMoreHistory);
+
+  if (!history?.error) {
+    if (!paged) return origin;
+    if (history?.hasMoreHistory || !showStart) return <HistoryProgress loading={history?.loading === true} />;
+    const first = firstPromptId ? items.item(firstPromptId) : null;
+    const date = first?.kind === "user" && first.timestamp ? new Date(first.timestamp) : null;
+    // Native list anchoring accounts for prepended rows, but not a shrinking header.
+    return (
+      <View className="min-h-[56px] justify-center android:min-h-[60px]">
+        {origin ?? (
+          <Text className="mb-3 text-center text-xs text-foreground-muted">
+            {date?.toLocaleDateString(locale, { dateStyle: "long" })}
+          </Text>
+        )}
+      </View>
+    );
+  }
   return (
     <View className="mb-3 items-center gap-1.5 px-2">
-      {props.hasMoreHistory ? (
+      {history.hasMoreHistory ? (
         <View className="self-center">
           <Button
-            label={gt("Load earlier activity")}
-            tone="secondary"
-            accessibilityLabel={gt("Load earlier activity")}
-            disabled={props.loading}
-            onPress={props.onLoadEarlier}
+            label={gt("Try again")}
+            tone="text"
+            onPress={() => history.onLoadEarlier()}
             icon="chevron.up"
-            loading={props.loading}
           />
         </View>
       ) : null}
-      <View className="min-h-4 justify-center">
-        {props.error !== null ? (
-          <Text numberOfLines={1} className="text-center text-xs" style={{ color: mutedColor }}>
-            {props.error}
-          </Text>
-        ) : null}
-      </View>
+      {history.error !== null ? (
+        <Text accessibilityRole="alert" className="text-center text-xs text-danger-foreground">
+          {history.error}
+        </Text>
+      ) : null}
     </View>
   );
 }

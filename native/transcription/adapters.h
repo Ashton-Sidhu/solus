@@ -154,6 +154,8 @@ class NativeStreamAdapter final : public LiveAdapter {
             return;
         }
         preview.record(audio, tracker, trim_ascii(transcribe_full_text(preview_session.get())), win.from_start, elapsed_ms);
+        // This second decode is optional when the model already streams text.
+        if (elapsed_ms > 250) preview.enabled = false;
     }
 
 public:
@@ -231,26 +233,18 @@ public:
 
     LiveText feed(const float *, size_t, const std::vector<float> &audio, const AudioTracker &tracker) override {
         if (!preview.should_run(audio, tracker)) return agreement.current();
-        const auto win = preview.build_window(audio, tracker);
+        const auto win = preview.build_window(audio, tracker, agreement.segment_start);
         const auto started = std::chrono::steady_clock::now();
         const auto status = runner.run(primary_session.get(), win.samples, win.count, vocabulary, win.lead_pad);
         const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now() - started).count();
         if (status != TRANSCRIBE_OK) {
-            preview.enabled = false;
+            preview.record(audio, tracker, {}, win.from_start, elapsed_ms);
+            preview.interval_samples = SlidingPreview::max_interval_samples;
             return agreement.current();
         }
-        const std::string decoded = trim_ascii(transcribe_full_text(primary_session.get()));
-        preview.record(audio, tracker, decoded, win.from_start, elapsed_ms);
-        bool request_wider = false;
-        auto result = agreement.update(
-            preview.last_text,
-            preview.last_from_start,
-            tracker,
-            runner.model_profile().strip_tentative_period,
-            &request_wider);
-        if (request_wider) preview.widen_next_tail = true;
-        return result;
+        preview.record(audio, tracker, trim_ascii(transcribe_full_text(primary_session.get())), win.from_start, elapsed_ms);
+        return agreement.update(preview, tracker, runner.model_profile().strip_tentative_period);
     }
 
     std::string finish(const std::vector<float> &audio) override {

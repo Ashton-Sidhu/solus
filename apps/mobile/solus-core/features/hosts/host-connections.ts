@@ -195,7 +195,9 @@ export class HostConnections {
       fetchImpl: this.deps.fetch,
       readAddress: this.deps.readAddress,
       onConnectionCheck: () => this.changes.notify(),
-      onAdvertised: (advertised) => this.deps.registry.applyAdvertised(host.id, advertised),
+      onAdvertised: (advertised) => {
+        if (this.deps.registry.applyAdvertised(host.id, advertised)) link.followRoutes()
+      },
       onReadinessChange: () => {
         if (!connection) return
         connection.syncState()

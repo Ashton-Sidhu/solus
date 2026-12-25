@@ -150,7 +150,22 @@ export function useCheckoutGit(
       report(result.error);
       return false;
     }
+    if (result.value.cancelled) {
+      const { push, commit } = result.value;
+      if (push.status === "pushed")
+        Dialog.alert(gt("The push already reached the remote"), gt("Cancel came too late to stop it."));
+      else if (push.status === "unknown")
+        Dialog.alert(gt("Push canceled"), gt("Couldn't check whether the remote received it."));
+      else if (commit.status === "created")
+        Dialog.alert(gt("Push canceled"), gt("The commit stays on this branch."));
+      else Dialog.alert(gt("Push canceled"));
+      return commit.status === "created";
+    }
     return input.action !== "commit" || result.value.commit.status === "created";
+  };
+  const cancel = async () => {
+    const result = await settle(() => solus.git.cancelAction(hostId, cwd));
+    if (!result.ok) Dialog.alert(gt("Couldn't cancel the push"), errorDisplayMessage(result.error, m) ?? String(result.error));
   };
   const confirm = (input: GitActionInput, branch: string) =>
     navigation.navigate("GitConfirm", {
@@ -210,6 +225,7 @@ export function useCheckoutGit(
     work,
     busy: work !== null,
     perform,
+    cancel,
     promptPublish,
     confirm,
     pull,
@@ -235,6 +251,7 @@ export function useCheckoutGitControls(
     gitStatus: git.status,
     branchPullRequestDismissed: git.pullRequest.isDismissed,
     work: git.work,
+    onCancelAction: git.cancel,
     canWriteGit: git.canWrite,
     onPull: git.pull,
     onPublish: git.promptPublish,

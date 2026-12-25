@@ -1,6 +1,7 @@
 import { apiOpenApiDocument, type OpenApiDocument } from '../openapi-document'
 import { problemCodeSchema, problemFieldErrorSchema, problemSchema } from '../problem'
 import { sessionTurnDiffSchema } from '../session-repositories'
+import { hostRunPageSchema, hostRunRequestSchema, hostRunSchema, runIdSchema } from '../service-runs'
 import { resourceRoleSchema } from '../sharing'
 import { agentIdSchema } from '../types'
 import { appActionInputValueSchema, notificationFactsSchema, notificationKindSchema, notificationSubjectSchema, notificationViewSchema } from '../notifications'
@@ -47,7 +48,9 @@ const components = {
   PullRequestIdentity: schemas.workspacePullRequestIdentitySchema,
   RecordHome: schemas.workspaceRecordHomeSchema,
   RequestWorkReview: schemas.workspaceRequestWorkReviewSchema,
+  Run: hostRunSchema,
   RunNotificationAction: schemas.workspaceRunNotificationActionSchema,
+  RunPage: hostRunPageSchema,
   Session: schemas.workspaceSessionSchema,
   SessionAdmission: schemas.workspaceSessionAdmissionSchema,
   SessionCompletion: schemas.workspaceSessionCompletionSchema,
@@ -67,6 +70,7 @@ const components = {
   SessionState: schemas.workspaceSessionStateSchema,
   SessionTurnDiff: sessionTurnDiffSchema,
   SessionView: schemas.workspaceSessionViewSchema,
+  StartRun: hostRunRequestSchema,
   UpdateNotification: schemas.workspaceUpdateNotificationSchema,
   UpdateSession: schemas.workspaceUpdateSessionSchema,
   UpdateWork: schemas.workspaceUpdateWorkSchema,
@@ -85,7 +89,7 @@ export function solusApiOpenApi(): OpenApiDocument {
   return apiOpenApiDocument({
     info: {
       title: 'Solus API', version: '1.0.0',
-      description: 'Read and change the works, sessions, links, notifications, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records.',
+      description: 'Read and change the works, sessions, links, notifications, runs, and insights of a person or an organization. Solus Cloud serves this API for an organization. A Solus host serves it for its own records.',
     },
     servers: [
       { url: 'https://app.solus.sh', description: 'Solus Cloud' },
@@ -97,6 +101,7 @@ export function solusApiOpenApi(): OpenApiDocument {
       { name: 'Links', description: 'Links from an issue or a session to works, pull requests, files, and other items.' },
       { name: 'Notifications', description: 'What happened to the sessions, works, issues, pull requests, automations, and apps of the caller.' },
       { name: 'Insights', description: 'Measurements of agent turns. Only the Solus API of an organization has them.' },
+      { name: 'Runs', description: 'Agent work that a program starts on a host and reads until it ends. Only a host has them.' },
       { name: 'Session admissions', description: 'What a host sends before and while it runs a session of an organization.' },
       { name: 'Meta', description: 'The description of this API.' },
     ],
@@ -110,6 +115,7 @@ export function solusApiOpenApi(): OpenApiDocument {
       linkId: schemas.workspaceLinkIdSchema,
       insightId: schemas.workspaceInsightIdSchema,
       notificationId: schemas.workspaceIdSchema,
+      runId: runIdSchema,
     },
     queryParameters: { Limit: pageLimitSchema, Cursor: pageCursorSchema },
     headerParameters: {

@@ -2,174 +2,159 @@
   import { untrack } from "svelte";
   import { getSettingsContext } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import NavigationRail from "../ui/navigation-rail/NavigationRail.svelte";
-  import {
-    hasRoomForRail,
-    indexMinimapNodes,
-    pickActiveIndex,
-    type NavItem,
-  } from "./lib/minimap";
+  import { getOwnerWindow } from "../../lib/owner-window";
+  import { hasRoomForRail, minimapIndex, minimapRange, type NavItem } from "./lib/minimap";
+  import { createMinimapMotion } from "./lib/minimap-motion";
 
   let {
-    items,
-    scrollEl,
-    isActive,
-    windowStart,
-    prepareNavigate,
-    topForMessage,
-    geometryRevision = 0,
+    items, scrollEl, isActive, topInset, paneWidth, viewport, prepareNavigate, topForMessage, geometryRevision,
   }: {
     items: NavItem[];
     scrollEl: HTMLElement | null;
     isActive: boolean;
-    windowStart: number;
-    prepareNavigate?: (id: string) => Promise<void>;
-    topForMessage?: (id: string) => number | undefined;
-    geometryRevision?: number;
+    topInset: number;
+    paneWidth: number;
+    viewport: number;
+    prepareNavigate: (id: string, offset: number | undefined, cancelled: () => boolean) => Promise<void>;
+    topForMessage: (id: string) => number | undefined;
+    geometryRevision: number;
   } = $props();
 
-  let paneWidth = $state(0);
-  let activeIndex = $state(0);
-
+  const instructionsId = $props.id();
   const settings = getSettingsContext();
+  const view = getOwnerWindow();
+  let rail = $state<HTMLButtonElement>();
+  let height = $state(0);
+  let current = $state(0);
+  let first = $state(0);
+  let last = $state(0);
+  let preview = $state<number | null>(null);
+  let motion: ReturnType<typeof createMinimapMotion> | undefined;
   const visible = $derived(
-    items.length >= 3 && hasRoomForRail(paneWidth, settings.conversationWidth),
+    isActive && items.length >= 3 && hasRoomForRail(paneWidth, settings.conversationWidth),
   );
 
-  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Compress the marks on long threads, keeping the full set of messages selectable.
+  const count = $derived(Math.min(items.length, Math.max(2, 1 + Math.floor((height - 8) / 5))));
+  const mark = (index: number) => minimapIndex(index / (items.length - 1), count);
+  const activeMark = $derived(mark(current));
+  const firstMark = $derived(mark(first));
+  const lastMark = $derived(mark(last));
+  const previewMark = $derived(preview === null ? -1 : mark(preview));
+  const selected = $derived(preview ?? current);
 
-  let nodeMap = new Map<string, HTMLElement>();
-  let firstMountedIndex = -1;
-
-  function rebuildNodeMap() {
-    nodeMap = new Map();
-    firstMountedIndex = -1;
-    if (!scrollEl) return;
-    const index = indexMinimapNodes(scrollEl, items);
-    nodeMap = index.nodes;
-    firstMountedIndex = index.firstMountedIndex;
-  }
-
-  function nodeFor(id: string): HTMLElement | null {
-    const node = nodeMap.get(id);
-    return node?.isConnected ? node : null;
-  }
-
-  function recompute() {
-    const el = scrollEl;
-    if (!el) return;
-    if (paneWidth === 0) paneWidth = el.clientWidth;
-    if (!visible) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-    if (atBottom) {
-      activeIndex = Math.max(0, items.length - 1);
-      return;
-    }
-    if (topForMessage) {
-      let low = 0;
-      let high = items.length;
-      while (low < high) {
-        const mid = (low + high) >>> 1;
-        const top = topForMessage(items[mid].id);
-        if (top !== undefined && top <= el.scrollTop + 96) low = mid + 1;
-        else high = mid;
-      }
-      activeIndex = Math.max(0, low - 1);
-      return;
-    }
-    const containerTop = el.getBoundingClientRect().top;
-    activeIndex = pickActiveIndex(
-      items.length,
-      (i) => {
-        const node = nodeFor(items[i].id);
-        return node
-          ? node.getBoundingClientRect().top - containerTop
-          : null;
-      },
-      firstMountedIndex,
-    );
-  }
-
-  let recomputeFrame = 0;
-
+  let frame = 0;
   function scheduleRecompute() {
-    if (recomputeFrame) return;
-    recomputeFrame = requestAnimationFrame(() => {
-      recomputeFrame = 0;
-      untrack(recompute);
+    if (frame) return;
+    frame = view.requestAnimationFrame(() => {
+      frame = 0;
+      const el = scrollEl;
+      if (!el || !visible) return;
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+      ({ first, last, current } = minimapRange(items, topForMessage, el.scrollTop, viewport, atBottom));
     });
   }
 
   $effect(() => {
     const el = scrollEl;
-    if (!el || !isActive) return;
-    const ro = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width;
-      if (width !== undefined) paneWidth = width;
-      scheduleRecompute();
-    });
-    ro.observe(el);
+    if (!el || !visible) return;
     el.addEventListener("scroll", scheduleRecompute, { passive: true });
-    scheduleRecompute();
     return () => {
-      if (recomputeFrame) cancelAnimationFrame(recomputeFrame);
-      recomputeFrame = 0;
-      ro.disconnect();
+      view.cancelAnimationFrame(frame);
+      frame = 0;
       el.removeEventListener("scroll", scheduleRecompute);
     };
   });
 
   $effect(() => {
-    if (!isActive || !scrollEl) return;
-    void items;
-    void windowStart;
-    void geometryRevision;
-    untrack(() => {
-      if (!topForMessage) rebuildNodeMap();
-      if (items.length >= 3) scheduleRecompute();
-    });
+    if (!visible || !scrollEl || !rail) return;
+    motion = createMinimapMotion(scrollEl, rail);
+    return () => {
+      motion?.destroy();
+      motion = undefined;
+      preview = null;
+    };
   });
 
-  function animateScrollTo(el: HTMLElement, target: number) {
-    const clamped = Math.max(0, Math.min(target, el.scrollHeight - el.clientHeight));
-    if (reduceMotion) {
-      el.scrollTop = clamped;
-      return;
-    }
-    const start = el.scrollTop;
-    if (Math.abs(start - clamped) < 1) return;
-    const startTime = performance.now();
-    const duration = 320;
-    const ease = (t: number) => 1 - (1 - t) ** 3;
-    const step = (now: number) => {
-      const t = Math.min((now - startTime) / duration, 1);
-      el.scrollTop = start + (clamped - start) * ease(t);
-      if (t < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+  $effect(() => {
+    if (!visible || !scrollEl) return;
+    void items;
+    void geometryRevision;
+    void viewport;
+    untrack(scheduleRecompute);
+  });
+
+  function indexAt(y: number) {
+    if (!rail) return current;
+    const bounds = rail.getBoundingClientRect();
+    return minimapIndex((y - bounds.top - 4) / (bounds.height - 8), items.length);
   }
 
-  async function goTo(id: string) {
-    await prepareNavigate?.(id);
-    rebuildNodeMap();
-    const el = scrollEl;
-    const node = nodeFor(id);
-    if (!el || !node) return;
-    const target =
-      el.scrollTop +
-      (node.getBoundingClientRect().top - el.getBoundingClientRect().top) -
-      24;
-    animateScrollTo(el, target);
-    requestInputFocus();
+  function navigate(event: MouseEvent) {
+    const item = items[event.detail ? indexAt(event.clientY) : selected];
+    if (!item || !motion) return;
+    const top = topForMessage(item.id);
+    if (top === undefined) return;
+    void motion.jump(item.id, top, Math.max(24, topInset + 4), (offset, cancelled) =>
+      prepareNavigate(item.id, offset, cancelled),
+    );
+    if (event.detail) requestInputFocus();
+  }
+
+  function keydown(event: KeyboardEvent) {
+    switch (event.key) {
+      case "ArrowUp": preview = Math.max(0, selected - 1); break;
+      case "ArrowDown": preview = Math.min(items.length - 1, selected + 1); break;
+      case "Home": preview = 0; break;
+      case "End": preview = items.length - 1; break;
+      case "Escape": preview = null; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
   }
 </script>
 
 {#if visible}
-  <NavigationRail
-    class="left-4 top-[calc(50%-var(--solus-composer-inset,0px)/2)] max-h-[72%]"
-    label="Jump to message"
-    {items}
-    {activeIndex}
-    onSelect={goTo}
-  />
+  <div class="pointer-events-none sticky top-1 z-20 h-0 w-10">
+    <div class="flex items-center" style:height="{viewport}px">
+      <button
+        bind:this={rail}
+        bind:clientHeight={height}
+        data-slot="conversation-minimap"
+        type="button"
+        class="pointer-events-auto relative max-h-[80%] w-full cursor-pointer rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        style:height="{items.length * 8}px"
+        aria-label="Jump to message {selected + 1} of {items.length}, {items[selected]?.label ?? ''}"
+        aria-describedby={instructionsId}
+        onmousemove={(event) => preview = indexAt(event.clientY)}
+        onmouseleave={() => preview = null}
+        onfocus={() => { if (rail?.matches(':focus-visible')) preview = current; }}
+        onblur={() => preview = null}
+        onkeydown={keydown}
+        onclick={navigate}
+      >
+        {#each { length: count } as _, index}
+          {@const distance = previewMark < 0 ? Infinity : Math.abs(index - previewMark)}
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute left-1.5 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full bg-(--solus-text-primary) motion-safe:transition-[transform,opacity] motion-safe:duration-100 motion-safe:ease-out"
+            style:top="{4 + index * (height - 8) / (count - 1)}px"
+            style:transform="scaleX({distance === 0 ? 1 : distance === 1 ? 0.72 : distance === 2 ? 0.52 : index === activeMark ? 0.5 : 0.4167})"
+            style:opacity={index === activeMark || distance === 0 ? 1 : index >= firstMark && index <= lastMark ? 0.58 : 0.27}
+          ></span>
+        {/each}
+        {#if preview !== null && items[preview]}
+          <span
+            aria-hidden="true"
+            class="pointer-events-none absolute left-full block w-max max-w-72 -translate-y-1/2 rounded-xl border border-(--solus-container-border) bg-(--solus-container-bg) px-3 py-2 text-workspace-chrome text-(--solus-text-primary) shadow-(--solus-card-shadow-collapsed)"
+            style:top="{4 + preview * (height - 8) / (items.length - 1)}px"
+          >
+            <span class="line-clamp-3 wrap-anywhere">{items[preview].label}</span>
+          </span>
+        {/if}
+      </button>
+      <span class="sr-only" id={instructionsId}>Use the up and down arrows to choose a message, then press Enter to jump.</span>
+    </div>
+  </div>
 {/if}

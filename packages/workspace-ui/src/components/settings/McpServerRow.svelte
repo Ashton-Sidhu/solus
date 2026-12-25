@@ -30,6 +30,8 @@
   import AtlassianCliSetupRail from "./atlassian-cli/AtlassianCliSetupRail.svelte";
   import { ATLASSIAN_LOGO_ADDRESS, cliSetupStatusText, isCliIntegration } from "./atlassian-cli/lib/cli-setup-steps";
   import { McpCommandForm } from "./lib/mcp-command.svelte";
+  import { setAllTools as updateAllTools } from "./lib/mcp-bulk";
+  import { toasts } from "../../lib/toasts";
   import { mcpStore } from "../../contexts/mcp";
   import { hosts } from "../../contexts";
   import { IntegrationLabels, urlHost } from "./lib/integration-labels";
@@ -39,6 +41,7 @@
   import { SearchField } from "../ui/search-field";
 
   interface Props {
+    pick: Snippet<[string]>;
     serverId: string;
     hostLabel: string;
     integration: Integration;
@@ -56,7 +59,7 @@
     isReplacedHere: boolean;
   }
 
-  let { serverId, hostLabel, integration, isExpanded, onToggle, onRemoved, onConnect, found, canOpenFiles, isChangingFile, onOpenFile, onFileChange, scope, choices, isReplacedHere }: Props = $props();
+  let { pick, serverId, hostLabel, integration, isExpanded, onToggle, onRemoved, onConnect, found, canOpenFiles, isChangingFile, onOpenFile, onFileChange, scope, choices, isReplacedHere }: Props = $props();
   let fileDelete = $state<FoundFileAction | null>(null);
   let isConfirmingFileDelete = $state(false);
   let fileError = $state("");
@@ -142,13 +145,11 @@
 
   async function setAllTools(isOn: boolean) {
     if (!canEdit) return;
-    if (isOn) {
-      void mcpStore.integrations.update(serverId, { id: integration.id, disabledTools: [] });
-      return;
+    try {
+      await updateAllTools(serverId, integration, isOn);
+    } catch (error) {
+      toasts.error(error instanceof Error ? error.message : "Could not change the tools.");
     }
-    if (!hostState?.tools.has(integration.id)) await mcpStore.integrations.loadTools(serverId, integration.id);
-    const names = mcpStore.integrations.states.get(serverId)?.tools.get(integration.id)?.map((tool) => tool.name) ?? [];
-    if (names.length) void mcpStore.integrations.update(serverId, { id: integration.id, disabledTools: names });
   }
 
   async function openToolSearch() {
@@ -294,9 +295,10 @@
 <li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-2 rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
   <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''} {isCommand && !isOpen ? '@max-[30rem]/mcp:flex-wrap @max-[30rem]/mcp:gap-y-2' : ''}">
+    {@render pick(integration.id)}
     <button
       type="button"
-      class="group/server flex min-w-0 flex-1 items-center gap-3.5 {isCommand && !isOpen ? '@max-[30rem]/mcp:flex-[0_0_100%]' : ''} overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+      class="group/server flex min-w-0 flex-1 items-center gap-3.5 {isCommand && !isOpen ? '@max-[30rem]/mcp:basis-[calc(100%-2rem)]' : ''} overflow-hidden rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
       aria-expanded={isOpen}
       aria-label="{integration.name}, {scopeLabel}, {rowStatus.text}, {addressLine}"
       onclick={toggleOpen}

@@ -1,8 +1,8 @@
-import { readFile, stat } from 'node:fs/promises'
 import { z } from 'zod'
 import { SOLUS_THEME_SNAPSHOT, sandboxThemeCss, wrapSandboxDocument } from '@solus/contracts/artifact-sandbox'
 import { BROWSER_PARTITION_PREFIX, type BrowserConsoleEntry } from '@solus/contracts/browser-types'
 import { inlineLocalImages } from '@solus/contracts/html-local-images'
+import { MAX_REPLY_VISUAL_TEXT } from '@solus/contracts/session-history'
 import { browserHeadlessHost, type BrowserSurfaceDriver } from '../../browser/surface-driver'
 import { type ArtifactMeasurements, artifactLayoutStore } from './artifact-layout'
 import { createLogger } from '../../logger'
@@ -39,9 +39,8 @@ export async function renderArtifactPreview(
 const ARTIFACT_STILL_HEIGHT = 450
 
 export async function renderArtifactStill(html: string, appearance: ArtifactPreviewAppearance): Promise<string> {
-  const inlined = await inlineLocalImages(html, readHostImage)
   const themeCss = sandboxThemeCss(appearance === 'dark', (variable) => SOLUS_THEME_SNAPSHOT[appearance][variable])
-  const driver = await openPreviewPage(wrapSandboxDocument(inlined.html, themeCss), appearance, {
+  const driver = await openPreviewPage(wrapSandboxDocument(html, themeCss), appearance, {
     width: HTML_PREVIEW_DEFAULT_WIDTH,
     height: ARTIFACT_STILL_HEIGHT,
     deviceScaleFactor: 1,
@@ -86,7 +85,6 @@ export const HTML_PREVIEW_MIN_WIDTH = 320
 export const HTML_PREVIEW_MAX_WIDTH = 1440
 const HTML_PREVIEW_MEASURE_HEIGHT = 80
 const HTML_PREVIEW_MAX_CAPTURE_HEIGHT = 4_000
-const IMAGE_READ_LIMIT_BYTES = 8 * 1024 * 1024
 
 export interface HtmlPreview {
   screenshot: string
@@ -115,10 +113,10 @@ const ERROR_REPORTER = `<script>(function(){
 
 export const SAVE_CHECK_TIMEOUT_MS = 8_000
 
-export async function saveCheckPreview(html: string, preview: typeof previewArtifactHtml = previewArtifactHtml): Promise<HtmlPreview | null> {
+export async function saveCheckPreview(html: string, loadImage: ImageLoader, preview: typeof previewArtifactHtml = previewArtifactHtml): Promise<HtmlPreview | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SAVE_CHECK_TIMEOUT_MS) })
-  const checked = await Promise.race([preview({ html }).catch(() => null), timeout])
+  const checked = await Promise.race([preview({ html, loadImage }).catch(() => null), timeout])
   clearTimeout(timer)
   return checked
 }
@@ -198,25 +196,35 @@ const MEASURE_SCRIPT = `(() => {
   return JSON.stringify(Math.ceil(Math.max(root.getBoundingClientRect().height, top + Math.max(b.scrollHeight, b.offsetHeight))))
 })()`
 
-async function readHostImage(path: string): Promise<Blob | null> {
-  const info = await stat(path)
-  if (!info.isFile() || info.size > IMAGE_READ_LIMIT_BYTES) return null
-  return new Blob([await readFile(path)])
+export type ImageLoader = (path: string) => Promise<Blob | null>
+
+const VISIBLE_TEXT_SCRIPT = `(() => {
+  const root = document.documentElement, body = document.body
+  if (!body || getComputedStyle(root).display === 'none' || getComputedStyle(body).display === 'none') return JSON.stringify('')
+  return JSON.stringify(body.innerText.replace(/\\s+/g, ' ').trim().slice(0, ${MAX_REPLY_VISUAL_TEXT}))
+})()`
+
+async function readVisibleText(driver: BrowserSurfaceDriver): Promise<string | undefined> {
+  try {
+    const text = z.string().parse(JSON.parse(await driver.evaluate(VISIBLE_TEXT_SCRIPT)))
+    return text || undefined
+  } catch (error) {
+    log.debug('artifact_visible_text_unavailable', { error: String(error) })
+    return undefined
+  }
 }
 
-export function inlineHostImages(html: string) {
-  return inlineLocalImages(html, readHostImage)
-}
 
 export async function previewArtifactHtml(input: {
   html: string
+  loadImage: ImageLoader
   width?: number
   appearance?: ArtifactPreviewAppearance
   app?: AppPreviewHost
 }): Promise<HtmlPreview> {
   const appearance = input.appearance ?? 'light'
   const width = Math.round(Math.min(HTML_PREVIEW_MAX_WIDTH, Math.max(HTML_PREVIEW_MIN_WIDTH, input.width ?? (input.app ? APP_PREVIEW_DEFAULT_WIDTH : HTML_PREVIEW_DEFAULT_WIDTH))))
-  const inlined = await inlineLocalImages(input.html, readHostImage)
+  const inlined = await inlineLocalImages(input.html, input.loadImage)
   const themeCss = sandboxThemeCss(appearance === 'dark', (variable) => SOLUS_THEME_SNAPSHOT[appearance][variable])
   const page = input.app
     ? wrapSandboxDocument(ERROR_REPORTER + APP_PREVIEW_BRIDGE + inlined.html, themeCss, false, { network: input.app.network })
@@ -234,6 +242,7 @@ export async function previewArtifactHtml(input: {
     await driver.evaluate(settleScript(SETTLE_TIMEOUT_MS))
     const screenshot = await driver.captureScreenshot()
     const consoleEntries = driver.consoleEntries()
+    const visibleText = await readVisibleText(driver)
     const sizes: ArtifactMeasurements = [[width, Math.max(1, contentHeight)]]
     try {
       for (const frameWidth of [320, 375, 430, 728]) {
@@ -246,7 +255,7 @@ export async function previewArtifactHtml(input: {
         if (Number.isFinite(height) && height > 0) sizes.push([frameWidth, height])
       }
       sizes.sort((a, b) => a[0] - b[0])
-      await artifactLayoutStore.saveMeasurements(input.html, sizes)
+      await artifactLayoutStore.saveMeasurements(input.html, sizes, visibleText)
     } catch (error) {
       log.debug('artifact_layout_unavailable', { error: String(error) })
     }

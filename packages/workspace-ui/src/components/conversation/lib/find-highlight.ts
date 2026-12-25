@@ -1,3 +1,4 @@
+import type { Attachment } from "svelte/attachments";
 import { onEveryDocument } from "../../../lib/owner-window";
 import { foldConversationFindText, type ConversationFindMatch } from "./find";
 
@@ -69,10 +70,38 @@ export function changesMessageContent(change: MutationRecord): boolean {
   return false;
 }
 
-function searchableTextNodes(root: HTMLElement): Text[] {
-  const nodes: Text[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+const visualTexts = new WeakMap<Element, string>();
+const visualListeners = new Set<() => void>();
+const VISUAL_STATE = "conversationFind";
+
+export function findableVisual(text: string | undefined): Attachment<HTMLElement> {
+  return (element) => {
+    if (!text) return;
+    visualTexts.set(element, foldConversationFindText(text));
+    for (const listener of visualListeners) listener();
+    return () => {
+      visualTexts.delete(element);
+      for (const listener of visualListeners) listener();
+    };
+  };
+}
+
+export function onFindableVisualChange(listener: () => void): () => void {
+  visualListeners.add(listener);
+  return () => visualListeners.delete(listener);
+}
+
+interface SearchableNodes {
+  texts: Text[];
+  visuals: { element: HTMLElement; at: number }[];
+}
+
+function searchableNodes(root: HTMLElement): SearchableNodes {
+  const texts: Text[] = [];
+  const visuals: SearchableNodes["visuals"] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
+      if (node instanceof Element) return visualTexts.has(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
       const parent = node.parentElement;
       const excluded = parent?.closest(
         ".solus-token__copy-only, [data-solus-ui], [aria-hidden='true']",
@@ -87,22 +116,34 @@ function searchableTextNodes(root: HTMLElement): Text[] {
       return NodeFilter.FILTER_ACCEPT;
     },
   });
+  let length = 0;
   let node = walker.nextNode();
   while (node) {
-    if (node instanceof Text) nodes.push(node);
+    if (node instanceof Text) {
+      texts.push(node);
+      length += node.length;
+    } else if (node instanceof HTMLElement) {
+      visuals.push({ element: node, at: length });
+    }
     node = walker.nextNode();
   }
-  return nodes;
+  return { texts, visuals };
 }
 
-function rangesFor(root: HTMLElement, query: string): Range[] {
-  const nodes = searchableTextNodes(root);
-  const text = nodes.map((node) => node.data).join("");
-  const haystack = foldConversationFindText(text);
+function matchesFor(root: HTMLElement, query: string): (Range | HTMLElement)[] {
   const needle = foldConversationFindText(query);
   if (!needle) return [];
+  const { texts: nodes, visuals } = searchableNodes(root);
+  const haystack = foldConversationFindText(nodes.map((node) => node.data).join(""));
 
-  const ranges: Range[] = [];
+  const matches: (Range | HTMLElement)[] = [];
+  let visual = 0;
+  const addVisualsUpTo = (offset: number) => {
+    for (; visual < visuals.length && visuals[visual].at <= offset; visual++) {
+      const { element } = visuals[visual];
+      if (visualTexts.get(element)?.includes(needle)) matches.push(element);
+    }
+  };
   let index = 0;
   let offset = 0;
   for (let start = haystack.indexOf(needle); start !== -1; start = haystack.indexOf(needle, start + needle.length)) {
@@ -118,14 +159,18 @@ function rangesFor(root: HTMLElement, query: string): Range[] {
     }
     if (index === nodes.length) break;
     range.setEnd(nodes[index], end - offset);
-    ranges.push(range);
+    addVisualsUpTo(start);
+    matches.push(range);
   }
-  return ranges;
+  addVisualsUpTo(Infinity);
+  return matches;
 }
 
 export class ConversationFindHighlighter {
   private readonly ranges: Range[] = [];
   private readonly activeRanges: Range[] = [];
+  private readonly visuals: HTMLElement[] = [];
+  private activeVisual: HTMLElement | null = null;
   readonly visibleCounts = new Map<string, number>();
 
   constructor() {
@@ -137,26 +182,31 @@ export class ConversationFindHighlighter {
     root: HTMLElement | null,
     query: string,
     active: ConversationFindMatch | null,
-  ): Range | null {
+  ): Range | HTMLElement | null {
     this.clear();
     const text = query.trim();
     if (!root || !text || !allHighlight || !activeHighlight) return null;
     const elements = root.querySelectorAll<HTMLElement>(MESSAGE_CONTENT);
     for (const element of elements) {
       const messageId = element.dataset.conversationMessageId;
-      const ranges = rangesFor(element, text);
-      if (messageId) this.visibleCounts.set(messageId, ranges.length);
-      for (const [occurrence, range] of ranges.entries()) {
-        if (active && active.messageId === messageId && active.occurrence === occurrence) {
-          activeHighlight.add(range);
-          this.activeRanges.push(range);
+      const matches = matchesFor(element, text);
+      if (messageId) this.visibleCounts.set(messageId, matches.length);
+      for (const [occurrence, match] of matches.entries()) {
+        const isActive = active !== null && active.messageId === messageId && active.occurrence === occurrence;
+        if (match instanceof HTMLElement) {
+          match.dataset[VISUAL_STATE] = isActive ? "active" : "match";
+          this.visuals.push(match);
+          if (isActive) this.activeVisual = match;
+        } else if (isActive) {
+          activeHighlight.add(match);
+          this.activeRanges.push(match);
         } else {
-          allHighlight.add(range);
-          this.ranges.push(range);
+          allHighlight.add(match);
+          this.ranges.push(match);
         }
       }
     }
-    return this.activeRanges.at(-1) ?? null;
+    return this.activeRanges.at(-1) ?? this.activeVisual;
   }
 
   clear() {
@@ -164,6 +214,9 @@ export class ConversationFindHighlighter {
     this.ranges.length = 0;
     for (const range of this.activeRanges) activeHighlight?.delete(range);
     this.activeRanges.length = 0;
+    for (const visual of this.visuals) delete visual.dataset[VISUAL_STATE];
+    this.visuals.length = 0;
+    this.activeVisual = null;
     this.visibleCounts.clear();
   }
 

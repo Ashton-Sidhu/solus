@@ -46,8 +46,8 @@ export const noPrivatePathToMemberRule = defineRule({
       description: 'Do not hand a path in the server\'s data folder to a member: their agent cannot open it.',
     },
     messages: {
-      text: 'This puts a path in the server\'s data folder ({{root}}()) into text an agent reads. On a managed host the member\'s agent cannot open it. Hand the file over from /data/shared or the member\'s own folders (docs/plans/member-isolation.md §5).',
-      launch: 'This passes a path in the server\'s data folder ({{root}}()) to a process started for a person. On a managed host it runs as the member, who cannot open it (docs/plans/member-isolation.md §5).',
+      text: 'This puts a path in the server\'s data folder ({{root}}()) into text an agent reads. On a managed host the member\'s agent cannot open it. Hand the file over from /data/shared or the member\'s own folders.',
+      launch: 'This passes a path in the server\'s data folder ({{root}}()) to a process started for a person. On a managed host it runs as the member, who cannot open it.',
     },
   },
   create(context) {

@@ -5,6 +5,7 @@
   import * as DropdownMenu from '../ui/dropdown-menu'
   import { workPolicy } from '../../contexts/policy/work-policy.svelte'
   import { CLAUDE_AUTO_RESTRICTION_TEXT } from '@solus/contracts/claude-auto-mode'
+  import { managedModeDenial } from '@solus/contracts/managed-permission-modes'
   import { hosts } from '../../contexts/hosts/hosts.svelte'
   import { connectClaudeAutoRestriction } from './lib/claude-auto-restriction.svelte'
   import { pendingClone, runHost, workingPlace } from '../../contexts/workspace/run-location'
@@ -66,7 +67,7 @@
         {@const option = PERMISSION_MODE_DISPLAY[mode]}
         {@const isChecked = permissionMode === mode}
         {@const restriction = mode === 'auto' ? autoRestriction.current : null}
-        {@const denial = policy.modeDenial(mode)?.message ?? (restriction ? CLAUDE_AUTO_RESTRICTION_TEXT[restriction] : null)}
+        {@const denial = policy.modeDenial(mode)?.message ?? managedModeDenial(provider, capabilities, mode) ?? (restriction ? CLAUDE_AUTO_RESTRICTION_TEXT[restriction] : null)}
         <DropdownMenu.RadioItem value={mode} disabled={denial !== null} title={denial ?? undefined} closeOnSelect={pickClosesModelPicker('permission-mode')} class="h-auto gap-3 py-1.5 pl-1.5" onSelect={() => selectPermissionMode(mode)}>
           <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)">
             <option.icon class="size-3.5" />

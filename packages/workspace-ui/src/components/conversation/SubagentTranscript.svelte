@@ -79,7 +79,7 @@
   }
 
   async function navigateToSourceSession(sourceSessionId: string) {
-    if (serverId) await session.revealSession(sourceSessionId, serverId);
+    if (!serverId || !(await session.revealSession(sourceSessionId, serverId).catch(() => null))) session.notifySessionUnavailable();
   }
 </script>
 

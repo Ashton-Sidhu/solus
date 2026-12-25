@@ -17,6 +17,8 @@ export interface VersionSkewNotice {
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
+  pastedSecretFiles: 'secured pasted keys',
+  vaultSecretFiles: 'vault secrets in the composer',
   sessionWorkspace: 'moving sessions between projects',
   browserRecording: 'browser recordings',
   assetUrls: 'artifact previews',
@@ -36,6 +38,7 @@ const FEATURE_WORDING = {
   atlassianProvider: 'Atlassian',
   hostUpdates: 'update checks',
   modelProfiles: 'new models',
+  gitCancelAction: 'push cancel',
 } satisfies Record<HostBooleanCapability, string | null>
 
 export function versionSkewNotice(

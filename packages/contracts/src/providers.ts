@@ -133,7 +133,17 @@ export type PrProjectListing =
   | { projectRoot: string; unavailable: PrUnavailableReason }
   | { projectRoot: string; error: string }
 
+export type PrListRevision = Pick<PullRequest, 'number' | 'headSha' | 'baseSha'>
+
+export interface PrListStat extends PrListRevision {
+  additions: number
+  deletions: number
+  changedFiles: number
+}
+
 export interface PullRequest {
+  /** List rows omit the description and diff counts until requested. */
+  listSummary?: boolean
   number: number
   url: string
   title: string

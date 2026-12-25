@@ -5,8 +5,12 @@ import type { WorkspaceContext } from './workspace.context.svelte'
 import { rpcErrorCode } from '@solus/client-core/rpc-error'
 import { REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
 import { beginQuestionSubmission } from './question-submissions'
-import { expireRequest } from './session.utils'
-import { chooseStart } from './run-location'
+import { expireRequest, recoverQuestionRemarks } from './session.utils'
+import { chooseStart, runHost } from './run-location'
+import { uploadFileObjects } from '../../components/input/lib/attachment-uploads.svelte'
+import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
+import type { HostApi } from '@solus/client-core/host-api'
+import type { IpcContext, Session } from '@solus/contracts/types'
 import { mayWorkLocallyDuringSetup } from '@solus/contracts/setup-card'
 
 type SessionControlsWorkspace = Pick<WorkspaceContext,
@@ -104,6 +108,29 @@ export class SessionControls {
       return false
     } finally {
       finish?.()
+    }
+  }
+
+  async dismissQuestion(tabId: string, questionId: string, answers: Record<string, string>, unsentFiles: File[]): Promise<boolean> {
+    const session = this.workspace.sessionFor(tabId)
+    const question = session?.questionQueue.find((request) => request.questionId === questionId)
+    if (!session || !question) return false
+    const api = this.workspace.apiFor(tabId)
+    const ctx = this.workspace.ctxFor(tabId)
+    if (!await this.respondQuestion(tabId, questionId, answers)) return false
+    recoverQuestionRemarks(session, question)
+    if (unsentFiles.length) void this.returnFilesToDraft(session, api, ctx, unsentFiles)
+    return true
+  }
+
+  private async returnFilesToDraft(session: Session, api: HostApi, ctx: IpcContext, files: File[]): Promise<void> {
+    const serverId = runHost(session.run) ?? LOCAL_SERVER_ID
+    for (const file of files) {
+      try {
+        session.prompt.attachments.push(...await uploadFileObjects(api, ctx, serverId, [file]))
+      } catch (error) {
+        toasts.error(`Couldn't return ${file.name} to your message`, { description: error instanceof Error ? error.message : String(error) })
+      }
     }
   }
 

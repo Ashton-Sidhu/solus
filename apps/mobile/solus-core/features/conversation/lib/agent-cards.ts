@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { ToolItem } from './tool-item'
 import type { AgentConversationResultProjection } from '@solus/contracts/session-history'
-import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourcesOf, tidyUpdateLine, updateLineOf, type OrchestrationItem, type RelaySource, type UpdateLine, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
+import { isSessionStartTool, orchestrationToolOf, parseOrchestrationItems, promptTitle, relaySourcesOf, resultLineOf, type OrchestrationItem, type RelaySource, type ExchangeOutcome, type SessionReport } from '@solus/contracts/session-exchange'
 import { agentIdSchema, type AgentConversationUpdate, type AgentExchangeStatus, type AgentId, type ExchangeProgress } from '@solus/contracts/types'
 
 
@@ -84,7 +84,7 @@ interface Opening {
 
 export interface AgentCardStore {
   get(id: string): AgentItem | undefined
-  add(item: AgentItem | { kind: 'update'; id: string; timestamp: number; line: UpdateLine } | { kind: 'relay'; id: string; timestamp: number; sources: RelaySource[] }): void
+  add(item: AgentItem | { kind: 'relay'; id: string; timestamp: number; sources: RelaySource[]; joinsTurn: boolean }): void
   update(item: AgentItem): void
 }
 
@@ -113,7 +113,6 @@ const sessionToolInput = (input: string | undefined): z.infer<typeof sessionTool
 export class AgentCards {
   private readonly currentBySession = new Map<string, string>()
   private readonly cardByExchange = new Map<string, string>()
-  private readonly updates = new Set<string>()
   private nextCard = 0
   private nextExchange = 0
 
@@ -121,6 +120,14 @@ export class AgentCards {
 
   closeTurn(): void {
     this.currentBySession.clear()
+  }
+
+  // A report from sessions started since the user's last message continues that turn.
+  joinsTurn(sources: readonly RelaySource[]): boolean {
+    return sources.every((source) => {
+      const current = this.currentBySession.get(source.sessionId)
+      return current !== undefined && (!source.messageId || this.cardByExchange.get(source.messageId) === current)
+    })
   }
 
   apply(update: AgentConversationUpdate): void {
@@ -150,7 +157,6 @@ export class AgentCards {
           messageId: update.messageId, status: update.status, reply: update.replyText,
           durationMs: update.durationMs, settledAt: update.settledAt,
         })
-        this.showUpdate(update.sessionId, update.messageId, update.updateLine, update.settledAt)
         return
       case 'stopped':
         this.stop(update.sessionId)
@@ -165,7 +171,7 @@ export class AgentCards {
       ...(result.notice ? [{ type: 'notice' as const, notice: result.notice }] : []),
     ])
     const sources = relaySourcesOf(waited)
-    if (sources.length) this.store.add({ kind: 'relay', id: `relay:wait:${++this.nextExchange}`, timestamp, sources })
+    if (sources.length) this.store.add({ kind: 'relay', id: `relay:wait:${++this.nextExchange}`, timestamp, sources, joinsTurn: this.joinsTurn(sources) })
   }
 
   private openTool(toolName: string, toolInput: string | undefined, results: readonly AgentConversationResultProjection[], timestamp: number): void {
@@ -204,7 +210,6 @@ export class AgentCards {
     const messageId = card.exchanges.at(-1)!.messageId
     this.setExchange(card, messageId, progressStatus(result?.progress), result?.progress?.updateLine)
     if (result?.report) this.settleReport(result.report, timestamp)
-    this.showUpdate(sessionId, messageId, result?.progress?.updateLine, timestamp)
   }
 
   applyUserRow(text: string, timestamp: number): RelaySource[] | null {
@@ -216,21 +221,9 @@ export class AgentCards {
     return relaySourcesOf(items)
   }
 
-  private showUpdate(sessionId: string, messageId: string | undefined, text: string | null | undefined, timestamp: number): void {
-    const id = `update-line:${messageId ?? sessionId}`
-    if (!text || this.updates.has(id)) return
-    const card = (messageId && this.cardFor(messageId)) || this.latestCard(sessionId)
-    if (!card) return
-    this.updates.add(id)
-    this.store.add({ kind: 'update', id, timestamp, line: {
-      sessionId, provider: card.provider ?? 'claude-code', title: card.title, text: tidyUpdateLine(text, card.title), serverId: card.serverId,
-    } })
-  }
-
   private settleReport(report: SessionReport, timestamp: number): void {
     const settled = { status: report.status, reply: report.reply, durationMs: report.durationMs, settledAt: timestamp }
     this.settle(report.sessionId, { messageId: report.messageId, provider: report.provider, ...settled })
-    if (report.updateShown) this.showUpdate(report.sessionId, report.messageId, updateLineOf(report.reply), timestamp)
     for (const messageId of report.alsoMessageIds ?? []) {
       const card = this.cardFor(messageId)
       if (card) this.setExchange(card, messageId, SETTLED_STATUS[report.status])
@@ -295,7 +288,7 @@ export class AgentCards {
     this.store.update({
       ...latest,
       provider: settled.provider ?? latest.provider,
-      reply: settled.reply.trim() || latest.reply,
+      reply: resultLineOf(settled.reply) || latest.reply,
       exchanges: latest.exchanges.map((exchange) => exchange.messageId === messageId ? { messageId, status: SETTLED_STATUS[settled.status] } : exchange),
       settledAt: settled.settledAt,
       durationMs: settled.durationMs ?? null,
@@ -321,7 +314,7 @@ export class AgentCards {
   private setExchange(card: AgentItem, messageId: string, status: AgentExchangeStatus, updateLine?: string): void {
     const latest = this.store.get(card.id) ?? card
     const exchanges = latest.exchanges.map((exchange) => exchange.messageId === messageId ? { messageId, status } : exchange)
-    this.store.update({ ...latest, exchanges, reply: updateLine ?? latest.reply })
+    this.store.update({ ...latest, exchanges, reply: updateLine ? resultLineOf(updateLine) : latest.reply })
   }
 
   private cardFor(messageId: string): AgentItem | undefined {

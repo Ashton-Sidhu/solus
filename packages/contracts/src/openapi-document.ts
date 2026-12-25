@@ -31,6 +31,7 @@ export const API_ERROR_RESPONSES = {
   409: { name: 'Conflict', description: 'The request does not agree with the present state of the resource, or the idempotency key was used for a different request.' },
   412: { name: 'PreconditionFailed', description: 'The resource changed after the caller read it. Read it again, then send the change with its new version.' },
   413: { name: 'PayloadTooLarge', description: 'The request body is too large.' },
+  422: { name: 'UnprocessableContent', description: 'Each field of the request is valid, but the fields do not go together, or the server cannot do what they ask.' },
   428: { name: 'PreconditionRequired', description: 'The request has no If-Match header.' },
   429: { name: 'TooManyRequests', description: 'The caller sent too many requests. Wait for the time in Retry-After.' },
   500: { name: 'InternalServerError', description: 'The server could not complete the request.' },
@@ -62,6 +63,7 @@ type SecurityScheme =
   | { type: 'http'; scheme: 'bearer'; bearerFormat?: string; description: string }
   | { type: 'apiKey'; in: 'cookie'; name: string; description: string }
   | { type: 'oauth2'; description: string; flows: { authorizationCode: { authorizationUrl: string; tokenUrl: string; refreshUrl: string; scopes: Readonly<Record<string, string>> } } }
+  | { type: 'oauth2'; description: string; flows: { clientCredentials: { tokenUrl: string; scopes: Readonly<Record<string, string>> } } }
 
 interface Reference { $ref: string }
 

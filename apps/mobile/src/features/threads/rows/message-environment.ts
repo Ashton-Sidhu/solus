@@ -2,6 +2,7 @@ import type { FeedRowScope } from "./feed-row-scope";
 import type { CodexArtifactTemplate } from "@solus-mobile/lib/shared/codexArtifactTemplates";
 import type { ColorValue } from "react-native";
 import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal.types";
+import type { VideoPreviewSource } from "../../../lib/videoPreviewSource";
 import type {
   MarkdownFileContextMenu,
   MarkdownImageRenderer,
@@ -51,6 +52,8 @@ export interface MessageForkPoint {
   readonly forkPointId: string;
 }
 
+export type MessagePreviewSource = FilePreviewSource | VideoPreviewSource;
+
 export interface MessageRowEnvironment {
   readonly iconSubtleColor: ColorValue;
   readonly userBubbleColor: ColorValue;
@@ -66,7 +69,7 @@ export interface MessageRowEnvironment {
   readonly linkHandlers: MessageLinkHandlers;
   readonly renderImage: MarkdownImageRenderer;
   readonly formatMessageTime: (input: string) => string;
-  readonly onPressPreview: (source: FilePreviewSource) => void;
+  readonly onPressPreview: (source: MessagePreviewSource) => void;
   readonly onPlaybackStart: () => void;
   readonly onOpenFile: (file: MessageFile) => void;
   readonly onOpenSession: ((sessionId: string, hostId?: string) => void) | null;

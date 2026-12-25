@@ -683,7 +683,7 @@ export function markSessionPublished(sessionId: string): Promise<void> {
 function deleteHostRowsOfSession(sessionId: string): void {
   withTx(() => {
     const db = getDb()
-    for (const table of ['runs', 'run_queue', 'async_questions', 'transcript_mirror_rows', 'activity_mirror_rows', 'mcp_task', 'integration_resource_watch']) {
+    for (const table of ['runs', 'run_queue', 'async_questions', 'transcript_mirror_rows', 'activity_mirror_rows', 'mcp_task', 'integration_resource_watch', 'service_session']) {
       db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(sessionId)
     }
     db.prepare('DELETE FROM run_exchanges WHERE sender_session_id = ? OR target_session_id = ?').run(sessionId, sessionId)
@@ -765,6 +765,7 @@ export async function movedSessionCheckouts(): Promise<Array<{ sessionId: string
 }
 
 export const pendingCheckoutMoveSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('workspace'), from: z.string().min(1), folder: z.string().min(1), branch: z.string().min(1).optional() }).strict(),
   z.object({ kind: z.literal('leave'), from: z.string().min(1), projectFolder: z.string().min(1) }).strict(),
   z.object({
     kind: z.literal('move'),

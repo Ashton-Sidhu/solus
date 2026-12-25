@@ -6,8 +6,10 @@ import {
   nextHostLoadDismissalExpiry,
   shownHostLoadKinds,
 } from "@solus/client-core/host-load-notice";
+import { useListened } from "@solus-mobile/app/app-context";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { hostLoadDismissalsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
@@ -16,6 +18,7 @@ import { AppText } from "../../components/ui/AppText";
 import { Toast } from "../../components/ui/Toast";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useCanContinueOnHost } from "../threads/session-continuation";
 import { useHostLoads } from "./host-loads";
 import { solus } from "../../runtime";
 
@@ -92,6 +95,9 @@ export function HostLoadPill() {
                   <AppText textRole="footnote" className="font-t3-medium" style={{ fontVariant: ["tabular-nums"] }}>
                     {agent.value}
                   </AppText>
+                  {target ? (
+                    <MoveOption hostId={shown.hostId} sessionId={target.id} title={target.title} onPress={() => setExpanded(false)} />
+                  ) : null}
                 </View>
               );
             })}
@@ -142,6 +148,39 @@ function MetricRow(props: { readonly metric: HostLoadMetric }) {
         </AppText>
       ) : null}
     </View>
+  );
+}
+
+function MoveOption(props: {
+  readonly hostId: string;
+  readonly sessionId: string;
+  readonly title: string;
+  readonly onPress: () => void;
+}) {
+  const gt = useGT();
+  const navigation = useNavigation();
+  const canContinue = useCanContinueOnHost(props.hostId, props.sessionId);
+  const hasOtherHost = useListened(solus.registry.changes, () =>
+    solus.registry.hosts().some((host) => host.id !== props.hostId),
+  );
+  if (!canContinue || !hasOtherHost) return null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={gt("Move {title} to another host", { title: props.title })}
+      hitSlop={12}
+      className="min-h-10 justify-center active:opacity-70"
+      onPress={() => {
+        props.onPress();
+        navigation.navigate("NewTaskEnvironment", {
+          continueOn: { environmentId: props.hostId, threadId: props.sessionId },
+        });
+      }}
+    >
+      <AppText textRole="footnote" className="font-t3-medium text-primary-text">
+        {gt("Move")}
+      </AppText>
+    </Pressable>
   );
 }
 

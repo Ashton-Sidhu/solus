@@ -256,6 +256,13 @@ export class AccountSession implements HostDirectoryReader {
     return true
   }
 
+  async keepHost(host: KnownHost): Promise<boolean> {
+    if (!this.identity || !host.uplink?.serviceMachine?.canKeep) return false
+    if (!await this.uplink.keepHost(host.uplink.hostId)) return false
+    await this.refreshDirectory()
+    return true
+  }
+
   async renameHost(hostId: string, label: string): Promise<boolean> {
     return this.identity !== null && this.uplink.renameHost(hostId, label)
   }

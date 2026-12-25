@@ -2,7 +2,7 @@ import type { SecretField, SecretRequestPrompt } from '@solus/contracts/secret-r
 import { primaryFieldName, sameVaultItemName, type VaultItem } from '@solus/contracts/vault-items'
 
 /**
- * The vault on a `request_secret` card (docs/plans/password-vault.md §6): the
+ * The vault on a `request_secret` card: the
  * machine owner picks an item, or types a value and may save it as an item.
  * Only names cross to the card; the host reads the value. Desktop, web, and
  * mobile use these rules.

@@ -5,13 +5,14 @@
   import TranscriptPane from "./TranscriptPane.svelte";
   import SessionOriginDivider from "./SessionOriginDivider.svelte";
   import { sessionExecutionStatus } from "@solus/contracts/session-execution";
-  import { hostStarterOf } from "@solus/contracts/session-starter";
+  import { sessionOriginOf } from "@solus/contracts/session-starter";
   import PendingHandoffDivider from "./PendingHandoffDivider.svelte";
   import { SearchMessageNavigation } from "./lib/search-message-navigation.svelte";
   import { tick, untrack } from "svelte";
   import { modelLabelFor } from "@solus/contracts/types";
   import { setupActivityLabel } from "@solus/contracts/setup-card";
   import {
+    CircleAlert as CircleAlertIcon,
     FileText as FileTextIcon,
   } from "@lucide/svelte";
   import { computeCurrentActivity } from "../../contexts/workspace/session.utils";
@@ -45,6 +46,7 @@
   import MissingWorkspaceCard from "./MissingWorkspaceCard.svelte";
   import ContinuationNotice from "./ContinuationNotice.svelte";
   import ContinueHostCard from "./ContinueHostCard.svelte";
+  import ProductFeedbackCard from "./ProductFeedbackCard.svelte";
   import SessionCloudRead from "./SessionCloudRead.svelte";
 
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
@@ -82,7 +84,6 @@
   import { setSessionLinkContext } from "./lib/session-link-context";
   import { setHtmlBlockOrigin } from "./lib/html-block-origin";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { readSessionMeta } from "@solus/client-core/session-meta";
   import { showsBackgroundWork } from "@solus/client-core/background-work";
   import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
   import { readsOnlyFromCloud } from "../../contexts/workspace/machine-references";
@@ -100,7 +101,6 @@
     keepTranscriptVisible = false,
     onReady,
     viewState = new ConversationViewState(),
-    paneId,
   }: {
     tabId: string;
     forceVisible?: boolean;
@@ -110,7 +110,6 @@
     keepTranscriptVisible?: boolean;
     onReady?: () => void;
     viewState?: ConversationViewState;
-    paneId?: string;
   } = $props();
   const { historyWindow, virtualizer } = untrack(() => viewState);
 
@@ -125,7 +124,7 @@
   const question = $derived(questions[0]);
   const execution = $derived(sess ? session.sessions.executionFor(runHost(sess.run), sess.id) : undefined);
   const displayedStatus = $derived(execution ? sessionExecutionStatus(execution) : sess?.status);
-  const hostStarter = $derived(hostStarterOf(sess?.startedBy));
+  const origin = $derived(sessionOriginOf(sess?.startedBy));
   const isTurnLive = $derived(runIsLive(sess?.status));
   const transcript = new TranscriptTurns(
     () => sess?.messages ?? [],
@@ -279,9 +278,9 @@
     const target = sessionId;
     const host = sessionHostId;
     if (!turnId || !target || !host || !sess?.messages.length || hostState?.readiness !== "ready" || !session.canReadConversation(tabId)) return;
-    const scroll = view.scroll;
-    if (!scroll || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
-    return observeSessionReading(scroll, visible => {
+    const { scroll, column } = view;
+    if (!scroll || !column || arrival.isAwayFromEnd || detachedHistory || view.find.isOpen) return;
+    return observeSessionReading(scroll, column, visible => {
       void sessionListStore.reportReadAction(host, target, { kind: visible ? "visible" : "hidden", turnId }).catch(() => {});
     });
   });
@@ -487,19 +486,9 @@
   });
 
   async function navigateToSourceSession(sourceSessionId: string) {
-    const matchingTabId = session.tabIdForHostSession(
-      sourceSessionId,
-      runHost(sess?.run),
-    );
-    if (matchingTabId) {
-      session.selectTab(matchingTabId);
-      return;
-    }
-    if (!sess) return;
-    const meta = await readSessionMeta(runHost(sess.run), sourceSessionId);
-    if (meta) {
-      await session.opening.resumeSession(meta);
-    }
+    const hostId = runHost(sess?.run);
+    if (!hostId) return;
+    if (!(await session.revealSession(sourceSessionId, hostId).catch(() => null))) session.notifySessionUnavailable();
   }
 </script>
 
@@ -537,8 +526,8 @@
             error={historyWindow.error?.direction === "older" ? historyWindow.error.message : undefined}
             load={() => loadHistoryGap("older")} />
         {/if}
-        {#if hostStarter && !view.options.hasOlder() && !detachedHistory?.older}
-          <SessionOriginDivider origin={hostStarter} />
+        {#if origin && !view.options.hasOlder() && !detachedHistory?.older}
+          <SessionOriginDivider {origin} />
         {/if}
       {/snippet}
 
@@ -595,6 +584,8 @@
               <HostProvidersCard tabId={tab.id} request={question} ask={question.hostProviders} />
             {:else if question.kind === "continue-host" && question.continueHost}
               <ContinueHostCard tabId={tab.id} request={question} ask={question.continueHost} />
+            {:else if question.kind === "product-feedback" && question.productFeedback}
+              <ProductFeedbackCard tabId={tab.id} request={question} ask={question.productFeedback} />
             {:else if question.kind === "cloud-machine" && question.cloudMachine}
               <CloudMachineCard tabId={tab.id} request={question} ask={question.cloudMachine} />
             {:else}
@@ -613,12 +604,15 @@
         <ComposingLine serverId={runHost(sess.run)} sessionId={sess.id} />
 
         {#if readState?.unread === "failed" && !detachedHistory}
-          <div class="flex justify-center py-1">
+          <div class="flex min-w-0 items-center gap-1.5 pt-2 pb-1 text-transcript-meta text-(--solus-text-tertiary)">
+            <CircleAlertIcon class="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
+            <span class="min-w-0 truncate">This turn failed</span>
+            <span aria-hidden="true">·</span>
             <button
               type="button"
-              class="rounded-full border border-border bg-popover px-3 py-1.5 text-workspace-chrome text-destructive hover:bg-accent"
+              class="shrink-0 cursor-pointer rounded-sm font-medium text-(--solus-text-secondary) underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               onclick={dismissError}
-            >Dismiss error</button>
+            >Dismiss</button>
           </div>
         {/if}
         {#if hasSessionActionSpace}
@@ -631,7 +625,6 @@
           <div class={floatingCardsHeight > 0 ? "hidden" : "contents"}>
             <SessionActionRow
               {tabId}
-              {paneId}
               isAwayFromEnd={arrival.isAwayFromEnd}
               onJumpToEnd={() => view.jumpToEnd()}
               leftReservedWidth={showActivityStrip ? activityReservedWidth : 0}

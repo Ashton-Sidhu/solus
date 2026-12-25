@@ -23,6 +23,7 @@ export interface SessionLoadPageOptions {
   readonly replyLayout?: boolean
   readonly promptFiles?: boolean
   readonly turnItems?: boolean
+  readonly compactTurns?: boolean
   readonly openSession?: boolean
 }
 
@@ -42,6 +43,7 @@ function buildRequest(
   if (target.source === 'host' && target.projectPath) request.projectPath = target.projectPath
   if (options?.replyLayout) request.replyLayout = true
   if (options?.promptFiles) request.promptFiles = true
+  if (options?.compactTurns) request.compactTurns = true
   if (options?.turnItems) request.turnItems = true
   if (options?.openSession && target.source === 'host') request.openSession = true
   return request
@@ -57,6 +59,7 @@ export function sessionLoadPageRequest(
     replyLayout: options?.replyLayout,
     promptFiles: options?.promptFiles,
     turnItems: options?.turnItems,
+    compactTurns: options?.compactTurns,
   })
   const turnLimit = options?.allowCold && !hasFullPage(fullRequest)
     ? COLD_HISTORY_TURNS

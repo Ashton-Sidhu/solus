@@ -13,8 +13,10 @@
     onOpen: (taskId: string) => void;
     onUnlink?: (task: Issue) => void;
     onLink?: () => void;
+    onCloseAutoFocus?: (event: Event) => void;
+    side?: "top" | "bottom";
   }
-  let { linked, issuesOf, onOpen, onUnlink, onLink }: Props = $props();
+  let { linked, issuesOf, onOpen, onUnlink, onLink, onCloseAutoFocus, side = "bottom" }: Props = $props();
   let menuOpen = $state(false);
 
   const count = $derived(linked.others + 1);
@@ -53,7 +55,7 @@
         }}
       >
         <TaskStatusGlyph category={linked.category} size={12.5} />
-        <span class="max-w-20 truncate tabular-nums">{linked.badge}</span>
+        <span data-chip-label class="max-w-20 truncate tabular-nums">{linked.badge}</span>
         {#if hasMenu}
           <ChevronDownIcon size={11} class="-mr-[0.14rem] shrink-0" aria-hidden="true" />
         {/if}
@@ -61,9 +63,10 @@
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content
-    side="bottom"
+    {side}
     align="end"
     sideOffset={7}
+    {onCloseAutoFocus}
     class="w-[min(20rem,calc(100vw-2rem))] min-w-0 max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] overscroll-contain text-workspace-chrome"
   >
     {#if menuOpen}

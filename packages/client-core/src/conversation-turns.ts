@@ -2,7 +2,7 @@ import { cutText } from '@solus/contracts/text-cut'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool } from '@solus/contracts/secret-request'
 import { continueHostOutcome } from '@solus/contracts/session-continuation'
-import type { User } from '@solus/contracts/user'
+import type { Attribution, User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
 import { browserCompletionParts, type ReplyPart } from './browser-completion'
@@ -101,8 +101,9 @@ function flushActivity<M extends TurnMessage>(grouping: Grouping<M>): void {
   grouping.activity = []
 }
 
-function answerKind(message: TurnMessage): 'question' | 'continue-host-answer' {
-  return message.questionAnswer && continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
+export function answerKind(message: TurnMessage): 'question' | 'continue-host-answer' | null {
+  if (message.questionAnswer) return continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
+  return message.role === 'tool' && isQuestionTool(message.toolName) && message.toolStatus !== 'running' ? 'question' : null
 }
 
 const ANSWER_KINDS: ReadonlySet<GroupedItem['kind']> = new Set(['question', 'secret-receipt', 'continue-host-answer'])
@@ -117,14 +118,15 @@ export function groupInto<M extends TurnMessage>(grouping: Grouping<M>, messages
   const result = grouping.items
   for (let i = start; i < end; i++) {
     const msg = messages[i]!
+    const answer = answerKind(msg)
     if (msg.role === 'system' && msg.thoughts?.length) {
       grouping.activity.push(msg)
     } else if (msg.activity?.kind === 'mcp_app') {
       flushActivity(grouping)
       result.push({ kind: 'mcp-app', message: msg })
-    } else if (msg.questionAnswer || (msg.role === 'tool' && isQuestionTool(msg.toolName) && msg.toolStatus !== 'running')) {
+    } else if (answer) {
       flushActivity(grouping)
-      result.push({ kind: answerKind(msg), message: msg })
+      result.push({ kind: answer, message: msg })
     } else if (msg.role === 'tool' && isSecretTool(msg.toolName) && msg.secretOutcomes) {
       flushActivity(grouping)
       result.push({ kind: 'secret-receipt', message: msg })
@@ -178,7 +180,12 @@ function isBlankAssistant(msg: TurnMessage): boolean {
 
 function opensTurn(message: TurnMessage): boolean {
   if (message.role === 'user') return !isAgentNotice(message.content)
-  return !!message.relay || messageDividesThread(message)
+  return opensRelayTurn(message) || messageDividesThread(message)
+}
+
+// A report from sessions started in the turn above continues that turn, so the answer follows the request that asked for it.
+function opensRelayTurn(message: TurnMessage): boolean {
+  return !!message.relay && !message.relayJoinsTurn
 }
 
 export function itemKey(item: GroupedItem<TurnMessage>): string {
@@ -209,7 +216,7 @@ export type TurnEnd = {
   detail: string
   timestamp: number
   by?: User
-  byAgent?: { sessionId: string; title?: string }
+  byAgent?: Extract<Attribution, { kind: 'agent' }>
 }
 
 export type Turn<M extends TurnMessage = Message> = {
@@ -277,7 +284,7 @@ function isStopActivity(item: GroupedItem<TurnMessage>): boolean {
 function endNamingStopper(end: TurnEnd | null, stop: Activity): TurnEnd {
   const named = end ?? { kind: 'stopped', cause: '', detail: '', timestamp: stop.at }
   if (named.kind === 'stopped' && stop.by.kind === 'user') named.by = stop.by.user
-  if (named.kind === 'stopped' && stop.by.kind === 'agent') named.byAgent = stop.by.title ? { sessionId: stop.by.sessionId, title: stop.by.title } : { sessionId: stop.by.sessionId }
+  if (named.kind === 'stopped' && stop.by.kind === 'agent') named.byAgent = stop.by
   return named
 }
 
@@ -294,11 +301,7 @@ function isDivider(item: GroupedItem<TurnMessage>): boolean {
 }
 
 function isRelay(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'system' && !!item.message.relay
-}
-
-function isUpdateLine(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'system' && !!item.message.updateLine
+  return item.kind === 'system' && opensRelayTurn(item.message)
 }
 
 export function isRelayTurn(turn: Turn<TurnMessage>): boolean {
@@ -430,7 +433,7 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
       if (echoesEnd(item, turn.end)) continue
       if (j < cut) {
         turn.body.push(item)
-        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item) || isUpdateLine(item)) {
+        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item)) {
           turn.visibleWhenCollapsed.push(item)
         }
       } else {

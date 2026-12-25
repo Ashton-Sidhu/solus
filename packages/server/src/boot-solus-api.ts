@@ -50,6 +50,9 @@ import { PersonConnections } from './transport/events/person-connections'
 import { organizationPrSync } from './prs/organization-pr-sync'
 import type { PrSync } from './prs/pr-sync'
 import { useAccountCredentialSource, type AccountCredentialSource } from './connection-credentials/connection-credentials'
+import type { MachineDeletionNotice, ServiceSecretNotice } from '@solus/contracts/notifications'
+import { noticeMachineDeletion } from './notifications/machine-notices'
+import { noticeServiceSecretRotated } from './notifications/service-notices'
 
 export interface SolusApiService {
   readonly server: SolusServer
@@ -58,6 +61,8 @@ export interface SolusApiService {
   attachLiveTransport(http: HttpServer): void
   closeLiveTransport(): void
   revokeAccess(revocation: AccessRevocation): void
+  noticeMachineDeletion(notice: MachineDeletionNotice): Promise<void>
+  noticeServiceSecretRotated(notice: ServiceSecretNotice): Promise<void>
   close(): Promise<void>
 }
 
@@ -206,6 +211,8 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
       revocations.add(revocation)
       socket?.disconnectWhere(principal => revocationNames(revocation, principal), 'Access revoked')
     },
+    noticeMachineDeletion,
+    noticeServiceSecretRotated,
     close() {
       return closing ??= (async () => {
         prSync?.stop(); useAccountCredentialSource(null)

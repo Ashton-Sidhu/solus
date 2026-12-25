@@ -127,7 +127,7 @@ const sharedTheme = EditorView.theme({
   '.cm-code-focus': { backgroundColor: 'color-mix(in oklch, var(--solus-accent) 9%, transparent)' },
   '.cm-code-changed': { backgroundColor: 'color-mix(in oklch, var(--warning) 7%, transparent)' },
   '.cm-code-hint': { paddingLeft: '1.25rem', fontFamily: SANS, fontSize: '12px', color: 'var(--solus-text-tertiary)' },
-  '.cm-code-hint-quiet': { color: 'var(--solus-text-muted)' },
+  '.cm-code-hint-quiet': { color: 'var(--solus-text-tertiary)' },
   '.cm-code-error': { textDecoration: 'underline wavy var(--destructive) 1px', textUnderlinePosition: 'under' },
   '.cm-code-problem-row': {
     padding: '0.375rem 1rem 0.5rem 0',
@@ -152,7 +152,7 @@ const documentTheme = EditorView.theme({
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.75rem', overflow: 'auto' },
   '.cm-content': { padding: '0.875rem 0 1.125rem', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 1rem 0 0' },
-  '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
+  '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-tertiary)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '3.5rem', padding: '0 1.25rem 0 0', fontSize: '12px', textAlign: 'right' },
 })
 
@@ -175,9 +175,9 @@ const fieldTheme = EditorView.theme({
   '.cm-scroller': { fontFamily: MONO, lineHeight: '1.375rem', maxHeight: '18rem', overflow: 'auto' },
   '.cm-content': { padding: '0.625rem 0', minHeight: '4rem', caretColor: 'var(--foreground)' },
   '.cm-line': { padding: '0 1rem 0 0' },
-  '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-muted)' },
+  '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--solus-text-tertiary)' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '2.75rem', padding: '0 0.875rem 0 0', fontSize: '11px', textAlign: 'right' },
-  '.cm-placeholder': { color: 'var(--solus-text-muted)' },
+  '.cm-placeholder': { color: 'var(--solus-placeholder)' },
 })
 
 const SIZE_THEMES = {

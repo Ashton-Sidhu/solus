@@ -55,9 +55,19 @@ export type AcpSessionSetupResult = z.infer<typeof sessionSetupResultSchema>
 
 export const STOP_REASONS = ['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'] as const
 export type AcpStopReason = (typeof STOP_REASONS)[number]
-const promptUsageSchema = z.looseObject({
-  inputTokens: z.number().nonnegative(),
-  outputTokens: z.number().nonnegative(),
+
+export function stopMessage(reason: AcpStopReason): string | null {
+  switch (reason) {
+    case 'max_tokens': return 'The agent reached its output limit, so the answer may be cut short.'
+    case 'max_turn_requests': return 'The agent reached its limit of requests for one turn.'
+    case 'refusal': return 'The agent refused to continue this request.'
+    default: return null
+  }
+}
+
+export const promptUsageSchema = z.looseObject({
+  inputTokens: z.number().nonnegative().nullish(),
+  outputTokens: z.number().nonnegative().nullish(),
   thoughtTokens: z.number().nonnegative().nullish(),
   cachedReadTokens: z.number().nonnegative().nullish(),
   cachedWriteTokens: z.number().nonnegative().nullish(),
@@ -68,7 +78,7 @@ export const promptResultSchema = z.looseObject({ stopReason: z.enum(STOP_REASON
 
 export const TOOL_KINDS = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other'] as const
 export type AcpToolKind = (typeof TOOL_KINDS)[number]
-const toolKindSchema = z.enum(TOOL_KINDS).catch('other')
+export const toolKindSchema = z.enum(TOOL_KINDS).catch('other')
 const toolStatusSchema = z.enum(['pending', 'in_progress', 'completed', 'failed'])
 
 const toolCallContentSchema = z.union([

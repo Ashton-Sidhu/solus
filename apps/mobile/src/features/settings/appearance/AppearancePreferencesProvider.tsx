@@ -1,6 +1,6 @@
 import { solus } from "../../../runtime";
 import { createContext, use, useMemo, type ReactNode } from "react";
-import { AppState, Appearance, Platform, useColorScheme } from "react-native";
+import { AppState, Platform, useColorScheme } from "react-native";
 
 import { manufacturer } from "expo-device";
 import {
@@ -19,6 +19,7 @@ import {
   monoFontIdPreference,
   terminalFontSizePreference,
   themeIdsPreference,
+  themeModePreference,
 } from "@solus-mobile/features/preferences/device-preference-fields";
 import { Listeners } from "@solus-mobile/lib/listeners";
 
@@ -27,11 +28,13 @@ import { ScopedTheme, ScopedVariables, Uniwind } from "uniwind";
 import {
   resolveAppearance,
   resolveAppearancePreferences,
+  resolveTextScaleVariables,
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
 import {
   MOBILE_FONT_FAMILIES,
   MOBILE_MONO_FONT_FAMILIES,
+  resolveFontFamilyVariables,
   resolveMobileFontId,
   resolveMobileMonoFontId,
   type MobileFontFamilies,
@@ -47,7 +50,6 @@ import { materialYouPaletteToMobileThemeVariables } from "../../../lib/materialY
 import { getMobileThemeRuntimeVariables } from "../../../lib/mobileThemeVariables";
 import type { MobileThemeVariables } from "../../../lib/mobileTheme";
 import {
-  normalizeMobileThemeMode,
   resolveMobileThemeIds,
   type MobileThemeAppearance,
   type MobileThemeId,
@@ -55,9 +57,8 @@ import {
   type MobileThemeMode,
 } from "../../../lib/mobileTheme";
 import {
-  createMobileThemeRuntimeOperations,
+  UNIWIND_THEME_NAMES,
   getMobileUniwindThemeName,
-  type MobileThemeRuntimeState,
 } from "../../../lib/mobileThemeRuntime";
 
 interface AppearancePreferencesContextValue {
@@ -102,6 +103,7 @@ function readStoredAppearance() {
   const preferences = solus.devicePreferences;
   return {
     themeIds: preferences.get(themeIdsPreference),
+    themeMode: preferences.get(themeModePreference) ?? "system",
     androidNavigationStyle: preferences.get(androidNavigationStylePreference),
     baseFontSize: preferences.get(baseFontSizePreference),
     fontId: preferences.get(fontIdPreference),
@@ -123,6 +125,7 @@ function storedAppearance(): StoredAppearance {
   if (
     shown !== null &&
     shown.themeIds === next.themeIds &&
+    shown.themeMode === next.themeMode &&
     shown.androidNavigationStyle === next.androidNavigationStyle &&
     shown.baseFontSize === next.baseFontSize &&
     shown.fontId === next.fontId &&
@@ -164,64 +167,25 @@ function resolveThemeVariablesByAppearance(
   return { light: resolve("light"), dark: resolve("dark") };
 }
 
-function resolveThemeAppearance(themeMode: MobileThemeMode): MobileThemeAppearance {
-  if (themeMode !== "system") return themeMode;
-  return Appearance.getColorScheme() === "dark" ? "dark" : "light";
-}
-
-function storedRuntimeState(): MobileThemeRuntimeState {
+function applyTextPreferences() {
   const stored = storedAppearance();
-  const themeMode = normalizeMobileThemeMode(solus.personal.explicitThemeMode);
-  return {
-    baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
-    fontId: resolveMobileFontId(stored.fontId),
-    monoFontId: resolveMobileMonoFontId(stored.monoFontId),
-    themeMode,
-    themeAppearance: resolveThemeAppearance(themeMode),
+  const variables = {
+    ...resolveTextScaleVariables(resolveAppearancePreferences(stored).baseFontSize),
+    ...resolveFontFamilyVariables(
+      resolveMobileFontId(stored.fontId),
+      resolveMobileMonoFontId(stored.monoFontId),
+    ),
   };
-}
-
-let appliedRuntimeState: MobileThemeRuntimeState | null = null;
-
-function applyThemeRuntime(next: MobileThemeRuntimeState) {
-  for (const operation of createMobileThemeRuntimeOperations(appliedRuntimeState, next)) {
-    if (operation.kind === "update-text-variables") {
-      Uniwind.updateCSSVariables(operation.themeName, operation.variables);
-      continue;
-    }
-    if (operation.kind === "set-appearance-mode") {
-      Appearance.setColorScheme(
-        operation.themeMode === "system" ? "unspecified" : operation.appearance,
-      );
-    }
+  for (const themeName of UNIWIND_THEME_NAMES) {
+    Uniwind.updateCSSVariables(themeName, variables);
   }
-  appliedRuntimeState = next;
-}
-
-function currentRuntimeState() {
-  return appliedRuntimeState ?? storedRuntimeState();
 }
 
 export function installAppearanceRuntime(): () => void {
-  let followed = storedRuntimeState();
-  applyThemeRuntime(followed);
-  const follow = () => {
-    const next = storedRuntimeState();
-    if (
-      next.baseFontSize === followed.baseFontSize &&
-      next.fontId === followed.fontId &&
-      next.monoFontId === followed.monoFontId &&
-      next.themeMode === followed.themeMode &&
-      next.themeAppearance === followed.themeAppearance
-    )
-      return;
-    followed = next;
-    applyThemeRuntime(next);
-  };
-  const stops = [
-    solus.devicePreferences.changes.subscribe(follow),
-    solus.personal.changes.subscribe(follow),
-  ];
+  applyTextPreferences();
+  const stops = [baseFontSizePreference, fontIdPreference, monoFontIdPreference].map(
+    (field) => solus.devicePreferences.subscribe(field.key, applyTextPreferences),
+  );
   if (isSystemColorsAvailable) {
     const active = AppState.addEventListener("change", (state) => {
       if (state === "active") refreshSystemColorPalettes();
@@ -249,9 +213,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     manufacturer,
     process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
-  const themeMode = normalizeMobileThemeMode(
-    useListened(solus.personal.changes, () => solus.personal.explicitThemeMode),
-  );
+  const { themeMode } = storedPreferences;
   const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
   const themeIds = useMemo(
     () => storedThemeIds(storedPreferences.themeIds),
@@ -277,47 +239,22 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     solus.devicePreferences.set(themeIdsPreference, { light: value, dark: value });
   };
 
-  const setThemeMode = (value: MobileThemeMode) => {
-    const current = currentRuntimeState();
-
-    if (value === "system") {
-      Appearance.setColorScheme("unspecified");
-    }
-    const nextAppearance =
-      value === "system" ? (Appearance.getColorScheme() === "dark" ? "dark" : "light") : value;
-    const next = {
-      ...current,
-      themeAppearance: nextAppearance,
-      themeMode: value,
-    };
-
-    if (value === "system") {
-      appliedRuntimeState = next;
-    } else {
-      applyThemeRuntime(next);
-    }
-    solus.personal.set({ themeMode: value });
-  };
+  const setThemeMode = (value: MobileThemeMode) =>
+    solus.devicePreferences.set(themeModePreference, value);
 
   const setAndroidNavigationStyle = (value: AndroidNavigationStyle) =>
     solus.devicePreferences.set(androidNavigationStylePreference, value);
 
-  const setBaseFontSize = (value: number) => {
-    applyThemeRuntime({ ...currentRuntimeState(), baseFontSize: value });
+  const setBaseFontSize = (value: number) =>
     solus.devicePreferences.set(baseFontSizePreference, value);
-  };
 
   const fontId = resolveMobileFontId(storedPreferences.fontId);
-  const setFontId = (value: MobileFontId) => {
-    applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
+  const setFontId = (value: MobileFontId) =>
     solus.devicePreferences.set(fontIdPreference, value);
-  };
 
   const monoFontId = resolveMobileMonoFontId(storedPreferences.monoFontId);
-  const setMonoFontId = (value: MobileMonoFontId) => {
-    applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
+  const setMonoFontId = (value: MobileMonoFontId) =>
     solus.devicePreferences.set(monoFontIdPreference, value);
-  };
 
   const setTerminalFontSize = (value: number | null) => {
     solus.devicePreferences.set(terminalFontSizePreference, value);

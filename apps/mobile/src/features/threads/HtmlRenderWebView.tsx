@@ -24,6 +24,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
+import { HtmlPreviewView } from "../../native/HtmlPreviewView";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useAssetUrlState, useRefreshAssetUrl } from "@solus-mobile/app/use-asset-url";
 import { solus } from "../../runtime";
@@ -193,7 +194,7 @@ export function HtmlRenderWebView(
   const scrollable = !props.nested || overflow.x || overflow.y;
   if (props.nested && !previewsReady) return null;
   return (
-    <View
+    <HtmlPreviewView
       onLayout={(event) => {
         frameWidth.current = event.nativeEvent.layout.width;
       }}
@@ -283,7 +284,7 @@ export function HtmlRenderWebView(
           <AppActivityIndicator />
         </View>
       )}
-    </View>
+    </HtmlPreviewView>
   );
 }
 

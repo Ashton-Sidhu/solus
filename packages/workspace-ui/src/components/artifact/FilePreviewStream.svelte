@@ -265,6 +265,18 @@
     fileElement.style.setProperty("--solus-file-find-width", `${position.width}px`);
   }
 
+  // Pierre consumes Escape even when there's no selection or search to dismiss.
+  function allowDialogEscape(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.isComposing || !editor) return;
+    const file = rootEl?.firstElementChild;
+    if (event.target !== file || !file?.closest("dialog") || file.shadowRoot?.querySelector("[data-search-panel]")) return;
+    const selections = editor.getViewState().selections ?? [];
+    if (selections.length > 1) return;
+    const range = selections[0];
+    if (range && (range.start.line !== range.end.line || range.start.character !== range.end.character)) return;
+    event.stopPropagation();
+  }
+
   function isolateFileFindEvents(event: KeyboardEvent) {
     if (isFileFindShortcut(event)) {
       event.stopPropagation();
@@ -359,7 +371,7 @@
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSavedContents = "";
   let latestContents = "";
-  let saveGeneration = 0;
+  let saving: Promise<void> | undefined;
   let linkedLineRequestKey = "";
   let linkedLineDismissed = false;
   let shouldFocusWhenReady = false;
@@ -669,10 +681,21 @@
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    const contentsToSave = latestContents;
-    if (contentsToSave === lastSavedContents) return;
+    while (saving) await saving;
+    if (latestContents === lastSavedContents) {
+      setSaveState("saved");
+      return;
+    }
+    saving = saveContents(latestContents).catch(() => {
+      setSaveState("error");
+      toasts.error("Save failed", { description: displayPath || filePath });
+    }).finally(() => {
+      saving = undefined;
+    });
+    await saving;
+  }
 
-    const generation = ++saveGeneration;
+  async function saveContents(contentsToSave: string) {
     setSaveState("saving");
     const result = await api.writeFile(ctx, {
       path: filePath,
@@ -680,10 +703,9 @@
       contents: contentsToSave,
       expectedContents: lastSavedContents,
     });
-    if (generation !== saveGeneration) return;
     if (result.ok) {
       lastSavedContents = contentsToSave;
-      setSaveState("saved");
+      setSaveState(latestContents === contentsToSave ? "saved" : "dirty");
       onContentsSaved?.(contentsToSave);
     } else if (result.conflict) {
       setSaveState("conflict");
@@ -704,26 +726,10 @@
 
   export function focus() {
     if (editor) {
-      editor.focus({ lineNumber: "first-visible", preventScroll: true });
+      editor.focus({ lineNumber: line ?? "first-visible", preventScroll: true });
       return;
     }
     shouldFocusWhenReady = true;
-  }
-
-  export function replaceContents(nextContents: string, isSaved = true) {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
-    }
-    latestContents = nextContents;
-    if (isSaved) lastSavedContents = nextContents;
-    fileInstance?.render({
-      file: buildFile(nextContents),
-      lineAnnotations: buildAnnotations(),
-      forceRender: true,
-    });
-    syncContainerBackground();
-    setSaveState(isSaved ? "idle" : "dirty");
   }
 
   function scheduleSave(nextContents: string) {
@@ -747,6 +753,7 @@
     if (isReadOnly) document.addEventListener("selectionchange", readSelection);
     rootEl.addEventListener("pointerdown", dismissLinkedLine);
     rootEl.addEventListener("mousedown", preserveFileFindNavigationFocus);
+    rootEl.addEventListener("keydown", allowDialogEscape, true);
     rootEl.addEventListener("keydown", isolateFileFindEvents);
     const paneElement = rootEl.closest<HTMLElement>("[data-file-editor-pane]");
     const findPositionObserver = paneElement
@@ -803,7 +810,7 @@
           detachEditor = editor.edit(fileInstance);
           if (shouldFocusWhenReady) {
             shouldFocusWhenReady = false;
-            editor.focus({ lineNumber: "first-visible", preventScroll: true });
+            editor.focus({ lineNumber: line ?? "first-visible", preventScroll: true });
           }
         }
         syncContainerBackground();
@@ -819,6 +826,7 @@
       document.removeEventListener("selectionchange", readSelection);
       rootEl?.removeEventListener("pointerdown", dismissLinkedLine);
       rootEl?.removeEventListener("mousedown", preserveFileFindNavigationFocus);
+      rootEl?.removeEventListener("keydown", allowDialogEscape, true);
       rootEl?.removeEventListener("keydown", isolateFileFindEvents);
       findPositionObserver?.disconnect();
       window.removeEventListener("resize", syncFileEditorFindPosition);
@@ -827,7 +835,7 @@
       stopCommentFormEvents();
       detachSymbolGesture();
       unsubscribe();
-      void flushSave();
+      if (saveTimer) void flushSave();
       detachEditor?.();
       detachEditor = null;
       editor?.cleanUp();

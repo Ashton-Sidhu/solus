@@ -2,7 +2,7 @@ import { checkoutStore } from '../git/checkout.store.svelte'
 import { loginOrigin } from '@solus/contracts/browser-passwords'
 import { browserPageForCheckout } from '@solus/contracts/browser-checkout'
 import { SvelteMap } from 'svelte/reactivity'
-import { browserWatchNotice, largestFrameCaps, resolveViewport } from '@solus/contracts/browser-types'
+import { browserControlAction, browserWatchNotice, largestFrameCaps, resolveViewport } from '@solus/contracts/browser-types'
 import type {
   BrowserAnnotateOp,
   BrowserAnnotationState,
@@ -168,6 +168,10 @@ export class BrowserStore {
   private adoptPage(serverId: string, page: BrowserPage): void {
     const key = hostKey(serverId, page.browserPageId)
     const previous = this.pages.get(key)?.page
+    const generation = page.control?.generation ?? 0
+    const lastGeneration = previous?.control?.generation ?? 0
+    if (lastGeneration > generation) return
+    if (lastGeneration !== generation) this.queuedViewports.delete(key)
     const wasRecording = !!previous?.recording
     this.pages.set(key, { serverId, page })
     if (!previous && page.openerPageId && this.activeKey === hostKey(serverId, page.openerPageId)) {
@@ -333,7 +337,10 @@ export class BrowserStore {
         const next = this.queuedViewports.get(key)
         if (!next) return
         this.queuedViewports.delete(key)
-        await this.setViewport(key, next).catch(onError)
+        const generation = this.pages.get(key)?.page.control?.generation
+        await this.setViewport(key, next).catch(error => {
+          if (this.pages.get(key)?.page.control?.generation === generation) onError(error)
+        })
       }
     } finally {
       this.applyingViewports.delete(key)
@@ -343,6 +350,17 @@ export class BrowserStore {
 
   requestedViewport(key: string | null): BrowserViewport | null {
     return key ? this.requestedViewports.get(key) ?? null : null
+  }
+
+  async changeControl({ serverId, page }: BrowserPageEntry): Promise<void> {
+    const action = browserControlAction(page)
+    if (!page.control || !action) return
+    try {
+      await hosts.get(serverId).setBrowserControl(page.browserPageId, action, page.control.generation)
+    } catch (error) {
+      void this.loadPages(serverId).catch(() => {})
+      throw error
+    }
   }
 
   setAppearance(key: string, appearance: BrowserAppearance): Promise<void> {

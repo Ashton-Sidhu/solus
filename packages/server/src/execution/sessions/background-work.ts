@@ -8,12 +8,14 @@ export interface TrackedTask {
   taskId: string
   threadId: string
   backendId: AgentId
+  personKey?: string
   kind?: BackgroundTaskKind
   description?: string
   lineageToolUseId?: string
   awaitable: boolean
   awaited: boolean
   needsUserActionAt?: number
+  byService?: boolean
 }
 
 export interface AwaitedTasksResult {
@@ -35,7 +37,13 @@ export class BackgroundTasks {
     const isFirst = !tasks?.size
     if (!tasks) this.bySession.set(sessionId, tasks = new Map())
     const known = tasks.get(task.taskId)
-    tasks.set(task.taskId, { ...task, awaited: known?.awaited ?? false, ...(known?.needsUserActionAt !== undefined && { needsUserActionAt: known.needsUserActionAt }) })
+    tasks.set(task.taskId, {
+      ...task,
+      personKey: known?.personKey ?? task.personKey,
+      ...(known?.byService && { byService: true }),
+      awaited: known?.awaited ?? false,
+      ...(known?.needsUserActionAt !== undefined && { needsUserActionAt: known.needsUserActionAt }),
+    })
     if (isFirst) this.publish(sessionId, { type: 'background_work', running: true })
   }
 

@@ -114,10 +114,11 @@ export class SessionHistory {
     const segments = historySegments(lineage, provider, sessionId, projectPath)
     const lineageAt = performance.now()
     const scope = JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId])
+    const compact = !!request.compactTurns && !request.find && !request.throughEntryId
     const readHistory = (cachePage: boolean) => loadHistoryPage(
       scope, segments, request.turnLimit, request.before,
       async (segment, turnLimit, before) => {
-        const page = await this.readProviderPage(segment, turnLimit, before, cachePage)
+        const page = await this.readProviderPage(segment, turnLimit, before, cachePage, compact)
         if (!lineage || !segment.sessionId || !page.messages.some((message) => message.forkPointId)) return page
         const messages = page.messages.map((message) => message.forkPointId
           ? { ...message, sourceSessionId: segment.sessionId ?? undefined }
@@ -138,7 +139,7 @@ export class SessionHistory {
       }
     } else {
       const settled = this.settledPage(
-        { sessionId, key: JSON.stringify([scope, request.turnLimit]), turn: turnAtRead, lineageToken: lineage?.lineageToken },
+        { sessionId, key: JSON.stringify([scope, request.turnLimit, compact]), turn: turnAtRead, lineageToken: lineage?.lineageToken },
         async () => {
           const read = await readHistory(false)
           return { messages: settledHistory(read.messages, turnAtRead, readAt), before: read.before }
@@ -251,10 +252,10 @@ export class SessionHistory {
     }
   }
 
-  private async readProviderPage(segment: HistorySegment, turnLimit: number, before?: string, cachePage?: boolean): Promise<ProviderHistoryPage> {
+  private async readProviderPage(segment: HistorySegment, turnLimit: number, before?: string, cachePage?: boolean, compactTurns?: boolean): Promise<ProviderHistoryPage> {
     const backend = this.rt.backendFor(segment.provider)
     if (!backend.loadSessionPage) throw new Error('This provider does not support history pages.')
-    return backend.loadSessionPage({ sessionId: segment.sessionId!, projectPath: segment.projectPath, turnLimit, before, cachePage })
+    return backend.loadSessionPage({ sessionId: segment.sessionId!, projectPath: segment.projectPath, turnLimit, before, cachePage, compactTurns })
   }
 
   async loadSession(agentId: AgentId, sessionId: string, projectPath?: string, limit?: number): Promise<SessionLoadMessage[]> {

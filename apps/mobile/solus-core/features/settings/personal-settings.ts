@@ -87,8 +87,6 @@ export class PersonalSettingsStore {
     this.settingsHostChanges.notify()
   }
 
-  get explicitThemeMode() { return this.profile.settings.themeMode }
-
   document(): PersonalSettingsDocument {
     return structuredClone(this.profile.settings)
   }

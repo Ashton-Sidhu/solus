@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
 import type {
@@ -10,10 +10,13 @@ import {
   type PendingPermission,
   type PendingQuestion,
 } from "@solus-mobile/features/conversation/lib/pending-requests";
+import { selectWorkingDirectory } from "@solus-mobile/features/conversation/meta-answers";
+import { useSessionStore as useStoreOf } from "@solus-mobile/features/conversation/use-session-store";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import { formatAnswer } from "@solus/contracts/question-answer";
 import type { QuestionItem, QuestionOption } from "@solus/contracts/types";
 import { solus } from "../../runtime";
+import { useOptionalConversationMeta } from "./rows/work-meta";
 
 export interface ChildSessionRequest {
   readonly hostId: string;
@@ -264,6 +267,33 @@ export function childSessionRequests(
     });
   if (isSame) return previous;
   return next.length === 0 ? NO_CHILD_REQUESTS : next;
+}
+
+export interface ChildQuestion {
+  readonly store: ConversationStore;
+  readonly question: PendingQuestion;
+  readonly title: string;
+  readonly workspaceRoot: string | null;
+}
+
+// The first child session that asks a question, so the parent's screen can show it above the composer.
+export function useChildQuestion(hostId: string, sessionId: string): ChildQuestion | null {
+  const child = useChildSessionRequests(hostId, sessionId).find((request) => !request.hasPermission);
+  const store = useStoreOf(solus, child?.hostId ?? null, child?.sessionId ?? null);
+  const select = useCallback(
+    (meta: ConversationMeta) => {
+      const question = openQuestion(meta.questions);
+      return question && store && !store.controller.requestWaitsOn(question) ? question : null;
+    },
+    [store],
+  );
+  const question = useOptionalConversationMeta(store, select, null);
+  const workspaceRoot = useOptionalConversationMeta(store, selectWorkingDirectory, null);
+  const title = child?.title;
+  return useMemo(
+    () => (store && question && title !== undefined ? { store, question, title, workspaceRoot } : null),
+    [store, question, title, workspaceRoot],
+  );
 }
 
 export function useChildSessionRequests(

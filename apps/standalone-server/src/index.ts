@@ -187,7 +187,7 @@ async function main(): Promise<void> {
 }
 
 async function serve(args: StandaloneArgs): Promise<void> {
-  // Before any secret is read: the key store of the OS, or files (docs/plans/password-vault.md §4.2).
+  // Before any secret is read: the key store of the OS, or files.
   const { chooseSecretStore } = await import('@solus/server/platform/secrets')
   log.info('secret_store_chosen', { protection: chooseSecretStore() })
 

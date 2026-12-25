@@ -83,6 +83,11 @@ const checkpointCodeSchema = z.object({
   bundle: codeBundleSchema.nullable(),
 })
 
+const checkpointFolderSchema = z.object({
+  tree: z.string(),
+  bundle: codeBundleSchema,
+})
+
 export const THREAD_PIECE_BYTES = 31 * 1024 * 1024
 export const SESSION_MANIFEST_VERSION = 3
 
@@ -102,7 +107,7 @@ export const sessionManifestSchema = z.object({
   repositories: z.array(repositorySchema),
   unchangedMembers: z.array(unchangedMemberSchema),
   turns: z.array(turnSchema),
-  checkpoint: z.object({ at: z.number(), code: z.array(checkpointCodeSchema) }).nullable(),
+  checkpoint: z.object({ at: z.number(), code: z.array(checkpointCodeSchema), folder: checkpointFolderSchema.optional() }).nullable(),
 })
 
 export type SessionManifest = z.infer<typeof sessionManifestSchema>
@@ -113,6 +118,7 @@ export type SessionManifestRepository = z.infer<typeof repositorySchema>
 export type SessionManifestUnchangedMember = z.infer<typeof unchangedMemberSchema>
 export type SessionManifestRepositoryCode = z.infer<typeof repositoryCodeSchema>
 export type SessionManifestCheckpointCode = z.infer<typeof checkpointCodeSchema>
+export type SessionManifestCheckpointFolder = z.infer<typeof checkpointFolderSchema>
 
 export function emptySessionManifest(sessionId: string, organizationId: string): SessionManifest {
   return { schemaVersion: SESSION_MANIFEST_VERSION, session: { id: sessionId, organizationId }, threads: [], lineage: [], lastProjectRoot: null, repositories: [], unchangedMembers: [], turns: [], checkpoint: null }
@@ -121,7 +127,7 @@ export function emptySessionManifest(sessionId: string, organizationId: string):
 export function storedCodeBundles(manifest: SessionManifest | null): Array<{ sha256: string; bytes: number }> {
   if (!manifest) return []
   const bundles = new Map<string, { sha256: string; bytes: number }>()
-  const captures = [...manifest.turns.flatMap((turn) => turn.code), ...manifest.checkpoint?.code ?? []]
+  const captures = [...manifest.turns.flatMap((turn) => turn.code), ...manifest.checkpoint?.code ?? [], ...manifest.checkpoint?.folder ? [manifest.checkpoint.folder] : []]
   for (const { bundle } of captures) if (bundle?.kind === 'stored') bundles.set(bundle.sha256, { sha256: bundle.sha256, bytes: bundle.bytes })
   return [...bundles.values()]
 }

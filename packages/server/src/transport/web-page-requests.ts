@@ -2,6 +2,7 @@ import { isIP } from 'net'
 import { hostname } from 'os'
 import { z } from 'zod'
 import type { HostAddressSource } from '@solus/contracts/host-addresses'
+import { routeKindForUrl } from '@solus/contracts/host-routes'
 import { getServerSettings } from '../host/settings'
 
 let ownMagicDnsName: string | null = null
@@ -15,6 +16,9 @@ type ProxyHeaders = {
   'x-forwarded-proto'?: string | string[]
   'x-forwarded-host'?: string | string[]
   'tailscale-funnel-request'?: string | string[]
+  'x-forwarded-for'?: string | string[]
+  forwarded?: string | string[]
+  'cf-ray'?: string | string[]
 }
 
 function isLoopbackAddress(address: string | undefined): boolean {
@@ -54,6 +58,21 @@ function isTailscaleAddress(address: string): boolean {
   return /^fd7a:115c:a1e0:/i.test(address)
 }
 
+export function isPrivateLanAddress(address: string): boolean {
+  if (address.startsWith('10.')) return true
+  if (address.startsWith('192.168.')) return true
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(address)) return true
+  if (address.startsWith('169.254.')) return true
+  const lower = address.toLowerCase()
+  return lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')
+}
+
+function isLocalNetworkAddress(address: string | undefined): boolean {
+  const ip = address?.replace(/^::ffff:/i, '').split('%')[0] ?? ''
+  const version = isIP(ip)
+  return version !== 0 && routeKindForUrl(`http://${version === 6 ? `[${ip}]` : ip}`) === 'lan'
+}
+
 export function addressSourceOf(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): HostAddressSource {
   if (viaTunnel) return 'solus'
   if (headers['tailscale-funnel-request'] !== undefined) return 'tailscale-funnel'
@@ -61,6 +80,15 @@ export function addressSourceOf(address: string | undefined, headers: ProxyHeade
   if (isLoopbackAddress(address)) return isProxiedRequest(address, headers) ? 'tailscale-serve' : 'localhost'
   if (address && isTailscaleAddress(address)) return 'tailnet'
   return 'lan'
+}
+
+export function isDirectConnection(address: string | undefined, headers: ProxyHeaders, viaTunnel: boolean): boolean {
+  if (headers['cf-ray'] !== undefined || headers.forwarded !== undefined) return false
+  const forwardedFor = headers['x-forwarded-for']
+  const source = addressSourceOf(address, headers, viaTunnel)
+  if (source === 'localhost' || source === 'tailnet') return forwardedFor === undefined
+  if (source === 'lan') return forwardedFor === undefined && isLocalNetworkAddress(address)
+  return source === 'tailscale-serve' && isTailscaleAddress(String(forwardedFor).trim())
 }
 
 export function requestOrigin(address: string | undefined, headers: ProxyHeaders): string | null {

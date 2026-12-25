@@ -4,9 +4,9 @@ import { resolve } from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
 import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
-import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
+import { DIFF_STATS_BATCH_LIMIT, gitActionIdSchema, gitBranchPageInputSchema } from '@solus/contracts/git-types'
 import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
-import { runGitAction } from '../../git/git-action-manager'
+import { cancelGitAction, runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
 import { computeGitIdentity, computeGitState, resolveRepoRef, resolveRepoRoot } from '../../git/git-helpers'
@@ -344,6 +344,13 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       })
     }
     return result
+  })
+
+  server.register('gitCancelAction', async (args) => {
+    const actionId = gitActionIdSchema.parse(args[0])
+    const cancelled = cancelGitAction(actionId)
+    log.info('rpc_git_cancel_action', { actionId, cancelled })
+    return cancelled
   })
 
   server.register('gitDiscard', async (args) => {

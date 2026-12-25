@@ -37,6 +37,10 @@
     requestedFile={params}
     isDark={session.settings.isDark}
     bordered={!pane.isLeading && !isUnderStrip()}
+    onOpenInNewTab={(path) => session.router.navigate({
+      name: "files",
+      params: { serverId: params.serverId, sessionId: params.sessionId, cwd: params.cwd, path },
+    })}
     onClose={pane.close}
   />
 {/await}

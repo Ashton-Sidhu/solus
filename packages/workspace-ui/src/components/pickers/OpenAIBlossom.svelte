@@ -1,17 +1,17 @@
 <script lang="ts">
   interface Props {
     size?: number;
-    fill?: string;
+    onWhite?: boolean;
   }
 
-  let { size = 24, fill = "black" }: Props = $props();
+  let { size = 24, onWhite = false }: Props = $props();
 </script>
 
 <svg
   width={size}
   height={size}
   viewBox="146.694 227.042 267.198 264.812"
-  {fill}
+  fill={onWhite ? "black" : "var(--brand-codex)"}
   xmlns="http://www.w3.org/2000/svg"
   aria-hidden="true"
 >

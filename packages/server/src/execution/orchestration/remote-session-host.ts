@@ -40,6 +40,7 @@ export class RemoteSessionHost implements SessionHost {
     const request: HeadlessSessionRequest = {
       sessionId: start.sessionId,
       prompt: order.prompt,
+      forwarded: order.forwarded,
       provider: order.provider,
       modelId: order.modelId,
       reasoningEffort: order.reasoningEffort,
@@ -53,7 +54,7 @@ export class RemoteSessionHost implements SessionHost {
     if (order.title) request.title = order.title
     if (exchange) request.exchange = { exchangeId: exchange.exchangeId, sender: exchange.senderSessionId }
     if (request.exchange && start.place) request.exchange.place = { rootSessionId: start.place.rootSessionId, depth: start.place.depth }
-    if (exchange && start.senderSessionId) this.copyTree(exchange.exchangeId, start.sessionId, start.senderSessionId)
+    if (exchange && start.senderSessionId && !order.topLevel) this.copyTree(exchange.exchangeId, start.sessionId, start.senderSessionId)
     await this.sent(start.exchangeId, async () => {
       const organizationId = start.senderSessionId ? await this.runtime.turnOrganization(start.senderSessionId) : undefined
       if (organizationId) request.organizationId = organizationId
@@ -76,6 +77,7 @@ export class RemoteSessionHost implements SessionHost {
         delivery: message.delivery,
         promptId: exchangeId,
         sender: exchange.senderSessionId,
+        forwarded: message.forwarded,
         ...await attachToPrompt(message.prompt, message.attachments, uploadTo(host), exchangeId),
       }
       if (message.permissionMode) request.permissionMode = message.permissionMode

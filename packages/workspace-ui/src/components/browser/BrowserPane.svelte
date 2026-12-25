@@ -11,11 +11,14 @@
   import {
     BROWSER_BLANK_URL,
     BROWSER_DEFAULT_PROFILE_ID,
+    browserControlAction,
+    browserInputNotice,
     browserProfileName,
   } from "@solus/contracts/browser-types";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { getWorkspaceContext } from "../../contexts";
+  import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { browserStore } from "../../contexts/browser/browser.store.svelte";
   import { toasts } from "../../lib/toasts";
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";
@@ -69,7 +72,9 @@
   publishCopyTarget(() => entry && entry.page.url !== BROWSER_BLANK_URL
     ? { label: "Page URL", value: entry.page.url }
     : null);
-  const watchNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
+  const accessNotice = $derived(entry ? browserStore.watchNotice(entry) : null);
+  const watchNotice = $derived(accessNotice ?? (entry && browserInputNotice(entry.page)));
+  const controlAction = $derived(entry && !accessNotice && hosts.get(entry.serverId).me.may("host.use") ? browserControlAction(entry.page) : null);
   const statedViewport = $derived(
     browserStore.requestedViewport(activeKey) ?? entry?.page.viewport,
   );
@@ -282,7 +287,7 @@
   }
 
   function setViewport(request: BrowserViewportRequest) {
-    if (!activeKey) return;
+    if (!activeKey || watchNotice) return;
     if (request.mode === "fill" && stageSize && stageSize.width > 0 && stageSize.height > 0) {
       request = { mode: "fill", ...fillSize(stageSize.width, stageSize.height) };
     }
@@ -415,7 +420,8 @@
   });
 
   $effect(() => {
-    if (entry?.page.annotationTool && !watchNotice) annotating = true;
+    if (watchNotice) annotating = false;
+    else if (entry?.page.annotationTool) annotating = true;
   });
 
   function leaveAnnotationMode(key: string): Promise<void> {
@@ -651,11 +657,23 @@
   {/if}
 
   {#if entry && activeKey && !isOpeningTarget}
+    {#snippet control()}
+      {#if controlAction}
+        <button
+          type="button"
+          class="text-workspace-chrome shrink-0 rounded-md px-2 py-1 text-(--solus-text-primary) hover:bg-[var(--wash-2)] focus-visible:outline"
+          onclick={() => entry && void browserStore.changeControl(entry).catch(failed("Could not change browser control"))}
+        >
+          {controlAction === "release" ? "Release control" : "Take control"}
+        </button>
+      {/if}
+    {/snippet}
     {#if watchNotice}
-    <BrowserWatchBar page={entry.page} notice={watchNotice} />
+    <BrowserWatchBar page={entry.page} notice={watchNotice} {control} />
     {:else}
     <BrowserToolbar
       bind:this={toolbar}
+      {control}
       copyPage={(temporary) => entry && openAsProfile(entry.page.profileId, temporary)}
       location={libraryLocation}
       pageKey={activeKey}
@@ -730,7 +748,7 @@
         void browserStore
           .navigate(activeKey, { kind: "reload" })
           .catch(failed("Couldn't reload the browser"))}
-      annotation={annotating ? annotationTools : undefined}
+      annotation={annotating && !watchNotice ? annotationTools : undefined}
       annotationBlocksSurface={Boolean(commentingMarkId)}
     />
     {#snippet annotationTools(scale: number)}

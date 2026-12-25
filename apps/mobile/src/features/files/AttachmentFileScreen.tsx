@@ -71,7 +71,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     if (navigation.canGoBack()) navigation.goBack();
   };
   const { uri, resource } = document;
-  if (nativeViewer === "pending" && uri) {
+  if (nativeKind && (nativeViewer === "pending" || nativeViewer === null) && uri) {
     setNativeViewer("open");
     setNativeOpen(true);
   }

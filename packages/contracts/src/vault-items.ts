@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /**
- * The vault (docs/plans/password-vault.md): the credentials that the machine
+ * The vault: the credentials that the machine
  * owner keeps on one host, for agents and apps. A **saved** item keeps its values
  * in the host's secret store; a **linked** item names a 1Password item and the
  * host reads it at each use. No value crosses the client connection except a

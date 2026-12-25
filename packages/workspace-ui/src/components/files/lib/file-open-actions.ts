@@ -1,7 +1,8 @@
 import type { EditorId, IpcContext, TerminalAppId } from '@solus/contracts/types'
 import { hostPathBaseName, isAbsoluteHostPath, trimTrailingSeparators } from '@solus/contracts/host-path'
 import type { HostApi } from '@solus/client-core/host-api'
-import type { LocalFileCopyAction } from '@solus/contracts/local-file-copy'
+import { MAX_CLIPBOARD_FILE_BYTES, type LocalFileCopyAction } from '@solus/contracts/local-file-copy'
+import { activeOrganizationId } from '@solus/client-core/host-catalog'
 import { localApi } from '@solus/client-core/local-api'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../../../contexts/hosts/hosts.svelte'
@@ -17,7 +18,7 @@ export type FileOpenRoute =
   | { kind: 'local'; editors: readonly EditorOption[] }
   | { kind: 'ssh'; target: SshTarget; editors: readonly EditorOption[]; canCopyFile: boolean }
 
-export type FileOpenAction = LocalFileCopyAction | { editorId: EditorId }
+export type FileOpenAction = Exclude<LocalFileCopyAction, 'clipboard'> | { editorId: EditorId }
 
 interface FileOpenTarget {
   serverId: string
@@ -64,27 +65,34 @@ export function fileOpenPath(route: FileOpenRoute, cwd: string, filePath: string
   return fileOpenEditors(route, absolutePath).length ? absolutePath : null
 }
 
-async function showRemoteFileCopy(action: LocalFileCopyAction, target: FileOpenTarget, path: string): Promise<void> {
+export async function showLocalFileCopy(action: LocalFileCopyAction, target: Pick<FileOpenTarget, 'serverId' | 'ctx' | 'cwd' | 'api'>, path: string): Promise<void> {
   if (downloading >= MAX_CONCURRENT_DOWNLOADS) {
     toasts.error('Wait for a local copy to finish downloading.')
     return
   }
   downloading++
-  const progress = toasts.progress('Downloading a temporary copy…')
+  const copying = action === 'clipboard'
+  const progress = toasts.progress(copying ? 'Copying file…' : 'Downloading a temporary copy…')
   try {
+    const connection = serverConnections.connectionFor(target.serverId)
+    const organization = activeOrganizationId()
     const origin = serverConnections.httpOriginFor(target.serverId)
     if (!origin) throw new Error('The file host is disconnected.')
     const name = hostPathBaseName(path)
-    const { relativeUrl } = await target.api.assetCreateUrl(target.ctx, { path, name, download: true })
+    const { relativeUrl } = await target.api.assetCreateUrl(target.ctx, { path, cwd: target.cwd, name, download: true })
     if (serverConnections.httpOriginFor(target.serverId) !== origin) throw new Error('The file host changed connection. Try again.')
-    const data = await downloadSignedFile(relativeUrl, origin, AbortSignal.timeout(COPY_TIMEOUT_MS))
+    const data = await downloadSignedFile(relativeUrl, origin, AbortSignal.timeout(COPY_TIMEOUT_MS), copying ? MAX_CLIPBOARD_FILE_BYTES : undefined)
+    if (serverConnections.connectionFor(target.serverId) !== connection || activeOrganizationId() !== organization) {
+      throw new Error('The file host changed connection. Try again.')
+    }
     const outcome = await localApi.showLocalFileCopy(name, data, action)
     if (outcome === 'unsafe') {
       progress.error('This file cannot open safely.', { description: 'Use Reveal local copy to see the temporary file.' })
     } else if (outcome === 'done') {
-      progress.success(action === 'open' ? 'Temporary copy opened' : 'Temporary copy revealed')
+      if (copying) progress.success('File copied', { description: name })
+      else progress.success(action === 'open' ? 'Temporary copy opened' : 'Temporary copy revealed')
     } else {
-      progress.error('The desktop could not show the temporary copy.')
+      progress.error(copying ? 'Could not copy file' : 'The desktop could not show the temporary copy.')
     }
   } catch (error) {
     progress.error('Could not prepare a local copy', { description: error instanceof Error ? error.message : undefined })
@@ -102,7 +110,7 @@ export async function openFileAction(action: FileOpenAction, target: FileOpenTar
     let opened: boolean
     if (action === 'open' || action === 'reveal') {
       if (route.kind === 'ssh') {
-        if (route.canCopyFile && !target.isFolder) await showRemoteFileCopy(action, target, path)
+        if (route.canCopyFile && !target.isFolder) await showLocalFileCopy(action, target, path)
         return
       }
       opened = await target.api.openDesktopFile(path, action)

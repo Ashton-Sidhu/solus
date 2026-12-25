@@ -7,7 +7,7 @@ export function hasOpenDialog(doc: Document): boolean {
   return false
 }
 
-export function observeSessionReading(scroll: HTMLElement, report: (visible: boolean) => void): () => void {
+export function observeSessionReading(scroll: HTMLElement, column: HTMLElement, report: (visible: boolean) => void): () => void {
   const doc = scroll.ownerDocument
   const owner = doc.defaultView
   if (!owner) return () => {}
@@ -30,7 +30,7 @@ export function observeSessionReading(scroll: HTMLElement, report: (visible: boo
   portals.observe(doc.body, { childList: true })
   const resize = new ResizeObserver(update)
   resize.observe(scroll)
-  if (scroll.firstElementChild) resize.observe(scroll.firstElementChild)
+  resize.observe(column)
   scroll.addEventListener('scroll', onScroll, { passive: true })
   owner.addEventListener('focus', update)
   owner.addEventListener('blur', update)

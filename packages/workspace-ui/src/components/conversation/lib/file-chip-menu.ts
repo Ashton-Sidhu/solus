@@ -10,6 +10,7 @@ interface FileChipMenuInput {
   canSave: boolean
   open: (action: FileOpenAction) => void
   save: () => void
+  copyFile?: () => void
   copyPath: () => void
 }
 
@@ -35,6 +36,7 @@ export function fileChipMenuEntries(input: FileChipMenuInput): ContextMenuEntry[
     })
   }
   if (input.canSave) entries.push({ label: 'Save file', run: input.save })
+  if (input.copyFile) entries.push({ label: 'Copy file', run: input.copyFile })
   entries.push({ label: 'Copy path', run: input.copyPath })
   return entries
 }

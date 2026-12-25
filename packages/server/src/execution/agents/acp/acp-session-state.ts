@@ -13,6 +13,9 @@ import type { AcpPrompt, AcpSteerOrder } from './acp-prompt'
 import type { AcpAgentReport } from './acp-agent-report'
 import type { AcpConfigOption, AcpPermissionRequest, AcpPromptCapabilities, AcpSessionSetupResult, AcpStopReason, AcpToolCall } from './acp-protocol'
 import type { AcpTurnNormalizer } from './acp-turn-normalizer'
+import type { AcpChildCards } from './acp-child-cards'
+import type { AcpChildStep } from './acp-child-sessions'
+import type { AcpV2Session } from './acp-v2-session'
 
 export interface AcpAgentLifecycle {
   readonly promptInactivityMs?: number
@@ -48,6 +51,7 @@ export interface ActiveTurn {
   compactionStartedAt?: number
   toolsByName: ReadonlyMap<string, AgentTool>
   normalizer: AcpTurnNormalizer
+  childCards: AcpChildCards | null
   history: TurnHistory
   prompt: AcpPrompt
   steers: AcpSteerOrder
@@ -55,6 +59,7 @@ export interface ActiveTurn {
 }
 
 export interface LiveSession {
+  owner?: { sessionId: string; personKey?: string }
   key: string
   workspaceKey?: string
   place?: string
@@ -62,6 +67,7 @@ export interface LiveSession {
   agentSessionId: string | null
   child: ChildProcess
   connection: AcpConnection
+  v2: AcpV2Session | null
   waitForMcp?: (signal: AbortSignal) => Promise<void>
   configOptions: AcpConfigOption[]
   modes: AcpSessionSetupResult['modes']
@@ -76,6 +82,7 @@ export interface LiveSession {
   announcedIntegrations: Set<string>
   isOpen: boolean
   agentWork: AcpAgentWork
+  heldSteps: AcpChildStep[]
   daemons: Set<string>
   terminals?: AcpTerminalState
   commands: AcpBackgroundCommands

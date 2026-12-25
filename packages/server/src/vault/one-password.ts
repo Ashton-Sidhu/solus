@@ -25,8 +25,8 @@ import { VaultError, onePasswordReference, type OnePasswordSource, type Vault } 
 const log = createLogger('vault', 'one-password.ts')
 
 /**
- * The 1Password account that the machine owner connected (docs/plans/password-vault.md
- * §5): a service account token, or the 1Password app on this machine. Values are
+ * The 1Password account that the machine owner connected:
+ * a service account token, or the 1Password app on this machine. Values are
  * read at the moment of use and kept only in memory for that use. The SDK is
  * loaded only when a person connects, so a host without 1Password never loads its
  * WebAssembly core.
@@ -39,6 +39,7 @@ export interface OnePasswordClient {
     list(vaultId: string): Promise<{ id: string; title: string; category: string; vaultId: string; websites: { url: string }[]; updatedAt: Date }[]>
     get(vaultId: string, itemId: string): Promise<{ id: string; title: string; updatedAt: Date; notes: string; fields: OnePasswordField[]; sections: { id: string; title: string }[] }>
   }
+  secrets: { resolve(reference: string): Promise<{ value: string } | { missing: string }> }
 }
 
 export interface OnePasswordField {
@@ -82,6 +83,12 @@ export const sdkClientFactory: OnePasswordClientFactory = async (auth) => {
         return { id: item.id, title: item.title, updatedAt: item.updatedAt, notes: item.notes, sections: item.sections, fields: item.fields.map((field) => ({ ...field, details: field.details?.type === 'Otp' ? { type: 'Otp', content: { code: field.details.content.code } } : undefined })) }
       },
     },
+    secrets: {
+      resolve: async (reference) => {
+        const response = (await client.secrets.resolveAll([reference])).individualResponses[reference]
+        return response?.content ? { value: response.content.secret } : { missing: response?.error?.type ?? 'other' }
+      },
+    },
   }
 }
 
@@ -110,6 +117,15 @@ function parseReference(reference: string) {
   const match = /^op:\/\/([^/]+)\/([^/]+)$/.exec(reference)
   if (!match) throw new VaultError('This 1Password link is not valid.')
   return { vaultId: match[1], itemId: match[2] }
+}
+
+function referenceFailure(missing: string): string {
+  if (missing === 'vaultNotFound') return 'No 1Password vault matches this reference.'
+  if (missing === 'itemNotFound') return 'No 1Password item matches this reference.'
+  if (missing === 'fieldNotFound' || missing === 'noMatchingSections') return 'The 1Password item has no field that matches this reference.'
+  if (missing.startsWith('tooMany')) return 'More than one 1Password vault, item, or field matches this reference. Use its ID in the reference.'
+  if (missing === 'parsing') return 'This 1Password reference is not valid.'
+  return '1Password could not read this reference.'
 }
 
 function reasonOf(error: unknown, mode: OnePasswordMode): string {
@@ -289,6 +305,12 @@ export class OnePasswordConnection implements OnePasswordSource {
       if (!found) throw new VaultError(`The 1Password item has no field named ${field} now.`)
       return fieldValue(found.field)
     })
+  }
+
+  async resolveReference(reference: string): Promise<string> {
+    const result = await this.read((client) => client.secrets.resolve(reference))
+    if ('missing' in result) throw new VaultError(referenceFailure(result.missing))
+    return result.value
   }
 
   /** The linked items whose 1Password `updatedAt` is newer than the last read. One `items.list` for each 1Password vault, never a value. */

@@ -72,6 +72,7 @@
     type PrChoice,
     type SidebarSession,
   } from "./lib/sidebar-rows";
+  import type { HostFilterChange } from "./lib/host-filter";
   import {
     filterPinnedEntries,
     type SidebarListInput,
@@ -243,6 +244,7 @@
         sidebarNow,
       ),
       taskQuery,
+      matchesChild,
     ),
   );
   const isCompletedShelfExpanded = $derived(
@@ -297,6 +299,7 @@
     onCloseRow: closeRowByKey,
     onNestedOpenChange: setNestedOpenByKey,
     rowReorder,
+    isMultiDrag: (task) => selectedTaskIds.size > 1 && selectedTaskIds.has(task.id),
     onMoveRow: (move) => void moveSidebarRow(sidebarStore, move.section, move.rowKey, move.destination),
   });
   useKeybinding(
@@ -348,6 +351,11 @@
     sidebarStore.setProjectFilter(projectKey);
     if (scrollEl) scrollEl.scrollTop = 0;
     requestInputFocus();
+  }
+
+  function filterToHosts(change: HostFilterChange) {
+    sidebarStore.setHostShown(change);
+    if (scrollEl) scrollEl.scrollTop = 0;
   }
 
   function newSession() {
@@ -472,8 +480,8 @@
   }
 
   $effect(() => {
-    const activeBranchKey = sidebarStore.activeBranchKey;
-    void activeBranchKey;
+    void sidebarStore.activeBranchKey;
+    void sidebarStore.onScreenSessionRowId;
 
     tick().then(() => {
       requestAnimationFrame(scrollActiveSessionIntoView);
@@ -512,13 +520,7 @@
   }
 
   function closeSession(tabId: string) {
-    sidebarStore.closeSidebarTab(tabId);
-    requestInputFocus();
-  }
-
-  function removeChild(child: SidebarSessionChild) {
-    const ownRow = child.tabId ? sidebarStore.rowForTab(child.tabId) : null;
-    if (ownRow) sidebarStore.removeRow(ownRow);
+    sidebarStore.closeTabs([tabId]);
     requestInputFocus();
   }
 
@@ -528,7 +530,7 @@
   }
 
   function completionBlocked(
-    attention: SidebarSession["attention"] | SidebarSessionChild["attention"],
+    attention: SidebarSession["attention"],
   ): boolean {
     return (
       attention === "running" ||
@@ -578,7 +580,7 @@
   }
 
   function setNestedOpenByKey(rowKey: string, isOpen: boolean) {
-    const task = openRows.find((item) => item.key === rowKey);
+    const task = sidebarStore.catalogRows.find((item) => item.key === rowKey);
     if (task) setGroupOpen(task, isOpen);
   }
 
@@ -786,7 +788,7 @@
     onMoreSession={openChildContextMenu}
     onDragRow={runtime.isTouchDevice ? undefined : (event) => selection.dragRow(event, task)}
     onDragSession={runtime.isTouchDevice ? undefined : selection.dragChild}
-    onCloseSession={removeChild}
+    onCloseSession={(child) => child.tabId && closeSession(child.tabId)}
   />
 {/snippet}
 
@@ -799,7 +801,6 @@
   isElevated={false}
   minWidth={SIDEBAR_MIN_WIDTH}
   maxWidth={SIDEBAR_MAX_WIDTH}
-  background="color-mix(in oklch, var(--card) 99%, var(--foreground))"
   headerOnDark={isOnDarkSky}
 >
   {#snippet backdrop()}
@@ -889,6 +890,9 @@
       scopedProject={sidebarStore.scopedProject}
       projectChoices={sidebarStore.projectFilterChoices}
       onFilter={filterToProject}
+      hostChoices={sidebarStore.hostFilterChoices}
+      showsHost={(serverId) => sidebarStore.showsHost(serverId)}
+      onHostFilter={filterToHosts}
       onAddProject={isGuest ? undefined : () => window.dispatchEvent(new CustomEvent("solus:open-project"))}
       leading={taskSearch}
       trailing={sidebarActions}

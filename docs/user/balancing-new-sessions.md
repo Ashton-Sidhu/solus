@@ -19,5 +19,3 @@ qualifying days establish that the machine usually stays online. Two missed
 days establish that it is often offline. Until two complete days agree, or
 when an older host has no history, Solus uses the normal preference and
 capacity score. Machine names and display settings have no effect.
-
-This rule follows [T3 Code #49772](https://github.com/pingdotgg/t3code/pull/49772).

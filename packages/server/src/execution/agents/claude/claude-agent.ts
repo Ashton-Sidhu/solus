@@ -1,4 +1,5 @@
 import type { ProviderStartupPhase } from '@solus/contracts/provider-startup'
+import type { RunOutputJsonSchema } from '@solus/contracts/run-output-schema'
 import { RUNNING_SERVER_PROVIDER_ENV, RUNNING_SERVER_SESSION_ENV } from '@solus/contracts/running-servers'
 import { readFile } from 'fs/promises'
 import { spawn } from 'child_process'
@@ -20,7 +21,7 @@ import { createLogger } from '../../../logger'
 import { trackAgentProcess } from '../../../host/agent-memory'
 import { realPathOf } from '../../../paths'
 import { resolveHomePath } from '../../../platform/paths'
-import { endTreeAfterExit } from '../../../platform/process-tree'
+import { endTreeAfterExit, endWindowsTreeAfterExit, startOwned } from '../../../platform/process-tree'
 import { agentExecutables, findOnPath, getCliPath, launchedProcess, startableCommand, warmCliPath, type ProcessUser } from '../../../cli-env'
 import { solusPluginsDir } from '../plugins'
 import { claudeUsageFromApi, claudeUsageWithAccount, parseClaudeUsageReport } from './claude-usage'
@@ -183,6 +184,10 @@ export function claudeEnv(seat?: ClaudeSeat): NodeJS.ProcessEnv {
   return { ...env, ...seat.environmentOverrides }
 }
 
+export function claudeRunEnv(seat: ClaudeSeat | undefined, environment: Readonly<Record<string, string>> | undefined, solusSessionId: string | undefined): NodeJS.ProcessEnv {
+  return { ...claudeEnv(seat), ...environment, ...seat?.environmentOverrides, [RUNNING_SERVER_SESSION_ENV]: solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' }
+}
+
 export function claudeConfigDir(seat?: ClaudeSeat): string {
   const env = claudeEnv(seat)
   return env.CLAUDE_CONFIG_DIR?.trim() || join(env.HOME ?? homedir(), '.claude')
@@ -191,17 +196,24 @@ export function claudeConfigDir(seat?: ClaudeSeat): string {
 export function claudeLaunch(seat?: ClaudeSeat, stopSignal?: AbortSignal, session?: Pick<ClaudeRunOptions, 'persistSession' | 'solusSessionId'>): Pick<Options, 'env' | 'spawnClaudeCodeProcess'> {
   const launch: Pick<Options, 'env' | 'spawnClaudeCodeProcess'> = { env: claudeEnv(seat) }
   const user = seat?.user
-  const ownsGroup = !!stopSignal && process.platform !== 'win32'
-  if (user || ownsGroup || seat?.launchArgs?.length) {
+  const isWindows = process.platform === 'win32'
+  const ownsGroup = !!stopSignal && !isWindows
+  if (user || stopSignal || seat?.launchArgs?.length) {
     launch.spawnClaudeCodeProcess = (options) => {
       const run = launchedProcess({ env: options.env, user }, options.command, [...options.args, ...(seat?.launchArgs ?? [])])
-      const child = spawn(run.file, run.args, { cwd: resolveHomePath(options.cwd ?? homedir()), env: run.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: ownsGroup })
+      const child = startOwned(() => spawn(run.file, run.args, { cwd: resolveHomePath(options.cwd ?? homedir()), env: run.env, signal: options.signal, stdio: ['pipe', 'pipe', 'pipe'], detached: ownsGroup, windowsHide: true }))
       trackAgentProcess(child, 'claude-code', session?.persistSession === false ? undefined : session?.solusSessionId)
       child.stderr.setEncoding('utf8')
       child.stderr.on('data', (chunk: string) => {
         const text = chunk.trim()
         if (text) log.warn('claude_cli_stderr', { uid: user?.uid, text })
       })
+      if (isWindows && stopSignal) {
+        // Only on Stop: after a normal reply, what the agent started can be what the user asked for.
+        const endTree = () => { void endWindowsTreeAfterExit(child) }
+        if (stopSignal.aborted) endTree()
+        else stopSignal.addEventListener('abort', endTree, { once: true })
+      }
       if (ownsGroup && stopSignal) {
         let ending = false
         const endTree = () => {
@@ -252,6 +264,8 @@ export interface ClaudeRunOptions {
   forkSession?: boolean
   resumeSessionAt?: string
   seat?: ClaudeSeat
+  environment?: Readonly<Record<string, string>>
+  outputSchema?: RunOutputJsonSchema
   onMcpApp?: (app: ClaudeMcpApp) => Promise<void>
   startupOwner?: string
   cliSkip?: RunCliSkip
@@ -335,7 +349,7 @@ export class ClaudeAgent {
       abortController,
       includePartialMessages: true,
       settingSources: opts.bare ? [] : CLAUDE_TURN_SETTING_SOURCES,
-      strictMcpConfig: !!opts.bare,
+      strictMcpConfig: !!opts.bare || !!opts.cliSkip?.all,
       canUseTool: opts.canUseTool ?? autoAllow,
       permissionMode: sdkPermissionMode,
       allowDangerouslySkipPermissions: sdkPermissionMode === 'bypassPermissions',
@@ -349,9 +363,15 @@ export class ClaudeAgent {
             return {}
           }],
         }],
+        UserPromptSubmit: [{
+          hooks: [async (hookInput) => {
+            if (hookInput.hook_event_name !== 'UserPromptSubmit' || !schedules.blocksWake(hookInput)) return {}
+            return { decision: 'block', hookSpecificOutput: { hookEventName: 'UserPromptSubmit', suppressOriginalPrompt: true } }
+          }],
+        }],
       },
       ...claudeLaunch(opts.seat, abortController.signal, opts),
-      env: { ...claudeEnv(opts.seat), [RUNNING_SERVER_SESSION_ENV]: opts.solusSessionId ?? '', [RUNNING_SERVER_PROVIDER_ENV]: 'claude-code' },
+      env: claudeRunEnv(opts.seat, opts.environment, opts.solusSessionId),
     }
     if (opts.seat?.idleCompaction) {
       claudeOptions.supportedDialogKinds = ['resume_return']
@@ -360,6 +380,7 @@ export class ClaudeAgent {
     if (opts.mcpServers) claudeOptions.mcpServers = opts.mcpServers
     if (opts.onElicitation) claudeOptions.onElicitation = opts.onElicitation
     if (opts.bare) claudeOptions.tools = bareTools
+    if (opts.outputSchema) claudeOptions.outputFormat = { type: 'json_schema', schema: opts.outputSchema }
     let flagSettings: Settings = { precomputeCompactionEnabled: !opts.seat?.backgroundCompactionOff }
     if (!opts.disableReasoning) {
       claudeOptions.effort = opts.reasoningEffort ?? 'high'
@@ -396,9 +417,13 @@ export class ClaudeAgent {
     })
 
     const input = opts.prompt instanceof TurnInputChannel ? opts.prompt : null
-    const promptInput = opts.prompt instanceof TurnInputChannel ? opts.prompt.stream : opts.prompt
     const userMessagePreview = (input?.previewText ?? String(opts.prompt)).slice(0, 200)
     let activeQuery: Query | null = null
+    const promptInput = opts.prompt instanceof TurnInputChannel ? opts.prompt.stream((toolUseId) => {
+      void activeQuery?.backgroundTasks(toolUseId).catch((error) => {
+        log.warn('claude_background_agent_failed', { sessionId: state.sessionId, toolUseId, error: String(error) })
+      })
+    }) : opts.prompt
     const stoppedTasks = new Set<string>()
     let sawResult = false
     const backgroundTasks = new Set<string>()
@@ -472,7 +497,9 @@ export class ClaudeAgent {
           }
 
           logRawClaudeEvent(state.sessionId, msg)
+          if (schedules.hidesMessage(msg)) continue
           appCapture?.observe(msg)
+          input?.observe(msg)
 
           const fork = forks.isFollowing || msg.type === 'system' ? await forks.accept(msg, state.sessionId) : undefined
           const normalized = [...schedules.takeChanges(), ...(fork?.events ?? []), ...(fork?.handled ? [] : normalizer.push(msg))]
@@ -558,7 +585,7 @@ export class ClaudeAgent {
     const stopTask = async (taskId: string): Promise<boolean> => {
       if (!activeQuery) return false
       if (isScheduleTaskId(taskId)) {
-        schedules.drop(taskId)
+        if (!schedules.stop(taskId)) return false
         backgroundTasks.delete(taskId)
         if (sawResult && agentIdle && backgroundTasks.size === 0) input?.close()
         return true

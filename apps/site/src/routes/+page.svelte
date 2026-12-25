@@ -70,7 +70,7 @@
 </script>
 
 <svelte:head>
-	<meta name="theme-color" content="#fdf7f2" />
+	<meta name="theme-color" content="#e8efea" />
 	<link rel="preload" href="/home/glass.webp" as="image" />
 </svelte:head>
 
@@ -166,7 +166,7 @@
 		</div>
 	</section>
 
-	<section id="workflow" class="home-width grid items-center gap-8 rounded-[14px] bg-linear-[117deg,#dce8f7_0%,#e8eff8_42%,#edf1f6_100%] px-6 py-8 md:grid-cols-[64%_32%] md:justify-between md:gap-0 lg:px-10 lg:py-12">
+	<section id="workflow" class="home-width grid items-center gap-8 rounded-[14px] bg-linear-to-br from-surface to-bg px-6 py-8 md:grid-cols-[64%_32%] md:justify-between md:gap-0 lg:px-10 lg:py-12">
 		<div class="home-copy md:col-start-2">
 			<h2>Give the next team a head start.</h2>
 			<p>Once a pilot works, save the instructions as a skill other teams can use. Schedule recurring tasks like dependency checks and release notes. Open any run to see what happened.</p>

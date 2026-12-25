@@ -1,12 +1,14 @@
 import type { SessionView } from '@solus/contracts/session-state'
+import type { SessionWorkspaceState } from '@solus/contracts/session-workspace'
 import { sessionExecutionStatus, type SessionExecution } from '@solus/contracts/session-execution'
+import { readThroughPrompt } from './lib/older-history'
 import { clearHistoryLoading } from './lib/history-meta'
 import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
 import { directReviewRequest, type DirectReviewRequest } from '@solus/client-core/direct-review-command'
 import { parseReviewCommand } from '@solus/contracts/review'
 import { DirectReview, type ReviewSettings } from './lib/direct-review'
-import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
+import type { HistoryFindRequest, SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SecretAnswerValue } from '@solus/contracts/secret-request'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
@@ -14,12 +16,13 @@ import { availableSessionProvider } from '@solus/contracts/provider-model-settin
 import type { SendOutbox } from '@solus/client-core/send-outbox'
 import { searchTargetMatches } from '@solus/contracts/session-search'
 import { historySearchMessageId, historySearchTarget } from './lib/history-search-target'
-import { sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
-import { INITIAL_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
-import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionStarterFromHost, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
-import { hostStarterOf } from '@solus/contracts/session-starter'
+import { compactFeedHistoryOptions, sessionFeedHistoryOptions } from '@solus/contracts/session-feed-item'
+import { COLD_HISTORY_TURNS, OLDER_HISTORY_TURNS, loadSessionHistoryPage, sameHistoryPage } from '@solus/client-core/session-history-page'
+import type { AgentId, AgentMetadata, PermissionMode, ReasoningEffort, SessionDescription, SessionMeta, SessionOrigin, SessionRecord, SessionStatus, StatusCardState, WatchSessionResult, GitCheckoutBranchResult, WireNormalizedEvent } from '@solus/contracts/types'
+import { sessionOriginOf } from '@solus/contracts/session-starter'
 import type { BranchRef } from '@solus/contracts/git-types'
 import { isChat } from '@solus/contracts/chat'
+import { sameHostPath } from '@solus/contracts/host-path'
 import { isSessionBusyStatus, replaceModelProfiles, REQUEST_NOT_ANSWERABLE_CODE, requestExpiryText } from '@solus/contracts/types'
 import { isTaskFolderPath, type ProjectMemberFolder, type SessionFolder } from '@solus/contracts/projects'
 import { rpcErrorCode, TransportDisconnectedError } from '@solus/client-core/rpc-error'
@@ -52,7 +55,6 @@ import { RequestAnswers } from './lib/pending-requests'
 import { TranscriptModel, type TranscriptChanges, type TranscriptItem } from './lib/transcript-model'
 import { OpenTiming, type OpenPaintSource } from './lib/open-timing'
 import { readsThreadGoal, SessionGoal } from './lib/session-goal'
-import { LARGE_SESSION_BYTES } from '../threads/history-prefetch'
 import { isHandoffPending } from './lib/provider-handoff'
 import type { QueueAttachment, SessionQueueMutation, SessionQueueSnapshot } from '@solus/contracts/session-queue'
 import { parseAgentAuthCommand } from '@solus/contracts/agent-auth'
@@ -89,7 +91,6 @@ export interface ConversationTarget {
 
 export interface ConversationDeps {
   onSessionView?(sessionId: string, view: SessionView): void
-  isIOS?: boolean
   hasReplacement?(): boolean
   accountScope?: string
   sessionCache?: ReturnType<MobileSessionCache["forHost"]>
@@ -102,11 +103,11 @@ export interface ConversationDeps {
   uuid(): string
   attachmentIo?: AttachmentIo
   runHosts?: Pick<SessionRunHosts, 'noteMeta' | 'noteTurnSettled' | 'promptFields' | 'opened' | 'prepareNewerCopy'>
-  cloudHistory?: Pick<CloudHistory, 'read' | 'readCachedSync' | 'isCopy' | 'readOlder' | 'find' | 'noteFindWindow'>
+  cloudHistory?: Pick<CloudHistory, 'read' | 'readCached' | 'isCopy' | 'readOlder' | 'workDetails' | 'find' | 'noteFindWindow'>
   onChange(changes: TranscriptChanges): void
 }
 
-const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_project', 'session_continuation', 'session_workspace', 'goal_updated', 'goal_cleared'])
+const RUN_CHANGING_EVENTS: ReadonlySet<WireNormalizedEvent['type']> = new Set(['session_queue', 'activity', 'session_continuation', 'goal_updated', 'goal_cleared'])
 
 export function conversationOutboxKey(hostId: string, sessionId: string): string {
   return `${hostId}/${sessionId}`
@@ -117,22 +118,10 @@ export function conversationOutboxPrefix(hostId: string): string {
 }
 
 const HISTORY_CACHE_WAIT_MS = 15
-const SAVED_OPENING_CACHE_WAIT_MS = 45
 const PREFETCH_WAIT_MS = 45
-const COLD_HISTORY_TURNS = 5
-const OPENING_PAGE_TURNS = 2
-
-function openingTurnCount(page: SessionHistoryPage): number {
-  let turns = 0
-  for (const message of page.messages) {
-    if (startsHistoryTurn(message) && ++turns === INITIAL_HISTORY_TURNS) break
-  }
-  return turns
-}
 
 interface HistoryPreview {
   resumedWatch?: WatchSessionResult | Promise<WatchSessionResult>
-  acceptsCachedPage?(page: SessionHistoryPage): boolean
   loaded?: SessionHistoryPage
   shown: SessionHistoryPage | null
   saved: SessionHistoryPage | null
@@ -181,10 +170,10 @@ export class ConversationController {
 
   model: TranscriptModel
   private flushedModel: TranscriptModel | null = null
-  retained = false
+  private retained = false
   phase: ConversationPhase = { kind: 'loading' }
   run: ConversationRun
-  startedBy: SessionStarterFromHost | null = null
+  startedBy: SessionOrigin | null = null
   attachments: readonly UploadedAttachment[] = []
   private uploads: InFlightUpload[] = []
   private attachmentOrder: string[] = []
@@ -225,9 +214,6 @@ export class ConversationController {
   private projectBranch: string | null = null
   private settings: RunSettings | null = null
   private loadGeneration = 0
-  private openingTurnsLeft = 0
-  private openingRead: Promise<void> | null = null
-  private openingPage: { saved: SessionHistoryPage; result: Promise<SessionHistoryPage | null> } | null = null
   private held: WireNormalizedEvent[] | null = null
   private bufferedCursor?: string
   private appliedCursor?: string
@@ -271,7 +257,7 @@ export class ConversationController {
     this.resourceWatches = new ResourceWatchesFeed(connection, () => this.run.sessionId)
     this.cleanups.push(() => this.mcpTasks.close(), () => this.resourceWatches.close())
     this.cleanups.push(connection.events.subscribe('session.eventReceived', (payload) => {
-      if (payload.sessionId !== this.run.sessionId) return
+      if (payload.sessionId !== this.run.sessionId || (this.retained && !this.watching)) return
       this.receive(payload.event)
       if (payload.cursor) {
         if (this.held) this.bufferedCursor = payload.cursor
@@ -289,6 +275,7 @@ export class ConversationController {
     this.cleanups.push(connection.events.subscribe('session.errorReceived', (payload) => {
       if (payload.sessionId !== this.run.sessionId) return
       this.model.addNotice(`Error: ${payload.error.message}`, 'error')
+      if (payload.error.kind === 'auth') this.offerSignInAgain()
       this.flush()
     }))
     this.cleanups.push(connection.events.subscribe('session.executionChanged', (payload) => {
@@ -480,7 +467,7 @@ export class ConversationController {
   }
 
   get projectDirectory(): string {
-    return this.target.newSession?.workingDirectory ?? this.run.workingDirectory
+    return this.isDraftSession ? this.target.newSession?.workingDirectory ?? this.run.workingDirectory : this.projectRoot
   }
 
   private projectCheckoutContext() {
@@ -518,9 +505,6 @@ export class ConversationController {
 
   async load(resume = false): Promise<void> {
     if (this.closed) return
-    this.openingTurnsLeft = 0
-    this.openingRead = null
-    this.openingPage = null
     const generation = ++this.loadGeneration
     const afterEvent = resume && this.phase.kind === 'ready' ? this.appliedCursor : undefined
     this.appliedCursor = undefined
@@ -559,18 +543,19 @@ export class ConversationController {
       },
     }
     const cache = this.target.record && !this.target.movedFrom && !this.target.fromCloud ? this.deps.sessionCache : undefined
-    const syncCached = cache?.historySync?.(this.run.sessionId) ?? null
+    const syncCached = cache?.memoryPage(this.run.sessionId) ?? null
     const prefetched = !syncCached && (cache?.prefetching(this.run.sessionId) ?? false)
-    const definiteCacheMiss = !syncCached && !prefetched && cache?.hasSyncRead === true
+    const hasSavedPage = !!syncCached || cache?.hasHistoryKey(this.run.sessionId)
+    const definiteCacheMiss = !prefetched && hasSavedPage === false
     const cached = syncCached
       ? Promise.resolve(syncCached)
       : definiteCacheMiss
         ? undefined
         : cache?.history(this.run.sessionId).catch(() => null)
     if (!syncCached && !definiteCacheMiss) {
-      if (prefetched && cache?.hasHistoryKey(this.run.sessionId) === true) {
+      if (prefetched && cache && hasSavedPage) {
         void cache.warmMemory(this.run.sessionId).then(diskPage => {
-          if (diskPage && !preview.shown && preview.acceptsCachedPage?.(diskPage) !== false) {
+          if (diskPage && !preview.shown) {
             preview.saved ??= diskPage
             preview.timing?.savedPageRead(false)
             preview.paint(diskPage, 'saved')
@@ -580,7 +565,7 @@ export class ConversationController {
       void cached?.then(page => {
         preview.saved = page
         if (page) preview.timing?.savedPageRead(prefetched)
-        if (!preview.shown && page && preview.acceptsCachedPage?.(page) !== false) preview.paint(page, prefetched ? 'prefetch' : 'saved')
+        if (!preview.shown && page) preview.paint(page, prefetched ? 'prefetch' : 'saved')
       })
     }
     this.held = []
@@ -591,11 +576,11 @@ export class ConversationController {
       this.setPhase({ kind: 'loading' })
     }
     try {
-      const history = this.readHistory(generation, cached, preview, syncCached)
+      const history = this.readHistory(generation, cached, preview, syncCached, hasSavedPage)
       if (syncCached) {
         preview.saved = syncCached
         preview.timing?.savedPageRead(false)
-        if (!preview.shown && preview.acceptsCachedPage?.(syncCached) !== false) preview.paint(syncCached, 'saved')
+        if (!preview.shown) preview.paint(syncCached, 'saved')
         if (!preview.shown) this.flush(true)
       }
       const settings = this.applyRunSettingsOnce()
@@ -711,7 +696,8 @@ export class ConversationController {
     generation: number,
     cached: Promise<SessionHistoryPage | null> | undefined,
     preview: HistoryPreview,
-    syncCached: SessionHistoryPage | null = null,
+    syncCached: SessionHistoryPage | null,
+    hasSavedPage: boolean | undefined,
   ): Promise<TranscriptModel | null> {
     if (!this.started) return new TranscriptModel(this.run.sessionId)
     const api = this.deps.connection.api
@@ -722,25 +708,12 @@ export class ConversationController {
         return api.loadSessionPage(request).finally(() => timing.answered())
       },
     } : api
-    const hasSavedPage = syncCached !== null
-      ? true
-      : this.deps.sessionCache?.hasSyncRead === true && !this.deps.sessionCache.prefetching(this.run.sessionId)
-        ? false
-        : cached && this.deps.sessionCache?.hasHistoryKey(this.run.sessionId)
-    const largeOpening = this.deps.isIOS && generation === 1 && (cached !== undefined || hasSavedPage === false) && (this.target.record?.size ?? 0) >= LARGE_SESSION_BYTES
-    let turnLimit = INITIAL_HISTORY_TURNS
-    if (largeOpening && hasSavedPage !== undefined) turnLimit = OPENING_PAGE_TURNS
-    else if (generation === 1 && hasSavedPage === false) turnLimit = COLD_HISTORY_TURNS
-    if (largeOpening && turnLimit === OPENING_PAGE_TURNS) {
-      const deadline = performance.now() + SAVED_OPENING_CACHE_WAIT_MS
-      preview.acceptsCachedPage = page => (hasSavedPage && performance.now() <= deadline) ||
-        openingTurnCount(page) <= OPENING_PAGE_TURNS
-    }
+    const turnLimit = COLD_HISTORY_TURNS
     const connectionGeneration = this.deps.connection.state.sessionGeneration
     const firstSource = this.historySource
     const opens = !this.target.movedFrom && !this.target.fromCloud
     let openingDescription: SessionDescription | undefined
-    const adoptedPrefetch = opens && !largeOpening
+    const adoptedPrefetch = opens
       ? this.deps.sessionCache?.inFlightPrefetch?.(this.run.sessionId, {
           provider: firstSource.provider,
           projectPath: firstSource.projectPath,
@@ -756,30 +729,17 @@ export class ConversationController {
     }
     const cacheWaitMs = syncCached === null && hasSavedPage === false
       ? 0
-      : largeOpening
-        ? SAVED_OPENING_CACHE_WAIT_MS
-        : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
+      : this.deps.sessionCache?.prefetching(this.run.sessionId) ? PREFETCH_WAIT_MS : HISTORY_CACHE_WAIT_MS
     const firstPage = this.target.movedFrom || this.target.fromCloud ? null
       : adoptedPrefetch
         ? adoptedPrefetch.then(prefetchedPage => {
             if (prefetchedPage) return prefetchedPage
-            return loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [] },
+            return loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...compactFeedHistoryOptions, knownHistoryBlocks: [] },
               syncCached ?? (hasSavedPage && cached ? () => cached : undefined), HISTORY_CACHE_WAIT_MS)
           })
-        : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...sessionFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
+        : loadSessionHistoryPage(historyApi, { ...firstSource, turnLimit, ...compactFeedHistoryOptions, knownHistoryBlocks: [], ...(opens && { openSession: true }) },
             syncCached ?? (hasSavedPage && cached ? () => cached : undefined), cacheWaitMs,
             {
-              cachedTurnLimit: largeOpening ? page => {
-                if (openingTurnCount(page) > OPENING_PAGE_TURNS) turnLimit = INITIAL_HISTORY_TURNS
-                if (turnLimit === OPENING_PAGE_TURNS && page.before && page.historyRevision && !this.closed && generation === this.loadGeneration) {
-                  const before = page.before
-                  const result = Promise.resolve().then(() => api.loadSessionPage({
-                    ...firstSource, before, turnLimit: OPENING_PAGE_TURNS, ...sessionFeedHistoryOptions,
-                  })).catch(() => null)
-                  this.openingPage = { saved: page, result }
-                }
-                return turnLimit
-              } : undefined,
               onOpened: opens ? opened => {
                 openingDescription = opened.openingDescription
                 if (opened.resumedWatch) {
@@ -797,7 +757,7 @@ export class ConversationController {
     const description = opened ?? await (descriptionPromise ?? api.describeSession(this.run.sessionId).catch(() => null))
     waitingForDescription = false
     if (generation !== this.loadGeneration) return null
-    this.startedBy = hostStarterOf(description?.meta?.startedBy)
+    this.startedBy = sessionOriginOf(description?.meta?.startedBy)
     this.deps.runHosts?.noteMeta(this.hostId, description?.meta)
     this.followHostCopy(description?.meta ?? null)
     const lineage = description?.lineage
@@ -810,11 +770,8 @@ export class ConversationController {
     const source = this.historySource
     const page = await (firstPage && source.provider === firstSource.provider && source.projectPath === firstSource.projectPath
       ? firstPage
-      : api.loadSessionPage({ ...source, turnLimit, ...sessionFeedHistoryOptions }))
+      : api.loadSessionPage({ ...source, turnLimit, ...compactFeedHistoryOptions }))
     if (generation !== this.loadGeneration) return null
-    if (this.openingPage && (source.provider !== firstSource.provider || source.projectPath !== firstSource.projectPath ||
-        !sameHistoryPage(this.openingPage.saved, page))) this.openingPage = null
-    if (page.before) this.openingTurnsLeft = INITIAL_HISTORY_TURNS - openingTurnCount(page)
     if (page.messages.at(-1)?.loginRefused) this.offerSignInAgain()
     if (!preview.saved || preview.saved.historyRevision !== page.historyRevision || !sameHistoryPage(preview.saved, page)) void this.deps.sessionCache?.saveHistory(this.run.sessionId, page)
     preview.loaded = page
@@ -851,36 +808,25 @@ export class ConversationController {
     return input.toolInput
   }
 
-  get canFillOpeningHistory(): boolean {
-    return !this.closed && this.held === null && this.phase.kind !== 'error' && this.openingTurnsLeft > 0 && !!this.model.olderCursor && !this.model.history.loading
-  }
-
-  get hasOpeningPage(): boolean {
-    return this.openingPage !== null
-  }
-
-  readonly fillOpeningHistory = async (beforeInsert: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
-    if (!this.canFillOpeningHistory || this.openingRead) return
-    const turns = Math.min(OPENING_PAGE_TURNS, this.openingTurnsLeft)
-    this.openingTurnsLeft -= turns
-    const read = this.readOlder(turns, undefined, beforeInsert)
-    this.openingRead = read
-    try {
-      await read
-    } finally {
-      if (this.openingRead === read) this.openingRead = null
-    }
-  }
-
-  async loadOlder(throughEntryId?: string): Promise<void> {
-    this.openingTurnsLeft = 0
+  async revealWork(ids: readonly string[]): Promise<boolean> {
+    const model = this.model
+    const cloud = this.deps.cloudHistory
     const generation = this.loadGeneration
-    if (this.openingRead) await this.openingRead
-    if (this.closed || generation !== this.loadGeneration) return
-    const target = throughEntryId && (historySearchTarget(throughEntryId) ?? throughEntryId)
-    if (target && await this.readFindHistory({ kind: 'jump', target: typeof target === 'string' ? { entryId: target } : target })) return
-    if (!throughEntryId && this.model.historyWindow) return this.loadHistoryGap('older')
-    await this.readOlder(OLDER_HISTORY_TURNS, typeof target === 'string' ? target : undefined)
+    const connection = this.deps.connection
+    const session = connection.state.sessionGeneration
+    const current = () => model === this.model && !this.closed && !this.retained && generation === this.loadGeneration &&
+      session === connection.state.sessionGeneration
+    const ready = await model.revealWork(ids, request => cloud?.isCopy(model) ? cloud.workDetails(model, request)
+      : connection.api.loadSessionPage({ ...this.historySource, ...compactFeedHistoryOptions, ...request }), current)
+    if (ready) this.flush()
+    return ready
+  }
+
+  async loadOlder(throughEntryId?: string, beforeInsert?: () => void): Promise<void> {
+    const search = throughEntryId ? historySearchTarget(throughEntryId) : undefined
+    if (throughEntryId && await this.readFindHistory({ kind: 'jump', target: search ?? { entryId: throughEntryId } })) return
+    if (!throughEntryId && this.model.historyWindow) return this.loadHistoryGap('older', beforeInsert)
+    await this.readOlder(OLDER_HISTORY_TURNS, { throughEntryId: search ? undefined : throughEntryId, beforeInsert })
   }
 
   resolveHistoryJump(messageId: string): string {
@@ -896,12 +842,12 @@ export class ConversationController {
     return messageId
   }
 
-  async loadHistoryGap(direction: 'older' | 'newer'): Promise<void> {
+  async loadHistoryGap(direction: 'older' | 'newer', beforeInsert?: () => void): Promise<void> {
     const cursor = this.model.historyWindow?.[direction]
-    if (cursor) await this.readFindHistory({ kind: 'gap', cursor }, direction)
+    if (cursor) await this.readFindHistory({ kind: 'gap', cursor }, direction, beforeInsert)
   }
 
-  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer'): Promise<boolean> {
+  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer', beforeInsert?: () => void): Promise<boolean> {
     const model = this.model
     const before = model.olderCursor
     if (!before || model.history.loading) return true
@@ -914,23 +860,9 @@ export class ConversationController {
       const page = await (cloud?.isCopy(model) ? cloud.find(model, find) : this.deps.connection.api.loadSessionPage({
         ...this.historySource, ...sessionFeedHistoryOptions, turnLimit: 1, before, find,
       }))
+      beforeInsert?.()
       if (!current()) return true
-      if (page.findWindow === undefined && !direction) {
-        if (model.historyWindow) throw new Error('The host could not open this message.')
-        return false
-      }
-      if (!page.findWindow || (find.kind === 'jump' && !page.findAnchorId)) {
-        throw new Error('The matching message is no longer available.')
-      }
-      model.applyFindWindow(page, direction)
-      if (page.turnDiffs) cloud?.noteFindWindow(model, page.turnDiffs)
-      if (find.kind === 'jump' && page.findAnchorId && !model.visibleItem(page.findAnchorId)) {
-        throw new Error('The matching message is no longer available.')
-      }
-      if (find.kind === 'jump' && !('entryId' in find.target) && page.findAnchorId) {
-        model.historySearchAnchor = { key: historySearchMessageId(find.target), id: page.findAnchorId }
-      }
-      return true
+      return this.applyFindPage(model, page, find, direction)
     } catch (error) {
       if (current()) model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load activity.' }
       return true
@@ -940,44 +872,65 @@ export class ConversationController {
     }
   }
 
-  private async readOlder(turnLimit: number, throughEntryId?: string, beforeInsert?: () => Promise<void>): Promise<void> {
+  private applyFindPage(model: TranscriptModel, page: SessionHistoryPage, find: HistoryFindRequest, direction?: 'older' | 'newer'): boolean {
+    if (page.findWindow === undefined && !direction) {
+      if (model.historyWindow) throw new Error('The host could not open this message.')
+      return false
+    }
+    if (!page.findWindow || (find.kind === 'jump' && !page.findAnchorId)) {
+      throw new Error('The matching message is no longer available.')
+    }
+    model.applyFindWindow(page, direction)
+    if (page.turnDiffs) this.deps.cloudHistory?.noteFindWindow(model, page.turnDiffs)
+    if (find.kind === 'jump' && page.findAnchorId && !model.visibleItem(page.findAnchorId)) {
+      throw new Error('The matching message is no longer available.')
+    }
+    if (find.kind === 'jump' && !('entryId' in find.target) && page.findAnchorId) {
+      model.historySearchAnchor = { key: historySearchMessageId(find.target), id: page.findAnchorId }
+    }
+    return true
+  }
+
+  private async readOlder(turnLimit: number, options: {
+    throughEntryId?: string
+    beforeInsert?: () => void
+  }): Promise<void> {
+    const { throughEntryId, beforeInsert } = options
     const cursor = this.model.olderCursor
     const isCloudRead = this.deps.cloudHistory?.isCopy(this.model) === true
-    if (!cursor || this.model.history.loading || (this.phase.kind !== 'ready' && !isCloudRead && !beforeInsert)) return
+    if (!cursor || this.model.history.loading || (this.phase.kind !== 'ready' && !isCloudRead && !this.model.historyRevision)) return
     const generation = this.loadGeneration
     const model = this.model
-    if (!beforeInsert) {
-      model.history = { ...model.history, loading: true, error: null }
-      this.flush(true)
-    }
+    const session = this.deps.connection.state.sessionGeneration
+    const active = () => !this.closed && generation === this.loadGeneration && model === this.model
+    const current = () => active() && model.olderCursor === cursor && session === this.deps.connection.state.sessionGeneration
+    const reading = () => current() && !this.retained
+    model.history = { ...model.history, loading: true, error: null }
+    this.flush(true)
     try {
       if (isCloudRead) {
-        await this.deps.cloudHistory?.readOlder(model, throughEntryId)
-      } else {
-        const prepared = beforeInsert && this.openingPage?.saved.before === cursor ? this.openingPage.result : undefined
-        this.openingPage = null
-        const earlier = prepared ? await prepared : null
-        if (this.closed || generation !== this.loadGeneration || this.model !== model) return
-        const page = earlier ?? await this.deps.connection.api.loadSessionPage({
-          ...this.historySource,
-          turnLimit, ...sessionFeedHistoryOptions,
-          before: cursor,
-          ...(throughEntryId && { throughEntryId }),
-        })
-        if (beforeInsert) await beforeInsert()
-        if (!this.closed && generation === this.loadGeneration && model === this.model && model.olderCursor === cursor) {
-          if (page.before === cursor) throw new Error('The host returned the same history cursor.')
-          model.prependHistory(page)
-        }
+        await this.deps.cloudHistory?.readOlder(model, throughEntryId, beforeInsert, reading)
+        return
       }
+      const read = (before: string) => this.deps.connection.api.loadSessionPage({
+        ...this.historySource, turnLimit, ...sessionFeedHistoryOptions, compactTurns: !throughEntryId, before,
+        ...(throughEntryId && { throughEntryId }),
+      })
+      const load = () => readThroughPrompt(cursor, read, reading)
+      const cache = this.deps.sessionCache
+      const page = throughEntryId ? await read(cursor)
+        : await (cache?.olderPage(this.run.sessionId, model.historyRevision, cursor, load, reading) ?? load())
+      if (!page || !reading()) return
+      beforeInsert?.()
+      if (page.before === cursor) throw new Error('The host repeated a history cursor.')
+      model.prependHistory(page)
     } catch (error) {
-      if (!this.closed && generation === this.loadGeneration && model === this.model && model.olderCursor === cursor) {
-        this.openingTurnsLeft = 0
+      if (current()) {
         model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load earlier turns.' }
       }
     } finally {
-      if (!beforeInsert) model.history = clearHistoryLoading(cursor, model.history)
-      if (!this.closed && generation === this.loadGeneration && this.model === model) this.flush(true)
+      model.history = clearHistoryLoading(cursor, model.history)
+      if (active()) this.flush(true)
     }
   }
 
@@ -991,17 +944,21 @@ export class ConversationController {
     const history = this.deps.cloudHistory
     if (!history || !this.started || this.showsHostConversation || this.cloudRead.kind === 'loading' || this.closed) return
     const provider = this.threadProvider ?? this.run.provider
-    const cachedModel = history.readCachedSync?.(this.run.sessionId, provider) ?? null
-    if (cachedModel) {
-      this.keepUnsentPrompts(cachedModel)
-      this.model = cachedModel
-      this.cloudRead = { kind: 'ready' }
-    } else {
-      this.cloudRead = { kind: 'loading' }
-    }
+    this.cloudRead = { kind: 'loading' }
     this.flush(true)
+    let cachedModel: TranscriptModel | null = null
+    let finished = false
+    const preview = history.readCached(this.run.sessionId, provider).then(model => {
+      if (!model || finished || this.closed || this.showsHostConversation) return
+      cachedModel = model
+      this.keepUnsentPrompts(model)
+      this.model = model
+      this.cloudRead = { kind: 'ready' }
+      this.flush(true)
+    }).catch(() => {})
     try {
       const model = await history.read(this.run.sessionId, provider)
+      finished = true
       if (this.closed || this.showsHostConversation) return
       if (!cachedModel || !this.sameCloudTranscript(model, cachedModel)) {
         this.keepUnsentPrompts(model)
@@ -1009,6 +966,7 @@ export class ConversationController {
       }
       this.cloudRead = { kind: 'ready' }
     } catch (error) {
+      await preview
       if (this.closed || this.showsHostConversation || cachedModel) return
       this.cloudRead = { kind: 'error', failure: error instanceof Error ? sessionCloudReadFailure(error) : { cause: 'unknown', code: null } }
     }
@@ -1076,7 +1034,10 @@ export class ConversationController {
     if (waiting.length > 0 || before) {
       const held = new Promise<void>((resolve) => { release = resolve })
       this.heldSend = held
-      void held.then(() => { if (this.heldSend === held) this.heldSend = null })
+      void held.then(() => {
+        if (this.heldSend === held) this.heldSend = null
+        this.pauseUnusedWatch()
+      })
     }
     const save = async () => {
       try {
@@ -1221,7 +1182,10 @@ export class ConversationController {
     const review = new DirectReview(this.deps.connection, this.context(), request, state => {
       if (this.closed || this.review !== review) return
       const settled = state.status !== 'queued' && state.status !== 'generating'
-      if (settled) this.review = null
+      if (settled) {
+        this.review = null
+        this.pauseUnusedWatch()
+      }
       if (model !== this.model) return
       model.setReview({ ...card, state })
       if (settled && model.latestPromptId === messageId) model.setStatus('completed')
@@ -1296,7 +1260,7 @@ export class ConversationController {
     }
     checkCurrent()
     if (!io) throw new Error('File uploads are unavailable.')
-    const problem = attachmentSizeProblem([file])
+    const problem = attachmentSizeProblem([file], this.directFileUploadBytes())
     if (problem) throw new Error(problem)
     const capabilities = this.deps.connection.facts.value('capabilities')
     const uploaded = await uploadAttachment(file, {
@@ -1323,10 +1287,14 @@ export class ConversationController {
     await this.attachFiles([failed.file], id)
   }
 
+  private directFileUploadBytes(): number | undefined {
+    return this.deps.connection.facts.value('capabilities')?.directFileUploadBytes
+  }
+
   private async attachFiles(files: readonly PickedFile[], retryId?: string): Promise<void> {
     const io = this.deps.attachmentIo
     if (!io || files.length === 0) return
-    const problem = attachmentSizeProblem(files)
+    const problem = attachmentSizeProblem(files, this.directFileUploadBytes())
     if (problem) {
       this.model.addNotice(problem, 'error')
       this.flush()
@@ -1404,6 +1372,13 @@ export class ConversationController {
     this.attachmentOrder = [...this.attachmentOrder, ...added.map((file) => file.id)]
     this.flush(true)
     return true
+  }
+
+  async securePastedKey(value: string): Promise<string> {
+    if (!hasHostCapability(await this.deps.connection.facts.when('capabilities'), 'pastedSecretFiles')) {
+      throw new Error('This host cannot secure pasted keys. Update the host, or paste the keys as text.')
+    }
+    return (await this.deps.connection.api.secretStorePasted(this.uploadContext(), value)).file
   }
 
   askToConnect(request: IntegrationConnectNeeded): void {
@@ -1567,7 +1542,7 @@ export class ConversationController {
   async uploadPickedFiles(files: readonly PickedFile[]): Promise<(QueueAttachment & { hostPath: string })[]> {
     const io = this.deps.attachmentIo
     if (!io) throw new Error('File uploads are unavailable.')
-    const problem = attachmentSizeProblem(files)
+    const problem = attachmentSizeProblem(files, this.directFileUploadBytes())
     if (problem) throw new Error(problem)
     const checkAccess = this.attachmentAccessCheck()
     const capabilities = this.deps.connection.facts.value('capabilities')
@@ -1738,12 +1713,29 @@ export class ConversationController {
     await this.callWithContext((ctx) => this.deps.connection.api.rateLimitDecision(ctx, action))
   }
 
+  retain(): void {
+    this.retained = true
+    // A reader can be replaced in the same React commit.
+    queueMicrotask(() => this.pauseUnusedWatch())
+  }
+
+  private pauseUnusedWatch(): void {
+    if (!this.retained || this.closed || !this.watching || this.review || this.heldSend || this.watchBesidePrompt || this.hasUnsentPrompts) return
+    this.watching = false
+    void this.deps.connection.api.unwatchSession(this.run.sessionId).catch(() => undefined)
+  }
+
+  resume(): void {
+    if (!this.retained) return
+    this.retained = false
+    if (!this.watching) void this.load(true)
+  }
+
   close(): void {
     if (this.closed) return
     this.closed = true
     this.review?.close()
     this.review = null
-    this.openingPage = null
     for (const upload of this.uploads) upload.abort?.abort()
     for (const file of this.attachments) void file.pending?.discard().catch(() => {})
     this.failedUploads.clear()
@@ -1774,8 +1766,7 @@ export class ConversationController {
     this.lastLoadedPage = null
     if (event.type === 'session_init') this.run.agentSessionId = event.sessionId
     if (event.type === 'error' && event.kind === 'auth') this.offerSignInAgain()
-    if (event.type === 'session_workspace') this.followWorkspaceMove(event)
-    this.followSessionProject(event)
+    const locationChanged = this.followLocation(event)
     if (event.type === 'session_continuation') this.continuation = event.continuation
     if (event.type === 'permission_mode_changed') this.run.permissionMode = event.permissionMode
     if (event.type === 'session_queue') {
@@ -1793,27 +1784,60 @@ export class ConversationController {
     this.model.apply(event)
     this.run.status = this.model.status
     this.threadGoal.apply(event)
-    if (live) this.flush(changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
+    if (live) this.flush(locationChanged || changedLegacyStatus || RUN_CHANGING_EVENTS.has(event.type))
     if (event.type === 'status_card') this.followStatusCard(event.card)
+  }
+
+  private followLocation(event: WireNormalizedEvent): boolean {
+    if (event.type === 'session_workspace') {
+      this.followWorkspaceMove(event)
+      return true
+    }
+    if (event.type === 'session_project') {
+      this.followSessionProject(event.projectId)
+      return true
+    }
+    if (event.type !== 'git_context') return false
+    const { cwd, gitContext } = event
+    if (this.isDraftSession || sameHostPath(cwd, this.run.workingDirectory)) return false
+    // Attached repositories publish their own Git updates on the same session.
+    if (this.sessionFolders.some(folder => sameHostPath(folder.path, cwd))) return false
+    const root = gitContext.repoRoot ?? cwd
+    if (!sameHostPath(root, this.run.projectRoot ?? this.projectRoot)) return false
+    this.setCheckout(cwd, root, gitContext.branch)
+    return true
+  }
+
+  syncWorkspace(from: string, workspace: SessionWorkspaceState): void {
+    if (this.closed || this.isDraftSession || this.run.workingDirectory !== from || workspace.cwd === from) return
+    if (workspace.moved) this.followWorkspaceMove(workspace)
+    else if (!workspace.missing && workspace.projectRoot && sameHostPath(workspace.projectRoot, this.run.projectRoot ?? this.projectRoot)) {
+      this.setCheckout(workspace.cwd, workspace.projectRoot, null)
+    } else return
+    this.flush(true)
+  }
+
+  private setCheckout(cwd: string, root: string | null, branch: string | null): void {
+    this.run.workingDirectory = cwd
+    this.run.projectRoot = root
+    this.checkoutBranch = branch
+    this.projectPath = ''
   }
 
   private followWorkspaceMove(workspace: NonNullable<WatchSessionResult['workspace']>): void {
     if (this.run.workingDirectory === workspace.cwd) return
-    this.run.workingDirectory = workspace.cwd
-    this.run.projectRoot = workspace.projectRoot
+    this.setCheckout(workspace.cwd, workspace.projectRoot, null)
     this.run.worktreeBaseBranch = null
     this.run.worktreeRepositories = null
     this.run.projectId = null
     this.run.noProject = false
-    this.projectPath = ''
-    this.checkoutBranch = null
+    this.isProjectPicked = false
     this.projectBranch = null
     this.model.apply({ type: 'session_folders', folders: [] })
   }
 
-  private followSessionProject(event: WireNormalizedEvent): void {
-    if (event.type !== 'session_project') return
-    this.run.projectId = event.projectId
+  private followSessionProject(projectId: string): void {
+    this.run.projectId = projectId
     this.run.noProject = false
   }
 
@@ -1864,7 +1888,10 @@ export class ConversationController {
       if (generation !== this.loadGeneration || this.closed || this.liveEvents !== eventsAtSend) return
       this.applyWatch(watched)
       this.flush(true)
-    }, () => undefined).finally(() => { this.watchBesidePrompt = null })
+    }, () => undefined).finally(() => {
+      this.watchBesidePrompt = null
+      this.pauseUnusedWatch()
+    })
   }
 
   private executionRevision = 0
@@ -1894,7 +1921,7 @@ export class ConversationController {
     if (watched.execution) this.applyExecution(watched.execution)
     if (watched.workspace) this.followWorkspaceMove(watched.workspace)
     if (watched.sessionFolders) this.model.apply({ type: 'session_folders', folders: watched.sessionFolders })
-    if (watched.project) this.followSessionProject({ type: 'session_project', ...watched.project })
+    if (watched.project) this.followSessionProject(watched.project.projectId)
     this.continuation = watched.continuation ?? null
     for (const question of watched.pendingQuestions ?? []) {
       this.model.apply({ type: 'question_request', questionId: question.questionId, questions: question.questions, responseMode: question.responseMode, kind: question.kind, ...(question.hostLink && { hostLink: question.hostLink }), ...(question.hostProviders && { hostProviders: question.hostProviders }), ...(question.cloudMachine && { cloudMachine: question.cloudMachine }), ...(question.continueHost && { continueHost: question.continueHost }) })
@@ -1985,6 +2012,7 @@ export class ConversationController {
       this.syncDeliveryFromOutbox()
     } while (rounds < 5 && this.deps.outbox.entriesFor(this.outboxKey, this.deps.accountScope).some((entry) => entry.attempts === 0 && entry.lastError === null))
     this.flush(true)
+    this.pauseUnusedWatch()
   }
 
   get hasUnsentPrompts(): boolean {
