@@ -32,7 +32,6 @@ export function registerHostResourceHandlers(server: SolusServer, deps: HostReso
     const { actor } = ctx
     return deps.load.watch(requireClientId(ctx), (ids) => readVisibleSessionRecords(actor, ids))
   })
-  server.register('hostLoadUnwatch', async (_args, ctx) => { deps.load.unwatch(requireClientId(ctx)) })
   server.register('hostTelemetrySubscribe', async (_args, ctx) => deps.telemetry.subscribe(requireClientId(ctx)))
   server.register('hostTelemetryUnsubscribe', async (_args, ctx) => { deps.telemetry.unsubscribe(requireClientId(ctx)) })
   server.register('hostDiagnostics', async () => deps.diagnostics.read())

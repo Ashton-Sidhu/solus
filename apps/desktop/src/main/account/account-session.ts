@@ -138,7 +138,7 @@ export class AccountSession {
     return this.oauth.signOut()
   }
 
-  async verify(reason: 'boot' | 'focus' | 'retry'): Promise<void> {
+  async verify(reason: 'boot' | 'focus'): Promise<void> {
     if (!this.isSignedIn) return
     const now = this.deps.now()
     if (reason === 'focus' && now - this.lastVerifyAttemptAt < VERIFY_INTERVAL_MS) return

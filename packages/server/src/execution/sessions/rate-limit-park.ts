@@ -1,7 +1,7 @@
 import { markTargetDelivery } from '../automations/target-delivery'
 import { createLogger } from '../../logger'
 import { RateLimitState } from '../rate-limits'
-import type { AgentId, NormalizedEvent, IpcContext, RateLimitDecisionAction, SessionRunInput } from '@solus/contracts/types'
+import type { AgentId, NormalizedEvent, IpcContext, RateLimitDecisionAction } from '@solus/contracts/types'
 import { type Actor } from '../../admission/actor'
 import type { SessionRuntime } from '../session-runtime'
 
@@ -15,21 +15,6 @@ export class RateLimitPark {
   rateLimits = new RateLimitState()
 
   constructor(private readonly rt: SessionRuntime) {}
-
-  queueHeldRateLimitedPrompts(behavior: SessionRunInput['rateLimitBehavior'], onlySessionId?: string): void {
-    if (behavior !== 'queue') return
-    for (const [sessionId, run] of this.rt.activeRunRequests) {
-      if (onlySessionId && sessionId !== onlySessionId) continue
-      if (run.exchangeIds?.length || run.options.promptSource === 'agent' || run.options.promptSource === 'automation') continue
-      if (!this.hasUndecidedHeldPrompt(sessionId)) continue
-      const event = this.rateLimits.peek(sessionId)
-      if (!event) continue
-      run.input.rateLimitBehavior = 'queue'
-      if (this.queueActiveRateLimitedRequest(sessionId)) {
-        this.scheduleRateLimitRelease(sessionId, event.resetsAt)
-      }
-    }
-  }
 
   resolveRateLimit(ctx: IpcContext, action: RateLimitDecisionAction, actor: Actor): boolean {
     const sessionId = this.rt.sessionIdForCtx(ctx)

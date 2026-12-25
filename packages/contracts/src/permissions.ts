@@ -8,10 +8,8 @@ type Prefixes<S extends string> = S extends `${infer Head}.${infer Tail}` ? Head
 export const HOST_USE = 'host.use'
 
 const PERMISSION_OF_METHOD = {
-  isVisible: 'host.local.window',
   getAppGlobalShortcuts: 'host.local.window',
   setAppGlobalShortcuts: 'host.local.window',
-  restartApp: 'host.local.window',
   openInFileManager: 'host.local.window',
   openDesktopFile: 'host.local.window',
   attachFiles: 'host.local.window',
@@ -114,7 +112,6 @@ const PERMISSION_OF_METHOD = {
   providerConnect: 'host.admin.connections',
   providerCancelConnect: 'host.admin.connections',
   providerDisconnect: 'host.admin.connections',
-  sessionRecordUpsert: 'host.system',
   connectionsGetServerInfo: 'host.connect',
   authRenew: 'host.connect',
   accountPresent: 'host.connect',
@@ -191,8 +188,6 @@ const PERMISSION_OF_METHOD = {
   usageUnwatch: 'host.usage.read',
   hostResources: HOST_USE,
   hostLoadWatch: HOST_USE,
-  hostLoadUnwatch: HOST_USE,
-  runningServersList: HOST_USE,
   runningServersWatch: HOST_USE,
   runningServersUnwatch: HOST_USE,
   runningServerTunnel: HOST_USE,
@@ -219,7 +214,7 @@ const PERMISSION_OF_METHOD = {
   mutateProjectFile: 'host.files.write',
   writeFile: 'host.files.write',
   updateAgentFiles: 'host.files.write',
-  saveFileDialog: HOST_USE, openExternal: HOST_USE, resolveTerminal: HOST_USE,
+  resolveTerminal: HOST_USE,
   assetUpload: HOST_USE, assetCreateUrl: HOST_USE, assetFindUrl: HOST_USE, transcribeAudio: HOST_USE,
   voiceStreamStart: HOST_USE, voiceStreamFeed: HOST_USE, voiceStreamFinish: HOST_USE, voiceStreamCancel: HOST_USE,
   warmTranscription: HOST_USE, voiceModelStatus: HOST_USE, voiceModelRetry: HOST_USE, voiceModelSelect: HOST_USE,
@@ -250,18 +245,18 @@ const PERMISSION_OF_METHOD = {
   integrationConnectCancel: HOST_USE, integrationDisconnect: HOST_USE, integrationCliSetup: HOST_USE, agentProfileApply: HOST_USE,
   agentProfilePull: HOST_USE, agentProfileStatus: HOST_USE, configGet: HOST_USE,
   textGenerationSettingsGet: HOST_USE, otelSettingsGet: HOST_USE, discoverServers: HOST_USE,
-  setupCheckAgentAuth: HOST_USE, setupListGithubRepos: HOST_USE,
-  setupCloneProject: HOST_USE, setupSyncProject: HOST_USE, setupAdoptProject: HOST_USE, setupCreateProject: HOST_USE,
+  setupListGithubRepos: HOST_USE,
+  setupCloneProject: HOST_USE, setupAdoptProject: HOST_USE, setupCreateProject: HOST_USE,
   setupHostReadiness: HOST_USE, setupCheckSshAccess: HOST_USE, hostUpdateStatus: HOST_USE,
   notificationsCapability: HOST_USE, notificationsList: HOST_USE, notificationsEvents: HOST_USE, notificationsCount: HOST_USE,
   workReviewInbox: HOST_USE, workReviewStates: HOST_USE, 
-  atlassianStatus: HOST_USE, atlassianJiraProjects: HOST_USE,
+  atlassianStatus: HOST_USE,
   providerStatus: HOST_USE, providerViewer: HOST_USE, providerRepositories: HOST_USE, prList: HOST_USE,
-  prListProjects: HOST_USE, prListStats: HOST_USE, prSetInterest: HOST_USE, prRepository: HOST_USE, prGuideMetadata: HOST_USE, prOpenReview: HOST_USE,
+  prListProjects: HOST_USE, prListStats: HOST_USE, prSetInterest: HOST_USE, prRepository: HOST_USE, prOpenReview: HOST_USE,
   prGetDiff: HOST_USE, prGetDiffFileContents: HOST_USE, prPrepareCheckout: HOST_USE, prGetDetail: HOST_USE,
   prGetOverview: HOST_USE, prChangedFiles: HOST_USE, prListThreads: HOST_USE, prListComments: HOST_USE,
   prListCommits: HOST_USE, prListArtifacts: HOST_USE, prReadArtifact: HOST_USE, prGetStack: HOST_USE, prListReviewers: HOST_USE, prListReviewerCandidates: HOST_USE,
-  prListLabelCandidates: HOST_USE, prFilterOptions: HOST_USE, prInterdiff: HOST_USE, prGenerateGuides: HOST_USE, prMediaUrl: HOST_USE,
+  prListLabelCandidates: HOST_USE, prFilterOptions: HOST_USE, prInterdiff: HOST_USE, prMediaUrl: HOST_USE,
   prPendingWorkflowRuns: HOST_USE, prViewedFiles: HOST_USE, prSetFilesViewed: HOST_USE,
   prPrepareConflictResolution: HOST_USE, prRefresh: HOST_USE, getReviewContext: HOST_USE, generateGuide: HOST_USE,
   requestReviewGuide: HOST_USE, reviewGuideStatus: HOST_USE,
@@ -281,7 +276,7 @@ const PERMISSION_OF_METHOD = {
   automationRecentRuns: HOST_USE, webhookList: HOST_USE, webhookCreate: HOST_USE, webhookDryRun: HOST_USE,
   hostWebhookSettingsRead: HOST_USE,
   appList: HOST_USE, appRead: HOST_USE, appUi: HOST_USE, appIcon: HOST_USE, appCall: HOST_USE, appStop: HOST_USE, appStart: HOST_USE, appDelete: HOST_USE, appVersions: HOST_USE, appVersionDiff: HOST_USE, appActivate: HOST_USE, appSchedules: HOST_USE, appScheduleSet: HOST_USE, appScheduleRun: HOST_USE, appSecretSet: HOST_USE, appConfigSet: HOST_USE, appWebhooks: HOST_USE, appWebhookRotateSecret: HOST_USE, appCalls: HOST_USE, appSessions: HOST_USE,
-  appRevisions: HOST_USE, appRevisionDiff: HOST_USE, appStepSource: HOST_USE, appDeploy: HOST_USE, appBuildLog: HOST_USE, appDeployPreflight: HOST_USE, appScheduleCalendar: HOST_USE, appPublish: HOST_USE, appUnpublish: HOST_USE, appDeployment: HOST_USE, appDeploymentLogs: HOST_USE, appPublishPlaces: HOST_USE, appTailscaleKeySet: HOST_USE, appContainerRun: HOST_USE, appContainerStatus: HOST_USE, appContainerLogs: HOST_USE, appContainerRemove: HOST_USE, appContainerManage: HOST_USE, appSetAgentAccess: HOST_USE, appSetOperationAgentSetting: HOST_USE, appUpdate: HOST_USE, appCallRead: HOST_USE, appMetrics: HOST_USE, appCallStats: HOST_USE, appRuns: HOST_USE, appRunRead: HOST_USE, appRunTerminate: HOST_USE, appRunRetry: HOST_USE, appRunDismiss: HOST_USE, appSignals: HOST_USE, appSignalOccurrences: HOST_USE, appSignalActionSave: HOST_USE, appSignalActionDelete: HOST_USE, appFiles: HOST_USE, appFileRemove: HOST_USE, appModelCalls: HOST_USE, appModelCallRead: HOST_USE, appModelCallCancel: HOST_USE,
+  appRevisions: HOST_USE, appRevisionDiff: HOST_USE, appStepSource: HOST_USE, appDeploy: HOST_USE, appBuildLog: HOST_USE, appDeployPreflight: HOST_USE, appScheduleCalendar: HOST_USE, appPublish: HOST_USE, appUnpublish: HOST_USE, appDeployment: HOST_USE, appDeploymentLogs: HOST_USE, appPublishPlaces: HOST_USE, appTailscaleKeySet: HOST_USE, appContainerRun: HOST_USE, appContainerStatus: HOST_USE, appContainerLogs: HOST_USE, appContainerRemove: HOST_USE, appContainerManage: HOST_USE, appSetAgentAccess: HOST_USE, appSetOperationAgentSetting: HOST_USE, appUpdate: HOST_USE, appCallRead: HOST_USE, appMetrics: HOST_USE, appCallStats: HOST_USE, appRuns: HOST_USE, appRunRead: HOST_USE, appRunTerminate: HOST_USE, appRunRetry: HOST_USE, appRunDismiss: HOST_USE, appSignals: HOST_USE, appSignalOccurrences: HOST_USE, appSignalActionSave: HOST_USE, appSignalActionDelete: HOST_USE, appFiles: HOST_USE, appFileRemove: HOST_USE, appModelCallRead: HOST_USE, appModelCallCancel: HOST_USE,
   webhookAdminList: HOST_USE, webhookAdminPause: HOST_USE, webhookAdminResume: HOST_USE, prChecks: HOST_USE, browserRuntimeStatus: HOST_USE, browserListTargets: HOST_USE,
   browserListPages: HOST_USE, browserOpen: HOST_USE, browserSetControl: HOST_USE, browserClose: HOST_USE, browserNavigate: HOST_USE,
   browserSetViewport: HOST_USE, browserSetAppearance: HOST_USE, browserSetZoom: HOST_USE, browserAnswerBasicAuth: HOST_USE, browserAnswerDialog: HOST_USE, browserFileUploadToken: HOST_USE, browserAnswerFileChooser: HOST_USE, browserSnapshot: HOST_USE, browserInteract: HOST_USE,
@@ -298,7 +293,7 @@ const PERMISSION_OF_METHOD = {
   devicePair: HOST_USE, deviceShutdown: HOST_USE, deviceAction: HOST_USE, deviceStreamUrl: HOST_USE,
   deviceScreenshot: HOST_USE, deviceControlAcquire: HOST_USE, deviceControlRelease: HOST_USE,
   deviceControlResume: HOST_USE, deviceInstall: HOST_USE, deviceBuildRemove: HOST_USE, deviceProjectDetect: HOST_USE,
-  deviceSigningTeams: HOST_USE, deviceRunStart: HOST_USE, deviceRunCancel: HOST_USE, deviceRunLog: HOST_USE,
+  deviceRunStart: HOST_USE, deviceRunCancel: HOST_USE, deviceRunLog: HOST_USE,
   metricsQuery: HOST_USE, metricsTurnPage: HOST_USE, metricsTurnListingSummary: HOST_USE,
   metricsValidateSql: HOST_USE, metricsCompileNl: HOST_USE, metricsStopRun: HOST_USE, metricsSchema: HOST_USE, metricsDistinctValues: HOST_USE,
   metricsListSavedQueries: HOST_USE, metricsSaveQuery: HOST_USE, metricsDeleteQuery: HOST_USE,
@@ -329,7 +324,6 @@ export type SessionActionLeaf = (typeof SESSION_ACTION_LEAVES)[number]
 export const sessionActionLeafSchema = z.enum(SESSION_ACTION_LEAVES)
 
 export type ResourceActionPath = ResourceVerb | SessionActionLeaf
-export type ResourceAction = `${ResourceKind}.${ResourceActionPath}`
 
 export type PresetRole = Exclude<ResourceRole, 'custom'>
 
@@ -365,7 +359,7 @@ export function isResourceActionPath(value: string): value is ResourceActionPath
 }
 
 export const RESOURCE_ACTION_OF_METHOD = {
-  watchSession: 'read.transcript', unwatchSession: 'read.transcript', bindRuntimeSession: 'read.transcript',
+  watchSession: 'read.transcript', unwatchSession: 'read.transcript',
   loadSession: 'read.transcript', loadSessionPage: 'read.transcript', loadSessionSubagent: 'read.transcript',
   loadSessionToolInputs: 'read.transcript', artifactFrameHeightReport: 'read.transcript', loadReplyVisualLayout: 'read.transcript', loadSessionPreview: 'read.transcript', loadSessionMessageWindow: 'read.transcript',
   getSessionInfo: 'read.transcript', readSessionExchanges: 'read.transcript', describeSession: 'read.transcript', mcpAppRead: 'read.transcript', mcpAppLiveRead: 'read.transcript', mcpTaskList: 'read.transcript', integrationResourceWatchList: 'read.transcript',
@@ -381,7 +375,7 @@ export const RESOURCE_ACTION_OF_METHOD = {
   sessionRepositoryReceive: 'drive.prompt', sessionNewerCopy: 'drive.prompt',
   sessionContinue: 'drive.prompt', sessionContinueCancel: 'drive.prompt', sessionContinuationDismiss: 'drive.prompt',
   stopSession: 'drive.prompt', stopBackgroundTasks: 'drive.prompt', mcpTaskCancel: 'drive.prompt', mcpTaskAnswer: 'drive.prompt', integrationResourceWatchStop: 'drive.prompt', continueSetupLocally: 'drive.prompt', resetSession: 'drive.prompt', 
-  cancelQueuedPrompt: 'drive.prompt', editQueuedPrompt: 'drive.prompt', sessionQueue: 'drive.prompt', sessionQueueChange: 'drive.prompt',
+  editQueuedPrompt: 'drive.prompt', sessionQueue: 'drive.prompt', sessionQueueChange: 'drive.prompt',
   presenceSetComposing: 'drive.prompt', writePlanFile: 'drive.prompt', sessionSuggestionDecide: 'drive.prompt',
   sessionSuggest: 'drive.propose', sessionSuggestionWithdraw: 'drive.propose',
   respondPermission: 'drive.approve', respondQuestion: 'drive.approve', secretRequestAnswer: 'drive.approve', decideSessionPlan: 'drive.approve', decidePendingPlan: 'drive.approve', answerSessionRequest: 'drive.approve',
@@ -444,10 +438,6 @@ export function permissionOf(method: RpcMethod): Permission | null {
 
 export function resourceActionPathOf(method: ResourceMethod): ResourceActionPath {
   return RESOURCE_ACTION_OF_METHOD[method]
-}
-
-export function resourceActionOf(resource: Pick<ResourceRef, 'kind'>, action: ResourceActionPath): ResourceAction {
-  return `${resource.kind}.${action}`
 }
 
 export function permissionsAllow(held: readonly string[], permission: string): boolean {

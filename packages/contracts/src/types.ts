@@ -72,7 +72,6 @@ export interface HostCapabilities {
   gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
-  sessionComposer?: { sideChatCommands: boolean }
   attachUpload?: boolean
   pastedSecretFiles?: boolean
   vaultSecretFiles?: boolean
@@ -121,30 +120,17 @@ export type SetupAgent = 'claude' | 'codex' | 'agy'
 export const SETUP_AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', agy: 'Google Antigravity' } as const satisfies Record<SetupAgent, string>
 export type SetupStreamStep =
   | 'install-claude' | 'install-codex' | 'install-agy' | 'install-git' | 'install-gh' | 'clone'
-export type SetupStepStatus = 'running' | 'done' | 'failed'
 
 export interface SetupLogEvent {
   step: SetupStreamStep
   line: string
 }
 
-export interface SetupStatusEvent {
-  step: SetupStreamStep
-  status: SetupStepStatus
-  error?: string
-}
-
 export interface SetupStepResult {
   step: SetupStreamStep
-  status: Exclude<SetupStepStatus, 'running'>
+  status: 'done' | 'failed'
   error?: string
   providerUpdate?: import('./host-update-types').ProviderUpdateOperation
-}
-
-export interface SetupAgentAuthCheckResult {
-  agent: SetupAgent
-  installed: boolean
-  authenticated: boolean | null
 }
 
 export interface SetupGithubRepo {
@@ -209,11 +195,6 @@ export interface IgnoredProjectFiles {
 export interface WorktreeIncludeChange {
   path: string
   included: boolean
-}
-
-export interface SetupSyncProjectRequest {
-  path: string
-  cloneUrl: string
 }
 
 export interface SetupAdoptProjectResult {
@@ -953,10 +934,6 @@ export interface Session {
   titleCustom: boolean
 }
 
-export interface PinnedSessionManifest {
-  sessions: Record<string, PinnedSession>
-}
-
 export interface PinnedSession {
   sessionId: string
   serverId?: string
@@ -1504,7 +1481,6 @@ export type NormalizedEvent =
   | { type: 'goal_updated'; goal: ThreadGoal }
   | { type: 'goal_cleared'; threadId: string }
   | { type: 'status_change'; status: SessionStatus; oldStatus: SessionStatus }
-  | { type: 'plan_rejected'; planToolUseId: string }
   | { type: 'permission_mode_changed'; permissionMode: PermissionMode }
   | { type: 'work_created'; workId: string; title: string; docType: WorkType; content: string; organizationId?: string | null }
   | { type: 'work_updated'; toolId?: string; workId: string; title: string; docType: WorkType; content: string; updatedAt: string; contentVersion?: number; organizationId?: string | null; layout?: import('./artifact-page').ArtifactLayout }
@@ -1663,14 +1639,12 @@ export interface BackendSession {
   sessionId: string
   agentSessionId: string | null
   backendId: AgentId
-  handoffFrom?: SessionHandoffLineage
   status: SessionStatus
   hasPendingInput?: boolean
   pendingInputEvents: NormalizedEvent[]
   runInput?: SessionRunInput
   gitContext?: GitCheckout
   lastActivityAt: number
-  promptCount: number
 }
 
 export interface RuntimeSessionInfo {
@@ -1679,7 +1653,6 @@ export interface RuntimeSessionInfo {
   status: SessionStatus
   queuedPrompts: QueuedPromptSnapshot[]
   rateLimitInfo: RateLimitInfo | null
-  handoffFrom?: SessionHandoffLineage
   backgroundTaskIds?: string[]
   backgroundTasks?: BackgroundTask[]
   backgroundWorkRunning?: boolean
@@ -1717,7 +1690,6 @@ export interface SessionProviderSwitchResult {
   fromProvider: AgentId
   fromSessionId: string
   restoredSessionId?: string
-  handoffFrom?: SessionHandoffLineage
 }
 
 export interface AcceptPlanRequest {
@@ -2474,16 +2446,6 @@ export interface PluginCommandsResult {
 }
 
 
-export type SkillState = 'pending' | 'downloading' | 'validating' | 'installed' | 'failed' | 'skipped'
-
-export interface SkillStatus {
-  name: string
-  state: SkillState
-  error?: string
-  reason?: 'up-to-date' | 'user-managed'
-}
-
-
 export interface RemoteSkill {
   id: string
   name: string
@@ -2657,11 +2619,6 @@ export interface AutomationRun {
 }
 
 export type AutomationRunPoint = Pick<AutomationRun, 'id' | 'automationId' | 'startedAt' | 'finishedAt' | 'status' | 'queued'>
-
-export interface AutomationsManifest {
-  version: 1
-  automations: Record<string, Automation>
-}
 
 export type AutomationsChangedEvent =
   | { kind: 'saved'; automation: Automation }

@@ -32,7 +32,6 @@ const prFactRpcs = new Set([
   'prListReviewerCandidates',
   'prInterdiff',
   'prChecks',
-  'prGuideMetadata',
   'prUpdate',
   'prUpdateLifecycle',
   'prMerge',
@@ -44,7 +43,6 @@ const prFactRpcs = new Set([
   'prAddIssueComment',
   'prDeleteIssueComment',
   'prSubmitReview',
-  'prGenerateGuides',
 ])
 
 

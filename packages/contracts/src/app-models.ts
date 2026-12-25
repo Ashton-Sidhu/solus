@@ -97,12 +97,6 @@ export function isFinishedModelCall(status: AppModelCallState): boolean {
 }
 
 
-export const appModelCallsRequestSchema = appRequestSchema.extend({
-  status: z.enum(APP_MODEL_CALL_STATES).optional(),
-  limit: z.number().int().min(1).max(500).optional(),
-})
-export type AppModelCallsRequest = z.infer<typeof appModelCallsRequestSchema>
-
 export const appModelCallRequestSchema = appRequestSchema.extend({ callId: z.string().min(1) })
 export type AppModelCallRequest = z.infer<typeof appModelCallRequestSchema>
 

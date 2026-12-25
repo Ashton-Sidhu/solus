@@ -294,10 +294,6 @@ function workspaceWindow(): BrowserWindow | null {
   return isLive(mainWindow) ? mainWindow : null
 }
 
-function isAppVisible(): boolean {
-  return (isLive(mainWindow) && mainWindow.isVisible()) || sessionWindows.isAnyVisible
-}
-
 function focusMainWindow(): void {
   if (!isLive(mainWindow)) return
   desktopPlatform.bringToFront(app, mainWindow)
@@ -831,16 +827,11 @@ app.whenReady().then(async () => {
     registerLinkScheme()
 
     const windowDeps: WindowDeps | undefined = isHeadless ? undefined : {
-      isAppVisible,
       getAppGlobalShortcuts: () => currentAppShortcuts,
       setAppGlobalShortcuts: (shortcuts) => {
         const result = applyAppGlobalShortcuts(shortcuts)
         saveAppShortcuts(shortcuts)
         return result
-      },
-      restartApp: () => {
-        app.relaunch()
-        app.exit(0)
       },
     }
 

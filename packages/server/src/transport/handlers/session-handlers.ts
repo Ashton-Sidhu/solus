@@ -13,11 +13,9 @@ import { isInstanceProvider } from '@solus/contracts/provider-instances'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { randomUUID } from 'crypto'
 import { homedir } from 'os'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync } from 'fs'
 import { isDispatchClone } from '../../project-config/dispatch-checkouts'
 import { basename, join, isAbsolute } from 'path'
-import { execFile } from 'child_process'
-import { promisify } from 'util'
 import { z } from 'zod'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { compactSession } from '../../execution/sessions/session-compaction'
@@ -37,11 +35,11 @@ import { forkSessionFromResponse, mayFork, responseForkStart } from '../../execu
 import { sessionReadsFor } from './session-reads'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { AGENT_BIN } from '@solus/contracts/types'
-import { configuredAntigravityPath, resolveHostAntigravity, agentExecutables, findOnPath, launchProcess, warmCliPath } from '../../cli-env'
+import { configuredAntigravityPath, resolveHostAntigravity, agentExecutables, findOnPath, warmCliPath } from '../../cli-env'
 import { seatMetadata, type CatalogSeats } from '../../execution/agents/reported-models'
 import { antigravityRuntimeRefusal } from '../../updates/antigravity-software-adapter'
 import { createLogger } from '../../logger'
-import { appVersion, resolveHomePath, solusDir } from '../../platform/paths'
+import { appVersion, resolveHomePath } from '../../platform/paths'
 import { warmFinder } from '../../files/file-finder'
 import type { SolusServer } from '../server'
 import type { HandlerCtx } from '../server'
@@ -65,7 +63,6 @@ import { promptImageRefSchema } from '../../data/assets/attachment-store'
 import { receiveSessionProject } from './project-handlers'
 
 const log = createLogger('main', 'session-handlers')
-const execFileAsync = promisify(execFile)
 
 const imageRefsSchema = z.array(promptImageRefSchema).optional()
 const permissionFeedbackSchema = z.string().trim().min(1).optional()
@@ -113,106 +110,11 @@ export interface SessionDeps {
   onResponseForkCreated?(sessionId: string): void
 }
 
-const _agentBinaryCache = new Map<AgentId, string | null>()
-
-
-
-const SOLUS_DIR = solusDir()
-const AGENT_BINARIES_FILE = join(SOLUS_DIR, 'agent-binaries.json')
-type PersistedAgentBinaries = Partial<Record<AgentId, string | null>>
-const persistedAgentBinariesSchema = z.object({
-  'claude-code': z.string().nullable().optional(),
-  codex: z.string().nullable().optional(),
-  opencode: z.string().nullable().optional(),
-}).strict()
-let _persistedBinaries: PersistedAgentBinaries | null = null
-
-function loadPersistedBinaries(): PersistedAgentBinaries {
-  if (_persistedBinaries) return _persistedBinaries
-  try {
-    _persistedBinaries = persistedAgentBinariesSchema.parse(JSON.parse(readFileSync(AGENT_BINARIES_FILE, 'utf8')))
-  } catch {
-    _persistedBinaries = {}
-  }
-  return _persistedBinaries
-}
-
-export function invalidateAgentBinaries(): void {
-  _agentBinaryCache.clear()
-  _persistedBinaries = {}
-  savePersistedBinaries()
-}
-
-function savePersistedBinaries(): void {
-  try {
-    mkdirSync(SOLUS_DIR, { recursive: true })
-    writeFileSync(AGENT_BINARIES_FILE, JSON.stringify(_persistedBinaries ?? {}))
-  } catch (err) {
-    log.warn('agent_binaries_persist_failed', { error: String(err) })
-  }
-}
-
-async function probeAgentBinary(agentId: AgentId): Promise<string | null> {
-  const bin = AGENT_BIN[agentId]
-  if (!bin) return null
-  const path = await warmCliPath()
-  if (process.platform === 'win32') return findOnPath(bin, path)
-  try {
-    const run = launchProcess('which', [bin])
-    const { stdout } = await execFileAsync(run.file, run.args, { encoding: 'utf8', env: run.env, timeout: 3000 })
-    const result = stdout.trim()
-    if (result) {
-      log.info('agent_binary_which_hit', { agentId, bin, result })
-      return result
-    }
-    log.warn('agent_binary_which_empty', { agentId, bin, path })
-  } catch (err) {
-    log.warn('agent_binary_which_failed', { agentId, bin, path, error: String(err) })
-  }
-  const scanned = findOnPath(bin, path)
-  log.info('agent_binary_path_scan', { agentId, bin, result: scanned ?? null })
-  return scanned
-}
-
 async function resolveAgentBinary(agentId: AgentId): Promise<string | null> {
   const bin = AGENT_BIN[agentId]
+  if (!bin) return null
   if (bin === 'agy') return resolveHostAntigravity()
-  if (bin === 'claude' || bin === 'codex') {
-    const selected = findOnPath(bin, await warmCliPath())
-    if (selected) {
-      _agentBinaryCache.set(agentId, selected)
-      return selected
-    }
-  }
-  const cached = _agentBinaryCache.get(agentId)
-  if (cached !== undefined) {
-    log.info('agent_binary_memory_cache_hit', { agentId, path: cached ?? null })
-    return cached
-  }
-
-  const persisted = loadPersistedBinaries()
-  const persistedPath = persisted[agentId]
-  if (persistedPath && existsSync(persistedPath)) {
-    _agentBinaryCache.set(agentId, persistedPath)
-    log.info('agent_binary_persisted_cache_hit', { agentId, path: persistedPath })
-    void probeAgentBinary(agentId).then((fresh) => {
-      if (persisted === _persistedBinaries && fresh && fresh !== persistedPath) {
-        _agentBinaryCache.set(agentId, fresh)
-        persisted[agentId] = fresh
-        savePersistedBinaries()
-      }
-    })
-    return persistedPath
-  }
-
-  log.info('agent_binary_cache_miss', { agentId, persistedPath: persistedPath ?? null })
-  const result = await probeAgentBinary(agentId)
-  if (persisted === _persistedBinaries && result) {
-    _agentBinaryCache.set(agentId, result)
-    persisted[agentId] = result
-    savePersistedBinaries()
-  }
-  return result
+  return findOnPath(bin, await warmCliPath())
 }
 
 function managedRuntimeRefusal(provider: AgentId, binaryPath: string | null): string | null {
@@ -583,18 +485,6 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     }
   }
 
-  server.register('bindRuntimeSession', async (args, handlerCtx) => {
-    const [ctx] = args
-    log.info('rpc_bind_runtime_session', {
-      sessionId: ctx.session.sessionId,
-      agentSessionId: ctx.session.agentSessionId,
-    })
-    applyMovedWorkspace(ctx)
-    resolveChat(ctx, handlerCtx.principal)
-    await claimSession(ctx.session.sessionId, handlerCtx, ctx.session.workingDirectory)
-    return sessionRuntime.watchers.bindRuntimeSession(ctx, requireClientId(handlerCtx))
-  })
-
   server.register('resetSession', (args) => {
     const [ctx] = args
     log.info('rpc_reset_session', { sessionId: ctx.session.sessionId })
@@ -740,12 +630,6 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor)
     await checkTurnPolicy(ctx)
     return sessionRuntime.scheduler.sessionQueueChange(ctx, mutation, handlerCtx.actor)
-  })
-
-  server.register('cancelQueuedPrompt', (args, handlerCtx) => {
-    const [ctx, queueId] = args
-    log.info('rpc_cancel_queued_prompt', { sessionId: ctx.session.sessionId, queueId })
-    return sessionRuntime.scheduler.cancelQueuedPrompt(ctx, queueId, handlerCtx.actor)
   })
 
   server.register('editQueuedPrompt', (args, handlerCtx) => {

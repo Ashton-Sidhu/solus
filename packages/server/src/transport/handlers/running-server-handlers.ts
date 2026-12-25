@@ -12,7 +12,6 @@ export function registerRunningServerHandlers(server: SolusServer, registry: Run
     if (!ctx.clientId) throw new Error('Running server discovery requires a connected client')
     return ctx.clientId
   }
-  server.register('runningServersList', async () => registry.list())
   server.register('runningServersWatch', async ([paths], ctx) => registry.watch(clientId(ctx), pathsSchema.parse(paths ?? []).map(resolveHomePath)))
   server.register('runningServersCheckoutRoots', async ([paths]) => registry.checkoutRoots(pathsSchema.parse(paths)))
   server.register('runningServersUnwatch', async (_args, ctx) => registry.unwatch(clientId(ctx)))

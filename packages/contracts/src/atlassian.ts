@@ -24,11 +24,6 @@ export type AtlassianApiTokenConnectResult =
   | { ok: true }
   | { ok: false; error: string }
 
-export interface AtlassianJiraProject {
-  key: string
-  name: string
-}
-
 export type AtlassianOAuthStartResult =
   | { ok: true; authUrl: string; expiresAt: number }
   | { ok: false; error: string }

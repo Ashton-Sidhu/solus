@@ -247,7 +247,7 @@ import type { HostEventMap } from '@solus/contracts/host-events'
 import type { AgentId, IpcContext } from '@solus/contracts/types'
 import { DEFAULT_SERVER_PORT, isSessionBusyStatus, projectScopeOf } from '@solus/contracts/types'
 import { registerWindowHandlers, type WindowDeps } from './transport/handlers/window-handlers'
-import { enrichAgentMetadata, invalidateAgentBinaries, registerSessionHandlers, type SessionDeps } from './transport/handlers/session-handlers'
+import { enrichAgentMetadata, registerSessionHandlers, type SessionDeps } from './transport/handlers/session-handlers'
 import { registerSessionRepositoryHandlers } from './transport/handlers/session-repository-handlers'
 import { SessionSync, SessionSyncError } from './execution/sessions/session-sync'
 import { fetchSessionBundle } from './execution/sessions/session-bundle-source'
@@ -1724,7 +1724,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('modelProfilesStatus', () => modelProfiles.status)
   const reportingBackends = () => opts.sessionRuntime.getBackendIds().map((id) => opts.sessionRuntime.backendFor(id))
   server.register('modelProfilesRefresh', async (_args, ctx) => {
-    invalidateAgentBinaries()
     const refreshed = ctx.principal.kind === 'guest' ? null : refreshSeatModels(reportingBackends(), seats, seatFor(ctx.actor))
     const [status] = await Promise.all([modelProfiles.refresh(), refreshed])
     return { ...status, agentCatalogRefreshed: true }

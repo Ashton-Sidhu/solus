@@ -15,7 +15,7 @@ import { formContainerProjects } from '../../execution/sessions/session-project-
 import { createLogger, isDebugEnabled } from '../../logger'
 import { recordOtelDuration } from '../../otel'
 import type { HandlerCtx, SolusServer } from '../server'
-import { organizationForNew, recordScopeOf } from '../../admission/principal'
+import { recordScopeOf } from '../../admission/principal'
 import { attributionOf } from '../../admission/actor'
 import { assertRpcAccess, type ResourceAccess } from '../../admission/access-policy'
 import { stampComments } from '../../annotations/stored-comments'
@@ -23,12 +23,10 @@ import { notifyAnnotationsChanged } from '../../annotations/annotation-events'
 import { getSessionMessageWindow, setSessionBranch } from '../../db/session-indexer'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import { machineSessionHome } from '../../data/sessions/session-identity'
-import { getSessionRecord, organizationOfSession, readVisibleSessionRecords, upsertSessionRecord } from '../../data/sessions/session-records'
+import { getSessionRecord, organizationOfSession, readVisibleSessionRecords } from '../../data/sessions/session-records'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { seesWholeScope } from '../../data/links/visible-links'
 import { readSessionStorage } from '../../data/sessions/session-storage'
-import { findTranscriptHistory, readTranscript, readTranscriptPage, readTranscriptMessageWindow } from '../../data/sessions/transcript-reads'
-import { isApiMode } from '../../host/api-mode'
 import { projectsVisibleTo } from './setup-handlers'
 import { generateSessionMetadata } from '../../execution/sessions/session-title'
 import { ensureBackgroundSessionTitle } from '../../execution/sessions/background-session-title'
@@ -76,7 +74,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   async function forkHistory(
     handlerCtx: HandlerCtx, sessionId: string, turnLimit: number, before?: string,
   ): Promise<ProviderHistoryPage | null> {
-    if (isApiMode() || (!needsResponseFork(sessionId) && !isResponseForkCursor(before))) return null
+    if (!needsResponseFork(sessionId) && !isResponseForkCursor(before)) return null
     const record = await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId)
     const fork = savedResponseFork(record)
     if (!record || !fork) return null
@@ -87,7 +85,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   }
 
   const historyOf = async (handlerCtx: HandlerCtx, agentId: AgentId, sessionId: string, projectPath?: string, limit?: number): Promise<WireSessionLoadMessage[]> => {
-    if (isApiMode()) return readTranscript(recordScopeOf(handlerCtx.principal), sessionId, limit)
     let page = await forkHistory(handlerCtx, sessionId, 20)
     if (!page) return projectSessionHistory(storePromptImages(await sessionRuntime.history.loadSession(agentId, sessionId, projectPath, limit)))
     const pages: SessionLoadMessage[][] = []
@@ -106,8 +103,8 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   const withRecord = async (sessionId: string, meta: SessionMeta | null, record: SessionRecord | null): Promise<SessionMeta | null> => {
     if (!meta) meta = record ? sessionMetaFromRecord(record) : null
     if (!meta) return null
-    const storage = !isApiMode() ? readSessionStorage(sessionId) : null
-    if (!isApiMode()) meta = { ...meta, head: storage?.head ?? null, syncedTurn: storage?.turnCount ?? 0, pushRefused: !!storage?.pushRefusedHead }
+    const storage = readSessionStorage(sessionId)
+    meta = { ...meta, head: storage?.head ?? null, syncedTurn: storage?.turnCount ?? 0, pushRefused: !!storage?.pushRefusedHead }
     if (!record) return meta
     const execution = await readSessionExecution(record.organizationId, sessionId, '')
     const described: SessionMeta = { ...meta, organizationId: record.organizationId, publication: record.publication, execution: execution ?? undefined }
@@ -135,14 +132,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     return { ...tree, relations: links }
   })
 
-
-  server.register('sessionRecordUpsert', async (args, ctx) => {
-    const [record] = args
-    const organizationId = organizationForNew(ctx.principal)
-    return ctx.principal.kind === 'runner'
-      ? upsertSessionRecord(organizationId, { ...record, runnerHostId: ctx.principal.hostId }, { organizationId, ownerKey: ctx.principal.ownerUserId })
-      : upsertSessionRecord(organizationId, record)
-  })
 
   server.register('listRecentProjects', async (_args, ctx) => {
     const t0 = Date.now()
@@ -198,8 +187,8 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     }
   })
 
-  const openSessionBesidePage = (request: OpeningRequest, mirrored: boolean, handlerCtx: HandlerCtx) => {
-    if (!request.openSession || request.before || request.throughEntryId || request.find || mirrored) return null
+  const openSessionBesidePage = (request: OpeningRequest, handlerCtx: HandlerCtx) => {
+    if (!request.openSession || request.before || request.throughEntryId || request.find) return null
     const { sessionId } = request
     const description = server.handle('describeSession', [sessionId], handlerCtx)
     const watchedAt = Date.now()
@@ -228,10 +217,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   server.register('loadSessionPage', async ([input], handlerCtx) => {
     const startedAt = Date.now()
     const request = sessionHistoryPageRequestSchema.parse(input)
-    const mirrored = isApiMode()
-    const readsLocalImages = !!request.replyLayout && !mirrored
+    const readsLocalImages = !!request.replyLayout
       && await assertRpcAccess('assetCreateUrl', handlerCtx.principal).then(() => true, () => false)
-    const opening = openSessionBesidePage(request, mirrored, handlerCtx)
+    const opening = openSessionBesidePage(request, handlerCtx)
     const finishPage = (page: SessionHistoryPage) => opening ? opening.complete(page) : Promise.resolve(page)
     const turnLeftOut = opening ? opening.runningTurnStartedAt() : undefined
     void turnLeftOut?.catch(() => {})
@@ -240,16 +228,13 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const cursor = readActivityPageCursor(request.before)
       const readProfile: HistoryReadProfile = { lineageMs: 0, providerMs: 0, sendersMs: 0 }
       let runningTurnStartedAt: number | undefined
-      const scope = recordScopeOf(handlerCtx.principal)
       const read = async (before: string | undefined, turnLimit = request.turnLimit) => {
-        if (mirrored) return readTranscriptPage(scope, request.sessionId, turnLimit, before)
         const page = await forkHistory(handlerCtx, request.sessionId, turnLimit, before)
           ?? await sessionRuntime.history.loadSessionPage({ ...request, before, turnLimit }, readProfile, turnLeftOut)
         runningTurnStartedAt ??= page.runningTurnStartedAt
         return page
       }
       const readFind = async (find: NonNullable<SessionHistoryPageRequest['find']>) => {
-        if (mirrored) return findTranscriptHistory(scope, request.sessionId, find, cursor.before)
         const forked = needsResponseFork(request.sessionId)
         const direct = forked ? undefined : await sessionRuntime.history.findSessionHistory(request, find, cursor.before)
         return direct ?? readHistoryFind(
@@ -271,12 +256,12 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const activityReadAt = performance.now()
       const prepared = await prepareHistoryPageResponse({
         manifests,
-        providerKey: mirrored ? 'mirror' : request.provider,
+        providerKey: request.provider,
         request: find ? { ...request, knownHistoryBlocks: undefined } : request,
         cursorAt: until,
         source,
         activity,
-        projectSource: mirrored ? undefined : projectHostPage,
+        projectSource: projectHostPage,
         exchangeProgress,
         localImages: readsLocalImages ? { projectPath: request.projectPath } : undefined,
       })
@@ -318,7 +303,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       projectPath: z.string().max(16384).optional(),
       before: z.string().max(16384).optional(),
     }).strict().parse(input)
-    if (isApiMode()) throw new Error('Connect to the session host to read provider child history.')
     const page = await sessionRuntime.history.loadSessionSubagent(request)
     return {
       messages: deferSessionToolInputs(projectSessionHistory(storePromptImages(page.messages))),
@@ -372,9 +356,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   server.register('loadSessionMessageWindow', async (args, ctx) => {
     const [request] = args
     try {
-      return isApiMode()
-        ? await readTranscriptMessageWindow(recordScopeOf(ctx.principal), request)
-        : getSessionMessageWindow(request.sessionId, request.messageId, request.radius, request.target)
+      return getSessionMessageWindow(request.sessionId, request.messageId, request.radius, request.target)
     } catch (err) {
       log.error('load_session_message_window_failed', { error: String(err), sessionId: request.sessionId })
       return { messages: [], hiddenBefore: 0, hiddenAfter: 0 }

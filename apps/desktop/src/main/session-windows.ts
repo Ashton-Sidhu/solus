@@ -35,10 +35,6 @@ export class SessionWindows {
     return this.all().includes(window)
   }
 
-  get isAnyVisible(): boolean {
-    return this.all().some((window) => window.isVisible())
-  }
-
   get focused(): BrowserWindow | null {
     return this.all().find((window) => window.isFocused()) ?? null
   }

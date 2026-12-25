@@ -35,9 +35,7 @@ export interface WsTransportOptions {
   sessionToken?: () => string
   grants?: GrantSource
   guest?: GuestCredential
-  onStatusChange?: (status: ConnectionStatus, attempt: number) => void
   onSessionTokenRefreshed?: (sessionToken: string, previous: string) => void | Promise<void>
-  onAuthFailed?: () => void
   verifyConnectedHost?: () => Promise<boolean>
   proveRoute?: (serverUrl: string) => Promise<boolean> | null
   onDialOutcome?: (outcome: DialOutcome) => void
@@ -125,8 +123,6 @@ export class WsTransport {
   private requests = new Map<string, RequestEntry>()
   private onResetCallback: (() => void) | null = null
   private status: ConnectionStatus = 'disconnected'
-  private lastNotifiedAttempt = 0
-  private attempt = 0
   private destroyed = false
   private closedReason: TransportDisconnectedError = new TransportDisconnectedError()
   private blocked = false
@@ -197,7 +193,6 @@ export class WsTransport {
     if (this.blocked) {
       this.blocked = false
       this.authRefreshAttempted = false
-      this.attempt = 0
     }
     if (!this.isConnected) {
       this.setStatus(this.hasOpened ? 'reconnecting' : 'connecting')
@@ -522,7 +517,6 @@ export class WsTransport {
     for (const event of this.pendingHostEvents.splice(0)) this.events.receive(event)
     const shouldReset = this.hasOpened && !this.recovered
     this.hasOpened = true
-    this.attempt = 0
     this.setStatus('connected')
     this.logConnection('socket opened', {
       recovered: this.recovered,
@@ -688,21 +682,10 @@ export class WsTransport {
     this.setStatus('blocked')
     this.rejectAllRequests()
     this.opts.onDialOutcome?.({ kind: 'auth-blocked' })
-    this.opts.onAuthFailed?.()
-  }
-
-  reconnectNow(): void {
-    if (this.destroyed || this.blocked) return
-    this.hangUp('reconnect now')
-    this.setStatus(this.hasOpened ? 'reconnecting' : 'connecting')
-    this.dialSocket()
   }
 
   private setStatus(status: ConnectionStatus): void {
-    if (this.status === status && this.lastNotifiedAttempt === this.attempt) return
     this.status = status
-    this.lastNotifiedAttempt = this.attempt
-    this.opts.onStatusChange?.(status, this.attempt)
   }
 
   private pendingRequestSummary(): Array<{ id: string; method: RpcInvokeMethod; state: RequestEntry['state']; ageMs: number }> {

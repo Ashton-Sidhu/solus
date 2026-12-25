@@ -24,7 +24,7 @@ import type { HostCpuProfile, HostDiagnostics, HostLoad, HostResources, HostTele
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
-import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, RuntimeSessionInfo, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordUpsert, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupAgentAuthCheckResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupSyncProjectRequest, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
+import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrListRevision, PrListStat, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSummary, IssueUpdatePatch } from './task-types'
@@ -38,7 +38,7 @@ import type { ProjectRepository, ProjectSetUpRequest, ProjectSetUpResult, Shared
 import type { Project, ProjectFolderScan, ProjectListOptions, ProjectMemberFolder, ProjectMemberFoldersRead, SessionFolder, TaskFolder } from './projects'
 import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport, ReplyHtmlLayout, ReplyVisualLayoutRequest } from './session-history'
 import type { AttentionEntry } from './attention-types'
-import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideMetadata, PrGuideMetadataRequest, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
+import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
 import type { PrChecksSnapshot } from './checks-rpc-types'
 import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult, SessionAttachmentUrlRequest } from './rpc'
 import type { MetricsNlCompileResult, MetricsQueryResult, MetricsQuerySpec, MetricsSchema, MetricsSessionSummary, MetricsSqlValidation, MetricsTurnFilter, MetricsTurnPageRequest, MetricsTurnPageResult, MetricsTurnListingSummary, MetricsTurnTrace, MetricsValue, SavedMetricsQuery, TurnFlag, TurnFlagKind } from './observability-types'
@@ -46,8 +46,8 @@ import type { SystemAlert, SystemAlertTarget } from './notifications'
 import type { ShareDialogLog } from './sharing'
 import type { NotificationCount, NotificationEvents, NotificationEventsRequest, NotificationListRequest, NotificationPage, NotificationRunAction, NotificationRunActionResult, NotificationSetDone, NotificationSetRead, NotificationStateResult, NotificationsCapability } from './notifications'
 import type { BrowserAnnotateOp, BrowserAnnotationState, BrowserAnnotationTool, BrowserAppearance, BrowserBasicAuthAnswer, BrowserDialogAnswer, BrowserPageDialog, BrowserCaptureRequest, BrowserCaptureAttachment, BrowserCloseResult, BrowserCookieImportRequest, BrowserCookieImportResult, BrowserCookieSourceScan, BrowserDetachReason, BrowserDiscoveredTarget, BrowserEvidence, BrowserEvidenceOptions, BrowserFrameCaps, BrowserInteractOp, BrowserInteractResult, BrowserNavigateOp, BrowserOpenRequest, BrowserPage, BrowserProfileSet, BrowserRecordingResult, BrowserRecordingState, BrowserRecordingStopRequest, BrowserSnapshot, BrowserSnapshotOptions, BrowserSurfaceReport, BrowserViewportRequest } from './browser-types'
-import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceSigningTeam, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest } from './device-types'
-import type { AtlassianApiTokenConnectResult, AtlassianApiTokenInput, AtlassianJiraProject, AtlassianOAuthStartResult, AtlassianStatus } from './atlassian'
+import type { DeviceActionRequest, DeviceHostConfig, DeviceBuild, DeviceInstallRequest, DeviceProjectInfo, DeviceRun, DeviceRunLog, DeviceRunStartRequest, DeviceCloseRequest, DeviceConfigureRequest, DeviceControlRequest, DeviceControlResult, DeviceDetail, DeviceHostTestResult, DeviceOpenRequest, DevicePreview, DeviceScreenshotRequest, DeviceScreenshotResult, DeviceShutdownRequest, DeviceState, DeviceStreamUrl, DeviceTarget, DeviceToolUpdateRequest } from './device-types'
+import type { AtlassianApiTokenConnectResult, AtlassianApiTokenInput, AtlassianOAuthStartResult, AtlassianStatus } from './atlassian'
 import type { AtlassianCliSetup, AtlassianCliSetupRequest } from './atlassian-cli'
 import type { McpAppCallRequest, McpAppLiveDocument, McpAppLiveRequest, McpAppModelContextRequest, McpAppRequest, McpAppResourceRequest, McpAppSnapshot, McpAppToolInfo, McpAppToolRequest } from './mcp-apps'
 import type {
@@ -56,7 +56,7 @@ import type {
   AppDeployPreflight, AppDeployPreflightRequest, AppScheduleCalendar, AppScheduleCalendarRequest, AppScheduleRequest, AppScheduleSetRequest, AppScheduleView, AppSecretSetRequest, AppSessionLink, AppSessionRequest, AppSignalActionRequest, AppSignalActionSaveRequest,
   AppSignalOccurrence, AppSignalOccurrencesRequest, AppSignalView, AppState, AppSummary, AppUi, AppIcon, AppVersionDiff, AppVersionRequest, AppVersionView, AppWebhookRequest, AppWebhookView,
 } from './apps'
-import type { AppModelCallRequest, AppModelCallView, AppModelCallsRequest } from './app-models'
+import type { AppModelCallRequest, AppModelCallView } from './app-models'
 import type {
   AppContainerAddress,
   AppContainerLogsRequest,
@@ -278,8 +278,6 @@ export interface SolusAPI {
   sessionSuggest(ctx: IpcContext, request: SessionSuggestRequest): Promise<SessionSuggestion>
   sessionSuggestionWithdraw(ctx: IpcContext, suggestionId: string): Promise<boolean>
   sessionSuggestionDecide(ctx: IpcContext, suggestionId: string, decision: SuggestionDecision): Promise<boolean>
-  saveFileDialog(defaultName: string, content: string): Promise<string | null>
-  openExternal(url: string, options?: { hideAppAfterOpen?: boolean }): Promise<boolean>
   openInFileManager(path: string): Promise<boolean>
   openDesktopFile(path: string, action: 'open' | 'reveal'): Promise<boolean>
   openWorkspaceTarget(request: OpenWorkspaceTargetRequest): Promise<boolean>
@@ -339,9 +337,7 @@ export interface SolusAPI {
   writePlanFile(filePath: string, content: string, ctx?: IpcContext): Promise<{ ok: boolean; error?: string }>
   respondQuestion(ctx: IpcContext, askingSessionId: string, questionId: string, answers: Record<string, string>): Promise<boolean>
   rateLimitDecision(ctx: IpcContext, action: RateLimitDecisionAction): Promise<boolean>
-  cancelQueuedPrompt(ctx: IpcContext, queueId: string): Promise<boolean>
   editQueuedPrompt(ctx: IpcContext, queueId: string, text: string): Promise<boolean>
-  bindRuntimeSession(ctx: IpcContext): Promise<RuntimeSessionInfo | null>
   resetSession(ctx: IpcContext): Promise<void>
   acceptPlan(ctx: IpcContext, request: AcceptPlanRequest): Promise<AcceptPlanResult>
   sessionRecordList(filter?: SessionRecordListFilter, onFirstPage?: (page: SessionRecordList) => void): Promise<SessionRecordList>
@@ -355,7 +351,6 @@ export interface SolusAPI {
   sessionPullRequests(sessionId: string): Promise<SessionPullRequestState>
   sessionPullRequestPut(sessionId: string, url: string): Promise<void>
   sessionPullRequestDelete(sessionId: string, pullRequest: { repository: string; number: number }): Promise<void>
-  sessionRecordUpsert(record: SessionRecordUpsert): Promise<SessionRecord>
   projectList(options?: ProjectListOptions): Promise<Project[]>
   projectSave(project: Project): Promise<Project>
   projectMemberFolders(projectId: string): Promise<ProjectMemberFoldersRead>
@@ -422,7 +417,6 @@ export interface SolusAPI {
   atlassianCancelOAuth(): Promise<void>
   atlassianConnectApiToken(input: AtlassianApiTokenInput): Promise<AtlassianApiTokenConnectResult>
   atlassianDisconnect(): Promise<void>
-  atlassianJiraProjects(): Promise<AtlassianJiraProject[]>
   connectionsGetServerInfo(): Promise<ConnectionsServerInfo>
   connectionsListEndpoints(): Promise<Array<{ kind: 'loopback' | 'lan' | 'tailnet'; label: string; host: string; port: number }>>
   connectionsGeneratePairToken(): Promise<{ token: string; code: string; expiresAt: number }>
@@ -569,7 +563,6 @@ export interface SolusAPI {
   appSignalActionDelete(request: AppSignalActionRequest): Promise<AppSignalView[]>
   appFiles(request: AppRequest): Promise<AppFileView[]>
   appFileRemove(request: AppFileRequest): Promise<AppFileView[]>
-  appModelCalls(request: AppModelCallsRequest): Promise<AppModelCallView[]>
   appModelCallRead(request: AppModelCallRequest): Promise<AppModelCallView | null>
   appModelCallCancel(request: AppModelCallRequest): Promise<AppModelCallView>
   integrationList(): Promise<Integration[]>
@@ -636,10 +629,8 @@ export interface SolusAPI {
   discoverServers(): Promise<DiscoveredServer[]>
   setProjectsBaseDirectory(path: string): Promise<Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet'>>
   setupInstallAgentCli(args: { agent: SetupAgent; installation?: 'native' | 'existing' }): Promise<SetupStepResult>
-  setupCheckAgentAuth(args: { agent: SetupAgent }): Promise<SetupAgentAuthCheckResult>
   setupListGithubRepos(): Promise<SetupGithubReposResult>
   setupCloneProject(args: SetupCloneProjectRequest): Promise<SetupCloneProjectResult>
-  setupSyncProject(args: SetupSyncProjectRequest): Promise<SetupAdoptProjectResult>
   setupAdoptProject(args: { path: string; cloneUrl?: string }): Promise<SetupAdoptProjectResult>
   setupCreateProject(args: { name: string; parent?: string }): Promise<SetupAdoptProjectResult>
   setupHostReadiness(): Promise<HostReadiness>
@@ -698,7 +689,6 @@ export interface SolusAPI {
   prFilterOptions(ctx: IpcContext, field: PrFilterField, query: string): Promise<PrFilterChoice[]>
   prSetInterest(repo: RepoRef, interests: PrInterest[], checkout?: IpcContext): Promise<PrSyncChange>
   prRepository(ctx: IpcContext): Promise<RepoRef>
-  prGuideMetadata(ctx: IpcContext, request: PrGuideMetadataRequest): Promise<PrGuideMetadata | null>
   prOpenReview(pr: PrRef): Promise<PrReviewTarget>
   prGetDiff(request: PrDiffRequest): Promise<PrDiffSlice>
   prGetDiffFileContents(request: PrDiffFileContentsRequest): Promise<PrDiffFileContents>
@@ -730,7 +720,6 @@ export interface SolusAPI {
   prReplyThread(pr: PrRef, threadId: string, body: string): Promise<ReviewComment>
   prResolveThread(pr: PrRef, threadId: string): Promise<void>
   prUnresolveThread(pr: PrRef, threadId: string): Promise<void>
-  prGenerateGuides(ctx: IpcContext, numbers: number[]): Promise<void>
   prRefresh(repo: RepoRef): Promise<void>
   prMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PrMergeResult>
   prEnableAutoMerge(pr: PrRef, method: MergeMethod, expectedHeadSha: string): Promise<PullRequest>
@@ -755,8 +744,6 @@ export interface SolusAPI {
 
   hostResources(): Promise<HostResources>
   hostLoadWatch(): Promise<HostLoad>
-  hostLoadUnwatch(): Promise<void>
-  runningServersList(): Promise<RunningServer[]>
   runningServersWatch(checkoutPaths?: string[]): Promise<RunningServer[]>
   runningServersCheckoutRoots(paths: string[]): Promise<{ path: string; root: string | null }[]>
   runningServersUnwatch(): Promise<void>
@@ -960,10 +947,8 @@ export interface SolusAPI {
   resolveDispatchHistoryRoots(repoKeys: string[]): Promise<DispatchHistoryRoot[]>
   deleteProject(projectPath: string): Promise<void>
   untrackProject(projectPath: string): Promise<void>
-  isVisible(ctx?: IpcContext): Promise<boolean>
   getAppGlobalShortcuts(): Promise<AppGlobalShortcuts>
   setAppGlobalShortcuts(shortcuts: AppGlobalShortcuts): Promise<SetAppGlobalShortcutsResult>
-  restartApp(): Promise<void>
   getPlatform(): string
   getLocalConnection(): Promise<LocalConnectionInfo | null>
 
@@ -1035,7 +1020,6 @@ export interface SolusAPI {
   deviceInstall(request: DeviceInstallRequest): Promise<DeviceBuild>
   deviceBuildRemove(buildId: string): Promise<void>
   deviceProjectDetect(projectPath: string): Promise<DeviceProjectInfo>
-  deviceSigningTeams(): Promise<DeviceSigningTeam[]>
   deviceRunStart(request: DeviceRunStartRequest): Promise<DeviceRun>
   deviceRunCancel(runId: string): Promise<void>
   deviceRunLog(runId: string): Promise<DeviceRunLog>
@@ -1146,7 +1130,6 @@ export interface NativeSolusAPI {
   accountSignIn(): Promise<SignInEnd>
   accountCancelSignIn(): void
   accountSignOut(): Promise<void>
-  accountRetryVerify(): Promise<void>
   onAccountStateChange(callback: (state: AccountState) => void): () => void
   cloudAddress(): Promise<CloudAddressState>
   setCloudAddress(address: string | null): Promise<CloudAddressChange>

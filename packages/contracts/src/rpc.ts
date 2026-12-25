@@ -88,10 +88,8 @@ export type SessionPrepareResult =
 
 export const RPC_INVOKE_METHODS = [
   'start',
-  'isVisible',
   'getAppGlobalShortcuts',
   'setAppGlobalShortcuts',
-  'restartApp',
   'serverGetCapabilities',
 
   'watchSession',
@@ -127,7 +125,6 @@ export const RPC_INVOKE_METHODS = [
   'respondPermission',
   'respondQuestion',
   'rateLimitDecision',
-  'cancelQueuedPrompt',
   'editQueuedPrompt',
   'sessionQueue',
   'sessionQueueChange',
@@ -137,8 +134,6 @@ export const RPC_INVOKE_METHODS = [
   'sessionSuggestionDecide',
   'writePlanFile',
 
-  'saveFileDialog',
-  'openExternal',
   'openInFileManager',
   'openDesktopFile',
   'openWorkspaceTarget',
@@ -186,8 +181,6 @@ export const RPC_INVOKE_METHODS = [
   'codeIntelInstall',
   'codeIntelReindex',
 
-  'bindRuntimeSession',
-  'sessionRecordUpsert',
   'sessionDirectoryOpen',
   'sessionShellOpen',
   'projectList',
@@ -457,10 +450,8 @@ export const RPC_INVOKE_METHODS = [
   'discoverServers',
   'setProjectsBaseDirectory',
   'setupInstallAgentCli',
-  'setupCheckAgentAuth',
   'setupListGithubRepos',
   'setupCloneProject',
-  'setupSyncProject',
   'setupAdoptProject',
   'setupCreateProject',
   'setupHostReadiness',
@@ -517,7 +508,6 @@ export const RPC_INVOKE_METHODS = [
   'atlassianCancelOAuth',
   'atlassianConnectApiToken',
   'atlassianDisconnect',
-  'atlassianJiraProjects',
 
   'providerStatus',
   'providerConnect',
@@ -533,7 +523,6 @@ export const RPC_INVOKE_METHODS = [
   'prFilterOptions',
   'prSetInterest',
   'prRepository',
-  'prGuideMetadata',
   'prOpenReview',
   'prGetDiff',
   'prGetDiffFileContents',
@@ -561,7 +550,6 @@ export const RPC_INVOKE_METHODS = [
   'prReplyThread',
   'prResolveThread',
   'prUnresolveThread',
-  'prGenerateGuides',
   'prMerge',
   'prEnableAutoMerge',
   'prSetMergeQueue',
@@ -705,7 +693,6 @@ export const RPC_INVOKE_METHODS = [
   'appSignalActionDelete',
   'appFiles',
   'appFileRemove',
-  'appModelCalls',
   'appModelCallRead',
   'appModelCallCancel',
   'webhookList',
@@ -736,8 +723,6 @@ export const RPC_INVOKE_METHODS = [
   'usageUnwatch',
   'hostResources',
   'hostLoadWatch',
-  'hostLoadUnwatch',
-  'runningServersList',
   'runningServersWatch',
   'runningServersCheckoutRoots',
   'runningServersUnwatch',
@@ -818,7 +803,6 @@ export const RPC_INVOKE_METHODS = [
   'deviceInstall',
   'deviceBuildRemove',
   'deviceProjectDetect',
-  'deviceSigningTeams',
   'deviceRunStart',
   'deviceRunCancel',
   'deviceRunLog',
@@ -846,7 +830,3 @@ export const RPC_INVOKE_METHODS = [
 export type RpcInvokeMethod = (typeof RPC_INVOKE_METHODS)[number]
 export type RpcMethod = RpcInvokeMethod
 
-export interface RpcEnvelope {
-  method: RpcMethod
-  args: unknown[]
-}

@@ -69,7 +69,6 @@ function sharedResourceAt(index: number): ArgLocator {
 export const RESOURCE_LOCATORS = {
   watchSession: sessionFieldAt(0, 'sessionId'),
   unwatchSession: sessionIdAt(0),
-  bindRuntimeSession: ctxAt(0),
   loadSession: sessionIdAt(0),
   loadSessionSubagent: sessionFieldAt(0, 'sessionId'),
   loadSessionPage: sessionFieldAt(0, 'sessionId'),
@@ -134,7 +133,6 @@ export const RESOURCE_LOCATORS = {
   secretStorePasted: ctxAt(0),
   secretStoreFromVault: ctxAt(0),
   rateLimitDecision: ctxAt(0),
-  cancelQueuedPrompt: ctxAt(0),
   editQueuedPrompt: ctxAt(0),
   sessionQueue: ctxAt(0),
   sessionSuggestions: ctxAt(0),
@@ -247,7 +245,7 @@ const GUEST_CHECKOUT_PERMISSIONS: ReadonlyArray<readonly [Permission, SessionAct
 export function permissionsFor(principal: Principal, managed = machineKind() === 'cloud' || isApiMode()): Permission[] {
   switch (principal.kind) {
     case 'system': return ['host']
-    case 'runner': return ['host.system']
+    case 'runner': return []
     case 'guest': return [...GUEST_PERMISSIONS]
     case 'owner': return principal.via === 'local'
       ? [managed ? 'host.local.window' : 'host.local', 'host.admin', ...PERSON_PERMISSIONS]
@@ -292,7 +290,6 @@ function refusedPermission(name: string, principal: Principal, permission: Permi
   const refuse = (detail: string): AccessRefusal => ({ code: 'FORBIDDEN', detail })
   if (principal.kind === 'runner') return refuse(`"${name}" is not available to a runner`)
   if (principal.kind === 'guest') return refuse(`"${name}" is not available to a guest`)
-  if (permission === 'host.system') return refuse(`"${name}" is only available to the host itself`)
   if (permission.startsWith('host.local')) return refuse(`"${name}" is only available to a local connection`)
   if (permission.startsWith('host.admin')) return refuse(`"${name}" is only available to the host administrator`)
   return refuse(`"${name}" needs ${permission} on this host`)

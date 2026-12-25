@@ -17,7 +17,7 @@ import type { AtlassianCliSetupChangedEvent } from './atlassian-cli'
 import type { HostConfigSnapshot } from './host-config'
 import type { ConnectionConnectNeeded } from './connections'
 import type { AttentionEntry } from './attention-types'
-import type { ReviewGuideStatusEvent, ReviewProgressEvent, PrGuideStatusEvent, ReviewLensChangedEvent } from './review'
+import type { ReviewGuideStatusEvent, ReviewProgressEvent, ReviewLensChangedEvent } from './review'
 import type { PrSyncChange } from './providers'
 import type { AgentActivity } from './agent-activity'
 import type {
@@ -31,7 +31,6 @@ import type {
   SessionStatus,
   SessionTitleChangedEvent,
   SetupLogEvent,
-  SetupStatusEvent,
   ModelProfilesStatus,
   VoiceModelStatus,
 } from './types'
@@ -82,7 +81,6 @@ export interface HostEventMap {
   'exchange.updated': import('./session-exchange').ExchangeUpdate
   'session.statusChanged': { sessionId: string; agentSessionId: string | null; status: SessionStatus; at: number; hasPendingQuestion?: true; needsUserAction?: true; awaitingApproval?: true; delegatedRequest?: import('./session-execution').DelegatedRequest }
   'session.activityChanged': { sessionId: string; activity: AgentActivity | null; at: number }
-  'setup.statusChanged': SetupStatusEvent
   'setup.logAppended': SetupLogEvent
   'voice.modelStatusChanged': VoiceModelStatus
   'automation.changed': AutomationsChangedEvent
@@ -116,7 +114,6 @@ export interface HostEventMap {
   'workLive.awareness': WorkLiveAwarenessEvent
   'workLive.state': WorkLiveStateEvent
   'attention.snapshotChanged': { entries: AttentionEntry[] }
-  'pr.guideStatusChanged': PrGuideStatusEvent
   'usage.limitsChanged': { snapshots: AgentUsageLimits[] }
   'host.telemetry': HostTelemetryEvent
   'host.loadChanged': HostLoad
@@ -206,7 +203,6 @@ export const HOST_EVENT_DEFINITIONS = {
   'session.activityChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'What the agent does now inside a running turn changed.' },
   'session.readStateChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'The host updated the reader’s view of a session result.' },
   'session.suggestionsChanged': { owner: 'sessions', category: 'delta', recovery: 'reload', description: 'A suggestion on a session was made, sent, dismissed, or withdrawn.' },
-  'setup.statusChanged': { owner: 'setup', category: 'targeted', recovery: 'reset', description: 'A host setup step changed status.' },
   'setup.logAppended': { owner: 'setup', category: 'stream', recovery: 'reset', description: 'A host setup step appended output.' },
   'voice.modelStatusChanged': { owner: 'voice', category: 'snapshot', recovery: 'reload', description: 'The host voice model changed status.' },
   'automation.changed': { owner: 'automations', category: 'delta', recovery: 'reload', description: 'A durable automation or its run state changed.' },
@@ -240,7 +236,6 @@ export const HOST_EVENT_DEFINITIONS = {
   'workReviews.changed': { owner: 'works', category: 'delta', recovery: 'reload', description: "A work's reviewers or review decisions changed; read the review again by work id." },
   'notifications.changed': { owner: 'notifications', category: 'invalidation', recovery: 'reload', description: "The recipient's notifications changed; read the first page again." },
   'attention.snapshotChanged': { owner: 'attention', category: 'snapshot', recovery: 'reload', description: 'The bounded attention list changed.' },
-  'pr.guideStatusChanged': { owner: 'prs', category: 'delta', recovery: 'reload', description: 'A pull-request guide changed status.' },
   'usage.limitsChanged': { owner: 'usage', category: 'snapshot', recovery: 'reload', description: 'Provider subscription quota changed.' },
   'runningServers.changed': { owner: 'host', category: 'targeted', recovery: 'reset', description: 'The host running server list changed.' },
   'host.telemetry': { owner: 'host', category: 'targeted', recovery: 'reset', description: 'One read of the process tree.' },

@@ -3,7 +3,6 @@ import type { AgentId, ReasoningEffort } from './types'
 
 
 export interface ReviewContext {
-  key: string
   branch: string
   targetBranch: string
   baseSha: string
@@ -199,11 +198,6 @@ export interface ReviewGuideStatusEvent {
 
 export type PrGuideStatus = ReviewGuideStatus
 
-export interface PrGuideMetadataRequest {
-  number: number
-  headSha: string
-}
-
 export interface PrGuideStatusRequest {
   target: Extract<ReviewTarget, { kind: 'pr' }>
 }
@@ -213,13 +207,6 @@ export interface PrGuideMetadata {
   headSha: string
   generatedAt: string | null
   current: boolean
-}
-
-export interface PrGuideStatusEvent {
-  repoRoot: string
-  number: number
-  status: PrGuideStatus
-  metadata?: PrGuideMetadata
 }
 
 export interface ReviewProgressStepDef {

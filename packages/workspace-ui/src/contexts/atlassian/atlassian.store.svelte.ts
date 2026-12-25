@@ -1,4 +1,4 @@
-import type { AtlassianApiTokenInput, AtlassianJiraProject, AtlassianProduct, AtlassianStatus } from '@solus/contracts/atlassian'
+import type { AtlassianApiTokenInput, AtlassianProduct, AtlassianStatus } from '@solus/contracts/atlassian'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { localApi } from '@solus/client-core/local-api'
@@ -139,7 +139,6 @@ export class AtlassianStore {
         return false
       }
       this.awaitingBrowserServers.set(serverId, false)
-      this.jiraProjectsByServer.delete(serverId)
       await this.refreshStatus(serverId)
       return true
     } catch (e) {
@@ -164,7 +163,6 @@ export class AtlassianStore {
     try {
       await serverConnections.apiFor(serverId).atlassianDisconnect()
       this.failures.delete(serverId)
-      this.jiraProjectsByServer.delete(serverId)
       await this.refreshStatus(serverId)
     } catch (e) {
       console.error('atlassianDisconnect failed', e)
@@ -173,40 +171,6 @@ export class AtlassianStore {
 
   clearFailure(serverId: string): void {
     this.failures.delete(serverId)
-  }
-
-  jiraProjectsByServer = new SvelteMap<string, AtlassianJiraProject[]>()
-  private jiraProjectsLoadingByServer = new SvelteMap<string, boolean>()
-  private jiraProjectsErrors = new SvelteMap<string, string>()
-
-  jiraProjects(serverId: string | null | undefined): AtlassianJiraProject[] {
-    return serverId ? (this.jiraProjectsByServer.get(serverId) ?? []) : []
-  }
-
-  jiraProjectsLoading(serverId: string | null | undefined): boolean {
-    return serverId ? this.jiraProjectsLoadingByServer.get(serverId) === true : false
-  }
-
-  jiraProjectsError(serverId: string | null | undefined): string | null {
-    return serverId ? (this.jiraProjectsErrors.get(serverId) ?? null) : null
-  }
-
-  async loadJiraProjects(serverId: string): Promise<void> {
-    if (this.jiraProjectsLoading(serverId)) return
-    this.jiraProjectsLoadingByServer.set(serverId, true)
-    this.jiraProjectsErrors.delete(serverId)
-    try {
-      this.jiraProjectsByServer.set(
-        serverId,
-        await serverConnections.apiFor(serverId).atlassianJiraProjects(),
-      )
-    } catch (e) {
-      console.error('atlassianJiraProjects failed', e)
-      this.jiraProjectsErrors.set(serverId, e instanceof Error ? e.message : String(e))
-      void this.refreshStatus(serverId)
-    } finally {
-      this.jiraProjectsLoadingByServer.set(serverId, false)
-    }
   }
 
   listenForOAuthCompletion(): () => void {

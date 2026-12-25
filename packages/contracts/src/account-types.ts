@@ -18,8 +18,6 @@ export type AccountState =
 
 export type SignInEnd = 'approved' | 'denied' | 'cancelled' | 'error'
 
-export type DeviceSignInEnd = SignInEnd | 'expired'
-
 export type CreateManagedHostOutcome =
   | { ok: true; hostId: string }
   | { ok: false; code: string | null; message: string | null }

@@ -1,13 +1,11 @@
 import { createLogger } from '../../logger'
-import { actingPreferences } from '../person-settings'
 import { readIssuesOfSession } from '../../data/tasks/task-sessions'
 import { asyncQuestionStore } from '../../data/sessions/async-questions'
-import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { settleSetupCard } from '@solus/contracts/setup-card'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { getIndexedSession } from '../../db/session-indexer'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
-import type { IpcContext, SessionRunInput, RuntimeSessionInfo, WatchSessionInput, WatchSessionResult } from '@solus/contracts/types'
+import type { RuntimeSessionInfo, WatchSessionInput, WatchSessionResult } from '@solus/contracts/types'
 import { sessionActivityStateOf, type SessionActiveTurn, type SessionActivity } from '@solus/contracts/presence'
 import { activeTurnFor } from '../../presence/presence-manager'
 import type { SessionRuntime } from '../session-runtime'
@@ -45,7 +43,7 @@ export class SessionWatchers {
     if (!input.attachRuntime) return pending
     const agentSessionId = this.rt.agentSessionIdFor(sessionId)
     const runtime = setupRuntime ?? (agentSessionId || this.rt.activeSessions.get(sessionId)?.status === 'connecting'
-      ? this.attachRuntime(sessionId, agentSessionId ?? null, clientId, undefined, after)
+      ? this.attachRuntime(sessionId, agentSessionId ?? null, clientId, after)
       : null) ?? (after === undefined ? this.backgroundWorkRuntime(sessionId) : null)
     if (after !== undefined && !runtime) this.unwatchSession(sessionId, clientId)
     const runningTurnStartedAt = runtime && after === undefined ? this.rt.promptTimeIn(this.rt.turnLog.get(sessionId) ?? []) : undefined
@@ -124,22 +122,6 @@ export class SessionWatchers {
     log.info('session_unwatched', { sessionId, clientId })
   }
 
-  bindRuntimeSession(ctx: IpcContext, clientId: string): RuntimeSessionInfo | null {
-    const agentSessionId = ctx.session.agentSessionId
-    const restoredQueue = this.rt.scheduler.queuedPromptsForSession(ctx.session.sessionId)
-    if (restoredQueue.length && !this.rt.activeSessions.has(ctx.session.sessionId)) {
-      return this.backgroundWorkRuntime(ctx.session.sessionId)
-        ?? { modelConfig: null, permissionMode: null, status: 'idle', queuedPrompts: restoredQueue, rateLimitInfo: null }
-    }
-    if (!agentSessionId) return this.backgroundWorkRuntime(ctx.session.sessionId)
-
-    const sessionId = ctx.session.sessionId
-    if (!sessionId) return null
-    if (!this.watches.get(sessionId)?.has(clientId)) this.watchSession({ sessionId }, clientId)
-    return this.attachRuntime(sessionId, agentSessionId, clientId, actingPreferences(ctx.session.organizationId).rateLimitBehavior ?? DEFAULT_EXECUTION_PREFERENCES.rateLimitBehavior)
-      ?? this.backgroundWorkRuntime(sessionId)
-  }
-
   private backgroundSnapshot(sessionId: string): Pick<RuntimeSessionInfo, 'backgroundWorkRunning' | 'backgroundTaskIds' | 'backgroundTasks'> {
     const backgroundWorkRunning = this.rt.handoffs.hasBackgroundWork(sessionId)
     return {
@@ -165,11 +147,9 @@ export class SessionWatchers {
     }
   }
 
-  private attachRuntime(sessionId: string, agentSessionId: string | null, clientId: string, rateLimitBehavior?: SessionRunInput['rateLimitBehavior'], afterEvent?: string): RuntimeSessionInfo | null {
+  private attachRuntime(sessionId: string, agentSessionId: string | null, clientId: string, afterEvent?: string): RuntimeSessionInfo | null {
     const session = this.rt.activeSessions.get(sessionId)
     if (!session) return null
-
-    if (rateLimitBehavior) this.rt.rateLimitPark.queueHeldRateLimitedPrompts(rateLimitBehavior, sessionId)
 
     const backend = this.rt.backendFor(session.backendId)
     const pendingRateLimitEvent = this.rt.rateLimitPark.currentRateLimitEvent(sessionId)
@@ -230,7 +210,6 @@ export class SessionWatchers {
       status,
       queuedPrompts: this.rt.scheduler.queuedPromptsForSession(sessionId),
       rateLimitInfo,
-      handoffFrom: session.handoffFrom,
       ...background,
     }
   }

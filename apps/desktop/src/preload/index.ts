@@ -106,7 +106,6 @@ const nativeApi: NativeSolusAPI = {
   accountSignIn: () => ipcRenderer.invoke('solus:account-sign-in'),
   accountCancelSignIn: () => ipcRenderer.send('solus:account-cancel-sign-in'),
   accountSignOut: () => ipcRenderer.invoke('solus:account-sign-out'),
-  accountRetryVerify: () => ipcRenderer.invoke('solus:account-retry-verify'),
   onAccountStateChange: subscribeAccountStateChange,
   cloudAddress: () => ipcRenderer.invoke('solus:cloud-address'),
   setCloudAddress: (address: string | null) => ipcRenderer.invoke('solus:cloud-address-set', address),

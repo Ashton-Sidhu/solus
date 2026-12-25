@@ -120,7 +120,6 @@ export function registerConnectionsHandlers(server: SolusServer, deps: Connectio
     }
     if (principal.kind === 'guest') {
       answer.displayName = principal.displayName
-      answer.userId = principal.accountUserId
       answer.share = { resource: principal.share.resource, role: principal.share.role }
       if (principal.share.actions) answer.share.actions = principal.share.actions
     }

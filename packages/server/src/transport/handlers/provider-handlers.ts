@@ -15,7 +15,7 @@ import { runAsync } from '../../git/exec'
 import { writeReviewCheckpoint } from '../../review/checkpoints'
 import { readPrGuidePatch, readPrGuideFileContents } from '../../review/pr-guide-diff'
 import { PlaneDisabledError } from '../../host/roles'
-import { readPrGuideMetadata, requestPrGuides, scheduleGuideWarming } from '../../review/guide-warmer'
+import { scheduleGuideWarming } from '../../review/guide-warmer'
 import type { ReviewGuideJobs } from '../../review/guide-jobs'
 import type { PrPageRequest, Provider } from '../../providers/types'
 import type { PrFilter, PrListPage, PrProjectCursor, PrProjectListing, PrReviewTarget, PrStackMergeRequest, PrStackMergeResult, DraftReview, PullRequest as PullRequestDetail, PullRequestUpdate, PrRef, RepoRef } from '@solus/contracts/providers'
@@ -519,12 +519,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       return head ? { kind: 'head', head } : null
     }))).filter((interest): interest is SyncInterest => interest !== null)
     return deps.prSync.setInterest(ownerId, host, resolved)
-  })
-
-  server.register('prGuideMetadata', async (args) => {
-    const [ctx, request] = args
-    const { repo } = await reviewTargetFor(ctx)
-    return readPrGuideMetadata(repo, request)
   })
 
   server.register('prOpenReview', async ([ref]) => openPrReview(ref))
@@ -1098,18 +1092,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const [ref, threadId] = args
     await writePullRequest({ principal: handlerCtx.principal, resources: deps.resources }, ref, ({ repo, provider }) =>
       provider.review.unresolveThread(repo, threadId))
-  })
-
-  server.register('prGenerateGuides', async (args, handlerCtx) => {
-    const [ctx, numbers] = args
-    const { repo } = await reviewTargetFor(ctx)
-    void requestPrGuides({
-      dispatcher: deps.dispatcher,
-      seatFor: (agent) => deps.dispatcher.seatForTurn(handlerCtx.actor, agent),
-      ctx,
-      repo,
-      guides: deps.guides,
-    }, numbers)
   })
 }
 

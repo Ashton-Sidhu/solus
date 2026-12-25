@@ -94,11 +94,6 @@ class AccountStore {
     if (change.ok) this.cloudAddress = change.address
     return change
   }
-
-  async retryVerify(): Promise<void> {
-    if (!this.isAvailable) return
-    await localApi.accountRetryVerify()
-  }
 }
 
 export const accountStore = new AccountStore()

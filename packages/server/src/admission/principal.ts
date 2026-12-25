@@ -33,7 +33,6 @@ export type Principal =
     }
   | {
       kind: 'guest'
-      accountUserId?: string
       organizationId?: string
       guestId: string
       displayName: string
@@ -85,7 +84,6 @@ export const principalSchema: z.ZodType<Principal> = z.union([
   }),
   z.object({
     kind: z.literal('guest'),
-    accountUserId: z.string().min(1).optional(),
     organizationId: z.string().min(1).optional(),
     guestId: z.string(),
     displayName: z.string(),

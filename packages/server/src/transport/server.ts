@@ -4,15 +4,13 @@ import type { SolusApiRequest } from '@solus/contracts/solus-api/request'
 import { createLogger, isDebugEnabled } from '../logger'
 import { assertRpcAccess, type ResourceAccess } from '../admission/access-policy'
 import type { Principal } from '../admission/principal'
-import { actorFor, HOST_ACTOR, type Actor } from '../admission/actor'
+import { actorFor, type Actor } from '../admission/actor'
 import { withActorScope } from '../execution/seats/acting-identity'
 import { ALL_ROLES, assertPlaneServed, type SolusRole } from '../host/roles'
 
 const log = createLogger('server', 'server.ts')
 
 export const LOCAL_DEVICE_LABEL = 'This Mac'
-
-export const INTERNAL_HANDLER_CTX: HandlerCtx = { clientId: 'internal', principal: HOST_ACTOR.principal, actor: HOST_ACTOR }
 
 export function logClientRequest(method: RpcMethod, args: RpcInvocationArgs, clientId: string): void {
   if (!isDebugEnabled() || method === 'activityLease') return

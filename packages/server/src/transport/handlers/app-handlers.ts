@@ -29,7 +29,7 @@ import {
   type AppDeployReceipt,
   type AppSessionLink,
 } from '@solus/contracts/apps'
-import { appModelCallRequestSchema, appModelCallsRequestSchema } from '@solus/contracts/app-models'
+import { appModelCallRequestSchema } from '@solus/contracts/app-models'
 import {
   appContainerLogsRequestSchema,
   appContainerManageRequestSchema,
@@ -211,10 +211,6 @@ export function registerAppHandlers(server: SolusServer, { apps, schedules, webh
     return workflows.dismiss(ctx, request.appId, request.runId)
   })
 
-  server.register('appModelCalls', ([input], ctx) => {
-    const { appId, ...options } = appModelCallsRequestSchema.parse(input)
-    return modelCalls.listFor(ctx, appId, options)
-  })
   server.register('appModelCallRead', ([input], ctx) => {
     const request = appModelCallRequestSchema.parse(input)
     return modelCalls.readFor(ctx, request.appId, request.callId)

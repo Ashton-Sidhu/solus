@@ -12,7 +12,6 @@ import type { DetectedEditor, IpcContext } from '@solus/contracts/types'
 import { agentIdSchema, EDITOR_IDS, TERMINAL_APP_IDS, voiceModelIdSchema } from '@solus/contracts/types'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { IMAGE_FILE_EXTENSIONS, VIDEO_FILE_EXTENSIONS } from '@solus/contracts/media-types'
-import { localEditorFileUrl, remoteEditorFileUrl } from '@solus/contracts/local-editor-links'
 import { voiceTranscriptionOptionsSchema } from '@solus/contracts/voice-dictionary'
 import { transcribeAudio, warmTranscription, startVoiceStream, feedVoiceStream, finishVoiceStream, cancelVoiceStream, switchVoiceModel } from '@solus/desktop-main/transcription'
 import { readWav } from '@solus/server/transcription/wav'
@@ -120,29 +119,6 @@ function codexAttachmentBucket(ctx?: IpcContext): string | undefined {
 }
 
 export function registerFileHandlers(server: SolusServer, deps: FileDeps): void {
-  server.register('saveFileDialog', async (args) => {
-    const [defaultName, content] = args
-    const win = deps.getDialogWindow()
-    if (!win) return null
-    const result = await dialog.showSaveDialog(win, { defaultPath: defaultName })
-    if (result.canceled || !result.filePath) return null
-    writeFileSync(result.filePath, content, 'utf8')
-    return result.filePath
-  })
-
-  server.register('openExternal', async (args) => {
-    const [url, options] = args
-    try {
-      const target = /^https?:\/\//i.test(url) ? url : localEditorFileUrl(url) ?? remoteEditorFileUrl(url)
-      if (!target) return false
-      await shell.openExternal(target)
-      if (options?.hideAppAfterOpen) deps.hideAppWindow()
-      return true
-    } catch {
-      return false
-    }
-  })
-
   server.register('openDesktopFile', async (args) => {
     const request = desktopFileActionSchema.safeParse(args)
     if (!request.success) return false

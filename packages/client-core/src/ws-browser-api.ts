@@ -24,9 +24,6 @@ export function withBrowserCapabilities<Api extends object>(
     if (!Reflect.has(api, name)) Reflect.set(api, name, value)
   }
 
-  Reflect.set(api, 'isVisible', (): Promise<boolean> =>
-    Promise.resolve(document.visibilityState === 'visible'))
-
   Reflect.set(api, 'openExternal', (url: string): Promise<boolean> => {
     window.open(url, '_blank', 'noopener')
     return Promise.resolve(true)

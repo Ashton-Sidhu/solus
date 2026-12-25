@@ -5,8 +5,6 @@ import type { CheckoutService } from '../git/checkout-service'
 import path from 'path'
 import type { PullRequest, RepoRef } from '@solus/contracts/providers'
 import {
-  type PrGuideMetadata,
-  type PrGuideMetadataRequest,
   type ReviewGuideStatusEvent,
 } from '@solus/contracts/review'
 import { SOLUS_WORKTREE_DIR, type IpcContext } from '@solus/contracts/types'
@@ -16,8 +14,6 @@ import { createLogger } from '../logger'
 import type { Provider } from '../providers/types'
 import { prIndex } from '../prs/pr-index'
 import type { ReviewGuideJobs } from './guide-jobs'
-import { readPrGuide } from './pr-guide-store'
-import { currentPrGuideTarget } from './pr-guide-context'
 import type { AgentDispatcher } from '../execution/agents/agent-runner'
 import type { SeatResolver } from '../execution/seats/seat-manager'
 import { requireActingScope, withActingScope, type ActingScope } from '../connection-credentials/acting-scope'
@@ -81,22 +77,6 @@ export function requestPrGuides(request: PrGuideRequest, numbers: number[]): Pro
       return { number, error: errorMessage(error) }
     }
   }))
-}
-
-export async function readPrGuideMetadata(
-  repo: RepoRef,
-  request: PrGuideMetadataRequest,
-): Promise<PrGuideMetadata | null> {
-  const target = { kind: 'pr' as const, ...repo, number: request.number }
-  const current = await currentPrGuideTarget(target)
-  const guide = await readPrGuide(current)
-  if (!guide) return null
-  return {
-    number: request.number,
-    headSha: guide.headSha,
-    generatedAt: guide.generatedAt ?? null,
-    current: guide.headSha === current.headSha && guide.baseSha === current.baseSha,
-  }
 }
 
 export function scheduleGuideWarming(input: GuideWarmerInput): void {

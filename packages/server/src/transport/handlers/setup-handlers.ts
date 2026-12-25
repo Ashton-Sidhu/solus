@@ -4,7 +4,7 @@ import { mkdir, readdir, rm } from 'fs/promises'
 import { homedir } from 'os'
 import { basename, dirname, join } from 'path'
 import { z } from 'zod'
-import { AGENT_BIN, type AgentId, type CloneAuth, type CloneProtocol, type DispatchHistoryRoot, type GitCommitIdentity, type GithubDelegatedCredential, type HostCapabilities, type HostReadiness, type SetupAdoptProjectResult, type SetupAgent, type SetupAgentAuthCheckResult, type SetupCloneProjectRequest, type SetupCloneProjectResult, type SetupGithubRepo, type SetupGithubReposResult, type SetupLogEvent, type SetupSshAccessResult, type SetupStatusEvent, type SetupStepResult, type SetupStreamStep } from '@solus/contracts/types'
+import { AGENT_BIN, type AgentId, type CloneAuth, type CloneProtocol, type DispatchHistoryRoot, type GitCommitIdentity, type GithubDelegatedCredential, type HostCapabilities, type HostReadiness, type SetupAdoptProjectResult, type SetupAgent, type SetupCloneProjectRequest, type SetupCloneProjectResult, type SetupGithubRepo, type SetupGithubReposResult, type SetupLogEvent, type SetupSshAccessResult, type SetupStepResult, type SetupStreamStep } from '@solus/contracts/types'
 import { providerLoginConnected, type LoginProbe } from '../../execution/seats/seat-login'
 import type { SeatStore } from '../../execution/seats/seat-manager'
 import { seatFor } from '../../admission/actor'
@@ -18,7 +18,6 @@ import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { COPIED_FILE_MAX_BYTES, COPIED_FILES_MAX_TOTAL_BYTES } from '@solus/contracts/types'
 import type { DispatchCheckoutPathOf, PrepareDispatchCheckout, RepositoryProgress } from '../../execution/sessions/dispatch-repository'
 import { configuredAntigravityPath, resolveHostAntigravity, agentExecutables, findOnPath, launchedProcess, launchProcess, warmCliPath } from '../../cli-env'
-import { runAsync } from '../../git/exec'
 import { withBareRepositoryGuard } from '../../git/bare-repository-guard'
 import { isGitUsable } from '../../git/git-availability'
 import { gitCommandAuth } from '../../git/git-auth-env'
@@ -92,10 +91,6 @@ const setupCloneProjectSchema = z.object({
   clean: z.boolean().optional(),
   credential: delegatedCredentialSchema.optional(),
   partialClone: z.boolean().optional(),
-}).strict()
-const setupSyncProjectSchema = z.object({
-  path: z.string(),
-  cloneUrl: z.string(),
 }).strict()
 const setupAdoptProjectSchema = z.object({
   path: z.string(),
@@ -260,18 +255,6 @@ export async function probeHostReadiness(
   }
 }
 
-export function coerceSetupAgent(value: string): SetupAgent {
-  const parsed = setupAgentSchema.safeParse(value)
-  if (parsed.success) return parsed.data
-  throw new Error('Unsupported setup agent.')
-}
-
-
-
-
-
-
-
 function ensureProjectsBaseDirectoryFor(principal: Principal | undefined) {
   const folder = projectsBaseDirectoryFor(principal)
   try { mkdirSync(folder.projectsBaseDirectory, { recursive: true }) } catch {}
@@ -321,9 +304,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
   let lastFailedCloneDestination: string | null = null
 
   const eventSink = (clientId: string | undefined) => ({
-    emitStatus: (event: SetupStatusEvent) => {
-      if (clientId) deps.events?.publish(clientId, 'setup.statusChanged', event)
-    },
     emitLog: (event: SetupLogEvent) => {
       if (clientId) deps.events?.publish(clientId, 'setup.logAppended', event)
     },
@@ -347,39 +327,24 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
   })
 
   server.register('setupInstallAgentCli', async (args, ctx) => {
-    const { emitStatus, emitLog } = eventSink(ctx.clientId)
+    const { emitLog } = eventSink(ctx.clientId)
     const [request] = args
     const { agent: setupAgent, installation: selectedInstallation } = setupAgentRequestSchema.extend({ installation: z.enum(['native', 'existing']).optional() }).parse(request)
     const step = installStepForAgent(setupAgent)
 
     return runExclusive(step, async () => {
-      try {
-        const software = deps.agents?.[setupAgent]
-        if (!software) throw new Error('Native agent installation is not available on this host.')
-        emitStatus({ step, status: 'running' })
-        emitLog({ step, line: selectedInstallation === 'existing'
-          ? `Selecting the existing ${setupAgent} installation on this host.`
-          : `Preparing the ${setupAgent} installation on this host.` })
-        await software.install(selectedInstallation, setupAgent === 'agy' ? () => {
-          if (antigravityBinaryOverride(ctx.actor)) throw new Error('Update the custom Antigravity binary with its installer.')
-        } : undefined)
-        emitStatus({ step, status: 'done' })
-        const operation = software.status?.update
-        return { step, status: 'done' as const, ...(isProviderUpdateActive(operation) && { providerUpdate: operation }) }
-      } catch (err) {
-        const error = err instanceof Error ? err.message : String(err)
-        emitStatus({ step, status: 'failed', error })
-        throw err
-      }
+      const software = deps.agents?.[setupAgent]
+      if (!software) throw new Error('Native agent installation is not available on this host.')
+      emitLog({ step, line: selectedInstallation === 'existing'
+        ? `Selecting the existing ${setupAgent} installation on this host.`
+        : `Preparing the ${setupAgent} installation on this host.` })
+      await software.install(selectedInstallation, setupAgent === 'agy' ? () => {
+        if (antigravityBinaryOverride(ctx.actor)) throw new Error('Update the custom Antigravity binary with its installer.')
+      } : undefined)
+      const operation = software.status?.update
+      return { step, status: 'done' as const, ...(isProviderUpdateActive(operation) && { providerUpdate: operation }) }
     })
   })
-
-  server.register('setupCheckAgentAuth', (args, ctx): Promise<SetupAgentAuthCheckResult> => {
-    const [request] = args
-    const { agent: setupAgent } = setupAgentRequestSchema.parse(request)
-    return checkAgentAuth(setupAgent, agentDepsFor(ctx))
-  })
-
 
   server.register('setupListGithubRepos', async (): Promise<SetupGithubReposResult> => {
     if (!(await hasGithubAuth())) return { connected: false }
@@ -425,7 +390,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     label: string,
     clientId: string | undefined,
   ) {
-    const { emitStatus, emitLog } = eventSink(clientId)
+    const { emitLog } = eventSink(clientId)
     const spec = buildPackageInstallCommand(pkg, { hasCommand })
     if (!spec) throw new Error(`No package manager was found on this host. Install ${label} manually, then re-check.`)
     if (!spec.autoRunnable) {
@@ -434,12 +399,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
 
     return runExclusive(step, async () => {
       emitLog({ step, line: `Running ${spec.display}` })
-      try {
-        return await runSetupProcess({ step, spec, spawnProcess, emitStatus, emitLog })
-      } catch (err) {
-        emitStatus({ step, status: 'failed', error: err instanceof Error ? err.message : String(err) })
-        throw err
-      }
+      return runSetupProcess({ step, spec, spawnProcess, emitLog })
     })
   }
 
@@ -554,7 +514,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     }
     if (credential) Object.assign(cloneRequest, { credential })
     const sink = {
-      emitStatus: () => {},
       emitLog: (event: SetupLogEvent) => progress.onOutput(event.line, false),
     }
     const result = await cloneProject(cloneRequest, projectsRootFor(caller.principal, projectsRoot()), sink, progress)
@@ -575,10 +534,10 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
   async function cloneProject(
     request: SetupCloneProjectRequest,
     hostProjectsRoot: string,
-    sink: { emitStatus(event: SetupStatusEvent): void; emitLog(event: SetupLogEvent): void },
+    sink: { emitLog(event: SetupLogEvent): void },
     progress?: RepositoryProgress,
   ): Promise<SetupCloneProjectResult> {
-    const { emitStatus, emitLog } = sink
+    const { emitLog } = sink
     const { cloneUrl, name, destination, protocol, clean, credential: rawCredential, partialClone } = setupCloneProjectSchema.parse(request)
     const credential = coerceDelegatedCredential(rawCredential)
     const parsed = validateCloneUrl(cloneUrl)
@@ -627,7 +586,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
             token,
             partialClone: partialClone === true,
             spawnProcess,
-            emitStatus,
             emitLog,
             progress,
           })
@@ -657,7 +615,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
         if (!targetExistedBeforeClone && existsSync(targetPath)) {
           lastFailedCloneDestination = targetPath
         }
-        emitStatus({ step, status: 'failed', error: error instanceof Error ? error.message : String(error) })
         throw error
       }
 
@@ -679,31 +636,6 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
     setLocalGitConfig(checkoutPath, 'user.email', `${credential.login}@users.noreply.github.com`)
     setLocalGitConfig(checkoutPath, DELEGATION_OWNER_CONFIG_KEY, ownerKey)
   }
-
-  server.register('setupSyncProject', async (args): Promise<SetupAdoptProjectResult> => {
-    const [request] = args
-    const { path, cloneUrl } = setupSyncProjectSchema.parse(request)
-    const rawPath = path.trim()
-    if (!rawPath) throw new Error('A checkout path is required.')
-    const checkoutPath = expandHome(rawPath)
-    const expected = cloneRepoKey(validateCloneUrl(cloneUrl).cloneUrl)
-    const origin = runProbe('git', ['-C', checkoutPath, 'config', '--get', 'remote.origin.url'])
-    const actual = origin ? cloneRepoKey(origin) : null
-    if (!runProbe('git', ['-C', checkoutPath, 'rev-parse', '--show-toplevel'])) {
-      throw new Error(`There’s no git checkout at ${checkoutPath}.`)
-    }
-    if (!expected || !actual || actual !== expected) {
-      throw new Error(`The git checkout at ${checkoutPath} does not match ${expected ?? 'the selected repository'}.`)
-    }
-
-    try {
-      await runAsync('git', ['pull', '--ff-only'], checkoutPath, { timeout: 120_000, env: { GIT_TERMINAL_PROMPT: '0' } })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw new Error(`Couldn’t update ${checkoutPath}: ${message}`)
-    }
-    return { path: checkoutPath, projectKey: await registerProject(checkoutPath) }
-  })
 
   server.register('setupAdoptProject', async (args, ctx): Promise<SetupAdoptProjectResult> => {
     const [request] = args
@@ -773,12 +705,7 @@ function installStepForAgent(agent: SetupAgent): SetupStreamStep {
   return SETUP_AGENTS[agent].installStep
 }
 
-async function agentReadiness(agent: SetupAgent, deps: AgentAuthProbeDeps = {}): Promise<HostReadiness['agents'][SetupAgent]> {
-  const check = await checkAgentAuth(agent, deps)
-  return { installed: check.installed, signedIn: check.installed && check.authenticated === true }
-}
-
-async function checkAgentAuth(agent: SetupAgent, deps: AgentAuthProbeDeps = {}): Promise<SetupAgentAuthCheckResult> {
+async function agentReadiness(agent: SetupAgent, deps: AgentAuthProbeDeps): Promise<HostReadiness['agents'][SetupAgent]> {
   const resolveBinary = deps.resolveAgentBinary ?? whichAgentBinary
   const checkAuth = {
     claude: deps.hasClaudeAuth ?? hasClaudeAuth,
@@ -786,11 +713,7 @@ async function checkAgentAuth(agent: SetupAgent, deps: AgentAuthProbeDeps = {}):
     agy: deps.hasAntigravityAuth ?? hasAntigravityAuth,
   } satisfies Record<SetupAgent, () => Promise<boolean>>
   const installed = !!await resolveBinary(SETUP_AGENTS[agent].provider)
-  return {
-    agent,
-    installed,
-    authenticated: installed ? await checkAuth[agent]() : false,
-  }
+  return { installed, signedIn: installed && await checkAuth[agent]() }
 }
 
 function requireDispatchDevice(deviceId: string | undefined): string {
@@ -897,13 +820,12 @@ async function attemptClone(opts: {
   token: { accessToken: string } | null
   partialClone: boolean
   spawnProcess: SpawnProcess
-  emitStatus(event: SetupStatusEvent): void
   emitLog(event: SetupLogEvent): void
   progress?: RepositoryProgress
 }): Promise<CloneAuth> {
   const {
     step, attemptUrl, parent, targetPath, isHttps, token, partialClone,
-    spawnProcess, emitStatus, emitLog, progress,
+    spawnProcess, emitLog, progress,
   } = opts
   const cloneArgs = partialClone ? PARTIAL_CLONE_ARGS : []
   const auth = gitCommandAuth({ isHttps, token: token?.accessToken ?? null })
@@ -917,10 +839,8 @@ async function attemptClone(opts: {
     step,
     spec,
     spawnProcess,
-    emitStatus,
     emitLog,
     cwd: parent,
-    emitFailureStatus: false,
     env: auth.env,
     progress,
   })
@@ -957,11 +877,9 @@ async function runSetupProcess(opts: {
   step: SetupStreamStep
   spec: ProcessCommandSpec
   spawnProcess: SpawnProcess
-  emitStatus(event: SetupStatusEvent): void
   emitLog(event: SetupLogEvent): void
   cwd?: string
   env?: NodeJS.ProcessEnv
-  emitFailureStatus?: boolean
   verifySuccess?(): string | null
   progress?: RepositoryProgress
 }): Promise<SetupStepResult> {
@@ -969,15 +887,12 @@ async function runSetupProcess(opts: {
     step,
     spec,
     spawnProcess,
-    emitStatus,
     emitLog,
     cwd,
     env,
-    emitFailureStatus = true,
     verifySuccess,
     progress,
   } = opts
-  emitStatus({ step, status: 'running' })
 
   const run = launchedProcess(await currentIdentity('a setup step').launchOptions({ FORCE_COLOR: '0', ...env }), spec.command, spec.args)
   const child = spawnProcess(run.file, run.args, {
@@ -1016,9 +931,6 @@ async function runSetupProcess(opts: {
       }
       const status = processError ? 'failed' : 'done'
       const error = processError?.message
-      if (status === 'done' || emitFailureStatus) {
-        emitStatus(error ? { step, status, error } : { step, status })
-      }
       const result: SetupStepResult = { step, status, error }
       if (processError) reject(processError)
       else resolve(result)

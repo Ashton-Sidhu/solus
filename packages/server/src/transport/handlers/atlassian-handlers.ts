@@ -1,12 +1,9 @@
-import { z } from 'zod'
 import type {
   AtlassianApiTokenConnectResult,
-  AtlassianJiraProject,
   AtlassianOAuthStartResult,
   AtlassianStatus,
 } from '@solus/contracts/atlassian'
 import type { SolusServer } from '../server'
-import { atlassianRequest, connectedSite } from '../../atlassian/api'
 import { clearCredential, loadCredential } from '../../atlassian/token-store'
 import {
   AtlassianCallbackPortBusyError,
@@ -91,25 +88,4 @@ export function registerAtlassianHandlers(
     dependencies.cancelOAuthFlow()
     await clearCredential()
   })
-
-  server.register('atlassianJiraProjects', async (): Promise<AtlassianJiraProject[]> => {
-    const site = await connectedSite('jira')
-    if (!site) {
-      throw new Error('The Atlassian connection is not usable. Sign in again in Settings → Integrations.')
-    }
-    const page = await atlassianRequest(
-      {
-        product: 'jira',
-        cloudId: site.cloudId,
-        path: '/rest/api/3/project/search',
-        query: { maxResults: '200', orderBy: 'name' },
-      },
-      jiraProjectPageSchema,
-    )
-    return page.values
-  })
 }
-
-const jiraProjectPageSchema = z.object({
-  values: z.array(z.object({ key: z.string(), name: z.string() })),
-})

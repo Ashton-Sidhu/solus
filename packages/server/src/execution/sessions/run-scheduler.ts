@@ -61,7 +61,7 @@ export class RunScheduler {
   canSteerAutomation(run: SessionRunRequest, session: BackendSession): boolean {
     const { sessionId, input } = run
     const queue = this.requestQueue.get(sessionId)
-    return session.status === 'running' && !session.hasPendingInput && !session.handoffFrom
+    return session.status === 'running' && !session.hasPendingInput
       && (session.backendId === 'codex' || session.backendId === 'claude-code')
       && input.provider === session.backendId && usesActiveModel(input, session.runInput)
       && input.permissionMode === session.runInput?.permissionMode
@@ -194,7 +194,6 @@ export class RunScheduler {
       if (req.rateLimitSessionId) this.rt.rateLimitPark.cleanupRateLimitTimerIfUnused(req.rateLimitSessionId)
       log.info('queued_request_drained', { queueId: req.queueId, sessionId })
     }
-    this.requestQueue.save(sessionId)
   }
 
   sessionQueue(ctx: IpcContext): SessionQueueSnapshot {
@@ -329,12 +328,6 @@ export class RunScheduler {
       agentSessionId: active?.agentSessionId ?? lineage?.providerSessionId ?? current.agentSessionId })
   }
 
-  cancelQueuedPrompt(ctx: IpcContext, queueId: string, actor: Actor): boolean {
-    const sessionId = this.rt.sessionIdForCtx(ctx)
-    if (!sessionId) return false
-    return this.cancelQueued(sessionId, queueId, actor)
-  }
-
   cancelQueued(sessionId: string, queueId: string, actor?: Actor): boolean {
     const queue = this.requestQueue.get(sessionId)
     if (!queue) return false
@@ -347,7 +340,6 @@ export class RunScheduler {
     this.rt.publish(req.sessionId, { type: 'prompt_dequeued', queueId: req.queueId })
     this.recordHeldPromptChange(req, actor, 'removed')
     if (req.rateLimitSessionId) this.rt.rateLimitPark.cleanupRateLimitTimerIfUnused(req.rateLimitSessionId)
-    this.requestQueue.save(sessionId)
     this.publishQueue(sessionId)
     log.info('queued_request_cancelled', { queueId, sessionId })
     return true

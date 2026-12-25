@@ -30,7 +30,6 @@ export const ACCOUNT_CHANNELS = {
   signIn: 'solus:account-sign-in',
   cancelSignIn: 'solus:account-cancel-sign-in',
   signOut: 'solus:account-sign-out',
-  retryVerify: 'solus:account-retry-verify',
   stateChanged: 'solus:account-state-changed',
   cloudAddress: 'solus:cloud-address',
   setCloudAddress: 'solus:cloud-address-set',
@@ -104,7 +103,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   ipcMain.handle(ACCOUNT_CHANNELS.signIn, () => session.signIn())
   ipcMain.on(ACCOUNT_CHANNELS.cancelSignIn, () => session.cancelSignIn())
   ipcMain.handle(ACCOUNT_CHANNELS.signOut, () => session.signOut())
-  ipcMain.handle(ACCOUNT_CHANNELS.retryVerify, () => session.verify('retry'))
   ipcMain.handle(ACCOUNT_CHANNELS.cloudAddress, () => cloudAddress.current())
   ipcMain.handle(ACCOUNT_CHANNELS.setCloudAddress, (_event, rawAddress) => {
     const address = cloudAddressInputSchema.safeParse(rawAddress)

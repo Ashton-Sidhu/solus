@@ -39,7 +39,7 @@ const COMMAND_ARGS = {
   forkSessionFromResponse: (sessionId: string): unknown[] => [{ sessionId }],
   setSessionTitle: (sessionId: string): unknown[] => [sessionId],
   readGuide: (): unknown[] => [],
-  prGenerateGuides: (): unknown[] => [],
+  generateGuide: (): unknown[] => [],
 }
 export type ToolCommand = keyof typeof COMMAND_ARGS
 
