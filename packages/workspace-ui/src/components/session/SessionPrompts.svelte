@@ -4,7 +4,15 @@
   const session = getWorkspaceContext();
   const prompt = $derived(session.ui.linkPrompt);
   const close = () => (session.ui.linkPrompt = null);
+  const rename = $derived(session.ui.sessionRename);
 </script>
+
+{#if rename && session.tabs[rename.tabId]}
+  {@const { tabId } = rename}
+  {#await import("./RenameSessionDialog.svelte") then { default: RenameSessionDialog }}
+    <RenameSessionDialog {tabId} onClose={() => (session.ui.sessionRename = null)} />
+  {/await}
+{/if}
 
 {#if prompt?.kind === "session-task" && session.tabs[prompt.tabId]}
   {@const tabId = prompt.tabId}

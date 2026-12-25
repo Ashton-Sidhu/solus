@@ -19,6 +19,7 @@ import { isMac } from "@solus/workspace-ui/lib/keybindings/match";
 import { requestInputFocus } from "@solus/workspace-ui/lib/inputFocus";
 import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
 import { activeSurface } from "@solus/workspace-ui/contexts/workspace/routing/location";
+import { requestPrReview } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
 import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
 
 import {
@@ -373,11 +374,7 @@ export function installDesktopKeybindings(
   useKeybinding(
     "global.review-pr",
     () => {
-      window.dispatchEvent(
-        new CustomEvent("solus:review-pr", {
-          detail: { tabId: keyboardTabId },
-        }),
-      );
+      requestPrReview({ tabId: keyboardTabId });
     },
     { enabled: () => hasGitContext },
   );

@@ -55,9 +55,7 @@ import { updatesStore } from "@solus/workspace-ui/contexts/updates/updates.store
 
 import { toasts } from "@solus/workspace-ui/lib/toasts";
 
-import { worktreeProjectRoot } from "@solus/contracts/types";
 import type { PlanDescriptor } from "@solus/contracts/types";
-import type { PullRequest } from "@solus/contracts/providers";
 
 import { serverConnections } from "@solus/client-core/server-connections";
 import { hostPolicy } from "@solus/client-core/host-policy";
@@ -71,7 +69,8 @@ import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 
 type DesktopAppCore = ReturnType<typeof createAppCore>;
 import type { DesktopDialogs } from "./desktop-dialogs.svelte";
-import { checkoutGit, checkoutPlace, runHost, workingPlace } from "@solus/workspace-ui/contexts/workspace/run-location";
+import type { ReviewPrPalette } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
+import { checkoutGit, runHost, workingPlace } from "@solus/workspace-ui/contexts/workspace/run-location";
 
 function switchOrganizationCommands(): Command[] {
   const organizations = serversStore.organizations;
@@ -99,55 +98,31 @@ export function createDesktopPalette(
   core: DesktopAppCore,
   ui: DesktopDialogs,
   startOpenProject: (request?: OpenProjectRequest) => void,
+  reviewPr: ReviewPrPalette,
 ) {
   const {
     settings,
     sessionEnvironmentStore,
-    pullRequests,
     session,
   } = core;
   const activeTabId = $derived(session.activeTabId);
-  const paletteGitProjectRoot = $derived.by(() => {
-    if (ui.paletteGitTarget) return ui.paletteGitTarget.projectRoot;
-    const dir =
-      checkoutGit(session.activeSession?.run)?.repoRoot ??
-      checkoutPlace(session.activeSession?.run)?.path;
-    return dir && dir !== "~" ? worktreeProjectRoot(dir) : null;
-  });
-  const paletteGitServerId = $derived(
-    ui.paletteGitTarget
-      ? session.serverIdFor(ui.paletteGitTarget.tabId)
-      : (runHost(session.activeSession?.run) ?? session.fallbackServerId),
-  );
+  const paletteGitProjectRoot = $derived(reviewPr.projectRoot);
+  const paletteGitServerId = $derived(reviewPr.serverId);
   const paletteGitRefs = $derived(
     sessionEnvironmentStore.refsFor(paletteGitServerId, paletteGitProjectRoot),
   );
   const worktrees = $derived(paletteGitRefs.worktrees);
   const paletteBranches = $derived(paletteGitRefs.branches.map((branch) => branch.name));
-  let palettePrs = $state<PullRequest[]>([]);
   function loadGitPages() {
+    void reviewPr.load();
     const projectRoot = paletteGitProjectRoot;
-    if (!projectRoot) {
-      palettePrs = [];
-      return;
-    }
+    if (!projectRoot) return;
     void sessionEnvironmentStore.refreshRefs(
       paletteGitServerId,
       projectRoot,
       session.ctxForDirectory(projectRoot),
       { force: true },
     );
-    const context = ui.paletteGitTarget?.ctx ?? session.ctx;
-    const api = session.apiForContext(context);
-    pullRequests.projects
-      .get(api, serverConnections.serverIdForApi(api), context)
-      .query({ state: "open" })
-      .then((result) => {
-        palettePrs = result.items;
-      })
-      .catch(() => {
-        palettePrs = [];
-      });
   }
 
   let palettePlans = $state<PlanDescriptor[]>([]);
@@ -538,6 +513,7 @@ export function createDesktopPalette(
       run: () => session.openNotifications("palette"),
     });
 
+    if (reviewPr.command) commands.unshift(reviewPr.command);
     const gitCtx = sessionEnvironmentStore.environmentFor(
       session.activeSession?.run,
     ).checkout;
@@ -630,32 +606,6 @@ export function createDesktopPalette(
           icon: GitBranchIcon,
           keywords: ["git", "branch", "checkout", "switch", "worktree"],
           children: branchCommands,
-        },
-        {
-          id: "review-pr",
-          label: "Review PR…",
-          group: "Git",
-          icon: GitPullRequestIcon,
-          keywords: ["git", "pull request", "pr", "github", "review"],
-          children: palettePrs.map((pr) => ({
-            id: `pr:${pr.number}`,
-            label: pr.title,
-            group: "Pull requests",
-            icon: GitPullRequestIcon,
-            hint: `#${pr.number}`,
-            keywords: [
-              "pr",
-              "pull request",
-              "review",
-              String(pr.number),
-              pr.author,
-            ],
-            run: () =>
-              void session.prReview.openPullRequest(pr, {
-                ctx: ui.paletteGitTarget?.ctx,
-                via: "palette",
-              }),
-          })),
         },
       ];
       if (canContinueWorktree) {

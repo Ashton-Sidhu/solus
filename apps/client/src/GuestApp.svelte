@@ -10,6 +10,7 @@
   import { activeSurface } from '@solus/workspace-ui/contexts/workspace/routing/location';
   import * as Tooltip from '@solus/workspace-ui/components/ui/tooltip';
   import * as Empty from '@solus/workspace-ui/components/ui/empty';
+  import SessionPrompts from '@solus/workspace-ui/components/session/SessionPrompts.svelte';
   import WorkPane from '@solus/workspace-ui/components/work/WorkPane.svelte';
   import TranscriptContextMenu from './shell/desktop/TranscriptContextMenu.svelte';
   import WebDesktopLayout from './shell/desktop/WebDesktopLayout.svelte';
@@ -80,6 +81,7 @@
       </div>
     {/if}
   </div>
+  <SessionPrompts />
 </Tooltip.Provider>
 
 <style>

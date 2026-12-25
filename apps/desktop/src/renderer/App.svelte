@@ -19,8 +19,7 @@
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { skipsOnboarding } from "@solus/workspace-ui/components/onboarding/lib/skip-onboarding";
 
-  import RenameSessionDialog from "@solus/workspace-ui/components/session/RenameSessionDialog.svelte";
-  import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import SessionPrompts from "@solus/workspace-ui/components/session/SessionPrompts.svelte";
   import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import BackgroundSessionAnnouncer from "@solus/workspace-ui/components/notifications/BackgroundSessionAnnouncer.svelte";
@@ -30,9 +29,6 @@
   import { hosts, logShareDialog, serversStore, sharesStore } from "@solus/workspace-ui/contexts";
 
   import { setPopoverLayer } from "@solus/workspace-ui/components/popoverLayer.svelte";
-  import { worktreeProjectRoot } from "@solus/contracts/types";
-  import type { GitCheckout } from "@solus/contracts/types";
-
   import { serverConnections } from "@solus/client-core/server-connections";
 
   import { desktopCaptureSupport } from "@solus/client-core/desktop-capture";
@@ -45,7 +41,7 @@
 
   import { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
   import { installGlobalDispatcher } from "@solus/workspace-ui/lib/keybindings/use-keybinding.svelte";
-  import { checkoutGit, checkoutPlace } from "../../../../packages/workspace-ui/src/contexts/workspace/run-location";
+  import { ReviewPrPalette } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
 
   const TOAST_HOTKEY = ["altKey", "shiftKey", "KeyT"];
   const skipOnboarding = skipsOnboarding(window.location.search, window);
@@ -59,7 +55,7 @@
 
   const windowCtx = new DesktopWindow();
   const core = createAppCore(windowCtx);
-  const { settings, session, keybindings } = core;
+  const { settings, session, keybindings, pullRequests } = core;
 
   installDesktopRuntime(core);
   installDesktopUpdates(core);
@@ -69,19 +65,20 @@
     handleAttachFile,
   } = createDesktopAttachments(core);
   const { startOpenProject } = createProjectPicker(session);
+  const reviewPr = new ReviewPrPalette(session, pullRequests.projects);
   let palette = $state.raw<ReturnType<typeof createDesktopPalette> | null>(null);
   void afterPaint()
     .then(() => import("./shell/desktop-palette.svelte"))
     .then((module) => {
-      palette = module.createDesktopPalette(core, ui, startOpenProject);
+      palette = module.createDesktopPalette(core, ui, startOpenProject, reviewPr);
       if (ui.commandPaletteOpen) palette.load();
     });
 
   function openCommandPalette(
     initialPage: DesktopDialogs["paletteInitialPage"] = null,
-    gitTarget: DesktopDialogs["paletteGitTarget"] = null,
+    gitTarget: ReviewPrPalette["target"] = null,
   ) {
-    ui.paletteGitTarget = gitTarget;
+    reviewPr.target = gitTarget;
     ui.paletteInitialPage = initialPage;
     ui.commandPaletteOpen = true;
     palette?.load();
@@ -94,8 +91,6 @@
     },
   });
   serversStore.init();
-
-  const sessionRename = $derived(session.ui.sessionRename);
 
   $effect(() => {
     if (sharesStore.dialog) ui.hasMountedShareDialog = true;
@@ -141,37 +136,7 @@
     handleAttachFile,
   });
 
-  $effect(() => {
-    const reviewPrHandler = (event: Event) => {
-      if (!(event instanceof CustomEvent)) return;
-      const detail:
-        | {
-            tabId?: string;
-            cwd?: string;
-            checkout?: GitCheckout | null;
-          }
-        | undefined = event.detail;
-      const targetTabId = detail?.tabId ?? activeTabId;
-      const targetSession = session.sessionFor(targetTabId);
-      const dir =
-        detail?.cwd ??
-        checkoutGit(targetSession?.run)?.repoRoot ??
-        checkoutPlace(targetSession?.run)?.path;
-      openCommandPalette({ id: "review-pr", title: "Review PR" }, {
-        tabId: targetTabId,
-        ctx: detail?.cwd
-          ? session.ctxForEnvironment(
-              detail.cwd,
-              detail.checkout ?? null,
-              targetTabId,
-            )
-          : session.ctxFor(targetTabId),
-        projectRoot: dir && dir !== "~" ? worktreeProjectRoot(dir) : null,
-      });
-    };
-    window.addEventListener("solus:review-pr", reviewPrHandler);
-    return () => window.removeEventListener("solus:review-pr", reviewPrHandler);
-  });
+  reviewPr.followRequests(openCommandPalette);
 
   let isDraggingFile = $state(false);
   let dragCounter = 0;
@@ -364,17 +329,10 @@
     </LazyDialog>
 
 
-    <SessionLinkPrompts />
+    <SessionPrompts />
     <RecentSessionSwitcher />
     <OutsideAppsCopyFallbackHost />
     <BackgroundSessionAnnouncer />
-
-    {#if sessionRename && session.tabs[sessionRename.tabId]}
-      <RenameSessionDialog
-        tabId={sessionRename.tabId}
-        onClose={() => (session.ui.sessionRename = null)}
-      />
-    {/if}
 
     {#if ui.hasMountedShareDialog}
       {#await loadShareDialog() then module}
@@ -391,7 +349,7 @@
 
     <BrowserWebviewLayer />
     <SessionWindowHost
-      opensMainDialog={!!sessionRename || !!sharesStore.dialog || session.ui.unifiedPickerOpen || !!session.ui.sessionWorkspace || !!session.ui.linkPrompt}
+      opensMainDialog={!!session.ui.sessionRename || !!sharesStore.dialog || session.ui.unifiedPickerOpen || !!session.ui.sessionWorkspace || !!session.ui.linkPrompt}
       onAttachFile={handleAttachFile}
       onScreenshot={desktopHandlersAvailable && captureSupport.screenshot ? handleScreenshot : null}
     />

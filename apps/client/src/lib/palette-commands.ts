@@ -19,6 +19,7 @@ import { repositoryCommands } from "@solus/workspace-ui/components/project-panel
 import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
+import type { ReviewPrPalette } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
 import type { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
 import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
 import { comboHint } from "@solus/workspace-ui/lib/keybindings/manifest";
@@ -30,6 +31,7 @@ export interface WebPaletteDeps {
   projectPicker: ReturnType<typeof createProjectPicker>;
   composerSourceId: () => string | undefined;
   shareTarget: () => ShareDialogTarget | null;
+  reviewPr: ReviewPrPalette;
 }
 
 export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
@@ -115,6 +117,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
     keywords: ["pr", "review", "github"],
     run: () => session.openPrs(),
   },
+  ...(deps.reviewPr.command ? [deps.reviewPr.command] : []),
   {
     id: "notifications",
     label: "Open notifications",

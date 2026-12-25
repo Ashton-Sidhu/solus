@@ -74,6 +74,7 @@
     sessionPullRequestsStore,
   } from "../../contexts/prs/session-pull-requests.store.svelte";
   import CommitComposer from "./commit-composer/CommitComposer.svelte";
+  import { requestPrReview } from "../pr-review/lib/review-pr-palette.svelte";
   import {
     conversationPullRequestTask,
     withComposerTask,
@@ -880,15 +881,7 @@
         icon: MagnifyingGlassIcon,
         onclick: () => {
           closeRowMenu();
-          window.dispatchEvent(
-            new CustomEvent("solus:review-pr", {
-              detail: {
-                tabId: sourceId || undefined,
-                cwd: env.cwd,
-                checkout: env.checkout,
-              },
-            }),
-          );
+          requestPrReview({ tabId: sourceId || undefined, cwd: env.cwd, checkout: env.checkout });
         },
       })}
     {/if}

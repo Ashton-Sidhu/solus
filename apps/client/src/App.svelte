@@ -5,7 +5,7 @@
   import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
   import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
   import { onMount, untrack } from "svelte";
-  import SessionLinkPrompts from "@solus/workspace-ui/components/session/SessionLinkPrompts.svelte";
+  import SessionPrompts from "@solus/workspace-ui/components/session/SessionPrompts.svelte";
   import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
   import { outsideApps } from "@solus/workspace-ui/components/connections/outside-apps/outside-apps.svelte";
@@ -67,6 +67,7 @@
   import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
   import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, foldersStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
   import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
+  import { ReviewPrPalette, requestPrReview, type PaletteGitTarget } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
   import { createWebAttachments } from "./components/input/lib/attachments";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
   import { hostSetupStore } from "@solus/workspace-ui/components/servers/host-setup.store.svelte";
@@ -84,6 +85,7 @@
     session,
     agent,
     keybindings,
+    pullRequests,
   } = createAppCore(shell);
 
   followAccountTheme(settings);
@@ -398,18 +400,26 @@
     if (session.activeSession?.agentSessionId) return;
     window.dispatchEvent(new CustomEvent("solus:toggle-git-dropdown"));
   });
-  useKeybinding("global.command-palette", () => {
-    commandPaletteOpen = true;
-  });
+  useKeybinding("global.command-palette", () => openCommandPalette());
 
   useKeybinding("global.check-for-updates", () => void hostUpdatesStore.checkAll());
   const shareTarget = $derived(activeSessionShareTarget(session));
   useKeybinding("global.copy-pane-target", () => void copyPaneTarget(session));
   useKeybinding("global.share", () => { if (shareTarget) sharesStore.open(shareTarget); });
   let paletteInitialPage = $state<{ id: string; title: string } | null>(null);
-  useKeybinding("global.switch-organization", () => {
-    paletteInitialPage = { id: "switch-organization", title: "Switch organization" };
+  const reviewPr = new ReviewPrPalette(session, pullRequests.projects);
+  function openCommandPalette(page: { id: string; title: string } | null = null, gitTarget: PaletteGitTarget | null = null) {
+    reviewPr.target = gitTarget;
+    paletteInitialPage = page;
     commandPaletteOpen = true;
+    void reviewPr.load();
+  }
+  reviewPr.followRequests(openCommandPalette);
+  useKeybinding("global.review-pr", () => requestPrReview({ tabId: session.focusedChatTabId ?? activeTabId }), {
+    enabled: () => !!reviewPr.command,
+  });
+  useKeybinding("global.switch-organization", () => {
+    openCommandPalette({ id: "switch-organization", title: "Switch organization" });
   }, { enabled: () => serversStore.organizations.length > 0 });
   const paletteDeps = {
     session,
@@ -417,6 +427,7 @@
     projectPicker,
     composerSourceId: () => composerSourceId,
     shareTarget: () => shareTarget,
+    reviewPr,
   };
 
   function cycleAgentProvider(via: "click" | "keybinding" | "palette" = "click") {
@@ -582,7 +593,7 @@
   {/snippet}
 </LazyDialog>
 
-<SessionLinkPrompts />
+<SessionPrompts />
 <RecentSessionSwitcher />
 <OutsideAppsCopyFallbackHost />
 <BackgroundSessionAnnouncer />
