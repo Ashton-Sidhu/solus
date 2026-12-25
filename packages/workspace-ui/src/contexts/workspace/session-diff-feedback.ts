@@ -1,15 +1,23 @@
 import type { AgentId, GitCheckout, ReasoningEffort, Session } from '@solus/contracts/types'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { formatDiffInlineComments } from './session.utils'
+import { toasts } from '../../lib/toasts'
 import { checkoutGit, checkoutPlace, folderLocation, runDirectoryName, projectHome, runHost } from './run-location'
 
 function targetSession(ctx: WorkspaceContext, tabId?: string) {
   return ctx.sessionFor(tabId ?? ctx.activeTabId)
 }
 
-function clearDiffComments(session: Session): void {
+function clearDiffFeedback(session: Session): void {
   session.diffComments.splice(0, session.diffComments.length)
   session.diffCommentDraft = null
+  session.diffGeneralComment = ''
+}
+
+// `sendMessage` explains its other refusals itself.
+function refusalText(session: Session): string | null {
+  if (session.readOnlyReason) return session.readOnlyReason
+  return session.status === 'connecting' ? 'Wait until the session is connected.' : null
 }
 
 export function submitDiffFeedback(ctx: WorkspaceContext, generalComment: string, tabId?: string): boolean {
@@ -24,9 +32,12 @@ export function submitDiffFeedback(ctx: WorkspaceContext, generalComment: string
     parts.push(`Inline comments:\n${formatDiffInlineComments(inlineComments)}`)
   }
 
-  ctx.dispatch.sendMessage(parts.join('\n\n'), undefined, tabId)
-  clearDiffComments(session)
-  session.diffGeneralComment = ''
+  const refusal = refusalText(session)
+  if (!ctx.dispatch.sendMessage(parts.join('\n\n'), undefined, tabId)) {
+    if (refusal) toasts.error("Couldn't send the comments", { description: refusal })
+    return false
+  }
+  clearDiffFeedback(session)
   return true
 }
 
@@ -89,11 +100,11 @@ export async function submitDiffFeedbackToNewSession(ctx: WorkspaceContext, opts
     parts.push(`Inline comments:\n${formatDiffInlineComments(inlineComments)}`)
   }
 
-  ctx.dispatch.sendMessage(parts.join('\n\n'), undefined, newTabId)
-  if (session) {
-    session.diffComments.splice(0, session.diffComments.length)
-    session.diffCommentDraft = null
-    session.diffGeneralComment = ''
+  if (!ctx.dispatch.sendMessage(parts.join('\n\n'), undefined, newTabId)) {
+    ctx.closeTab(newTabId)
+    if (sourceTabId && ctx.tabs[sourceTabId]) ctx.selectTab(sourceTabId)
+    return false
   }
+  if (session) clearDiffFeedback(session)
   return true
 }
