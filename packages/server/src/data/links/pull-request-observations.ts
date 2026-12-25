@@ -2,8 +2,10 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import type { PullRequest } from '@solus/contracts/providers'
 import type { Db } from '../../db/database'
+import { ANY_ORGANIZATION } from '../../admission/principal'
 import { createLogger } from '../../logger'
 import { captureActingScope, type ActingScope } from '../../connection-credentials/acting-scope'
+import { scopeClause } from '../scope'
 import { pullRequestObservations, resourceLinks } from './schema'
 import { pullRequestStateSchema, type PullRequestState } from './resource-links'
 
@@ -50,6 +52,8 @@ export interface ObservationWrite {
   scopes: readonly string[]
   pullRequest: PullRequest | null
   authorityKey?: string
+  /** Whose links learn it. Absent on a host, where every link has the same owner. */
+  organizationId?: string
   now?: number
 }
 
@@ -70,8 +74,9 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
   const authority = write.authorityKey ?? authorityKeyOf(captureActingScope())
   const key = String(write.number)
   const scopes = [...new Set([repository, ...write.scopes.map((scope) => scope.toLowerCase())])]
+  const inScope = scopeClause(write.organizationId ?? ANY_ORGANIZATION, sql`resource_links.organization_id`)
   return db.transaction(async (tx) => {
-    const named = sql`resource_links.target_kind = 'pr' AND resource_links.target_key = ${key}
+    const named = sql`${inScope} AND resource_links.target_kind = 'pr' AND resource_links.target_key = ${key}
       AND (resource_links.target_scope IN (${sql.join(scopes.map((scope) => sql`${scope}`), sql`, `)})
         OR (resource_links.repository = ${repository} AND resource_links.number = ${write.number}))`
     const edges = edgeRowSchema.array().parse(await tx.all(sql`
@@ -98,7 +103,7 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
       if (edge.repository !== null) continue
       const held = aliasRowSchema.nullish().parse(await tx.get(sql`
         SELECT title, pinned FROM ${resourceLinks}
-        WHERE resource_links.source_kind = ${edge.source_kind} AND resource_links.source_id = ${edge.source_id}
+        WHERE ${inScope} AND resource_links.source_kind = ${edge.source_kind} AND resource_links.source_id = ${edge.source_id}
           AND resource_links.target_kind = 'pr' AND resource_links.repository = ${repository} AND resource_links.number = ${write.number}
           AND resource_links.target_scope <> ${edge.target_scope}
         LIMIT 1
@@ -109,7 +114,7 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
       }
       await tx.run(sql`
         UPDATE ${resourceLinks} SET repository = ${repository}, number = ${write.number}
-        WHERE resource_links.source_kind = ${edge.source_kind} AND resource_links.source_id = ${edge.source_id}
+        WHERE ${inScope} AND resource_links.source_kind = ${edge.source_kind} AND resource_links.source_id = ${edge.source_id}
           AND resource_links.target_kind = 'pr' AND resource_links.target_scope = ${edge.target_scope} AND resource_links.target_key = ${key}
       `)
     }
@@ -118,7 +123,7 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
     await tx.run(sql`
       UPDATE ${resourceLinks} SET authority_key = ${authority},
         keeps_session = CASE WHEN resource_links.source_kind = 'session' AND resource_links.relation = 'pull-request' AND resource_links.status = 'active' THEN ${bit} ELSE 0 END
-      WHERE resource_links.target_kind = 'pr' AND resource_links.repository = ${repository} AND resource_links.number = ${write.number}
+      WHERE ${inScope} AND resource_links.target_kind = 'pr' AND resource_links.repository = ${repository} AND resource_links.number = ${write.number}
         AND (COALESCE(resource_links.authority_key, '') <> ${authority}
           OR resource_links.keeps_session <> CASE WHEN resource_links.source_kind = 'session' AND resource_links.relation = 'pull-request' AND resource_links.status = 'active' THEN ${bit} ELSE 0 END)
     `)

@@ -14,6 +14,7 @@ import { hasSessionTurnChanges } from '../git/session-snapshots'
 
 
 export interface LiveCheckout {
+  organizationId?: string
   projectScope: string
   branch: string
   sessionId: string
@@ -95,6 +96,7 @@ export async function sessionLinkInterests(ofLiveTask: Set<string>): Promise<PrL
   const links = await readSessionPullRequestInterests(ANY_ORGANIZATION)
   const settled = await settledSessionIds([...new Set(links.map((link) => link.sessionId))])
   return links.map((link) => ({
+    organizationId: link.organizationId,
     projectScope: link.repository,
     number: link.number,
     isActive: ofLiveTask.has(link.sessionId) || !settled.has(link.sessionId),

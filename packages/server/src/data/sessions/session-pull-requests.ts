@@ -280,6 +280,7 @@ export async function recordSessionPullRequestObservation(
 }
 
 export interface SessionPullRequestInterest {
+  organizationId: string
   sessionId: string
   repository: string
   number: number
@@ -288,6 +289,7 @@ export interface SessionPullRequestInterest {
 }
 
 const interestRowSchema = z.object({
+  organization_id: z.string(),
   session_id: z.string(),
   repository: z.string(),
   number: z.number(),
@@ -297,11 +299,12 @@ const interestRowSchema = z.object({
 
 export async function readSessionPullRequestInterests(scope: RecordScope): Promise<SessionPullRequestInterest[]> {
   const rows = interestRowSchema.array().parse(await getDatabase().all(sql`
-    SELECT resource_links.source_id AS session_id, resource_links.repository, resource_links.number, o.state AS pr_state, o.updated_at AS pr_updated_at
+    SELECT resource_links.organization_id, resource_links.source_id AS session_id, resource_links.repository, resource_links.number, o.state AS pr_state, o.updated_at AS pr_updated_at
     FROM ${resourceLinks} ${OBSERVATION_JOIN}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${SESSION_PR} AND resource_links.status = 'active'
   `))
   return rows.map((row) => ({
+    organizationId: row.organization_id,
     sessionId: row.session_id,
     repository: row.repository,
     number: row.number,
