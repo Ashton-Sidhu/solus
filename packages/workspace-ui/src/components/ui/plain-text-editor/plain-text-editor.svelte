@@ -189,9 +189,6 @@
     ".cm-content": {
       minHeight: "var(--plain-editor-min-height, 1.25rem)",
       padding: "var(--plain-editor-padding, 0.9375rem 0 0.9375rem 0.25rem)",
-      paddingRight: untrack(() => (mic && micPlacement === "inside"))
-        ? "4.25rem"
-        : null,
       wordBreak: "break-word",
       whiteSpace: "pre-wrap",
     },
@@ -555,13 +552,6 @@
     });
     if (expectedText === undefined) view.focus();
     return true;
-  }
-
-  export function removeFirstText(text: string) {
-    if (!view || !text) return;
-    const start = view.state.doc.toString().indexOf(text);
-    if (start < 0) return;
-    view.dispatch({ changes: { from: start, to: start + text.length } });
   }
 
   export function isCaretAtStart(): boolean {
