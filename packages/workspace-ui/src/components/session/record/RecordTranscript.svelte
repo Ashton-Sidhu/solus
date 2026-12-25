@@ -21,7 +21,6 @@
   import BackgroundCommandRow from "../../conversation/BackgroundCommandRow.svelte";
   import { hostNoticeKind } from "@solus/client-core/host-notice";
   import ToolGroupItem from "../../conversation/ToolGroupItem.svelte";
-  import UpdateLine from "../../conversation/agent-conversation/UpdateLine.svelte";
   import ThoughtRow from "../../conversation/ThoughtRow.svelte";
   import AnsweredQuestion from "../../conversation/AnsweredQuestion.svelte";
   import SecretReceipt from "../../conversation/SecretReceipt.svelte";
@@ -153,8 +152,6 @@
         <ToolGroupItem tools={item.messages} steps={item.steps} skipMotion />
       {:else if item.kind === "subagent-group"}
         <ToolGroupItem tools={item.messages} skipMotion />
-      {:else if item.kind === "system" && item.message.updateLine}
-        <UpdateLine line={item.message.updateLine} messageId={item.message.id} timestamp={item.message.timestamp} skipMotion />
       {:else if item.kind === "system" && item.message.compaction}
         {@const compaction = compactionDividerText(item.message.compaction)}
         <TranscriptDivider timestamp={item.message.timestamp} skipMotion>{#snippet glyph()}<Minimize2Icon size={12} />{/snippet}{compaction.label}{#if compaction.detail}{` · ${compaction.detail}`}{/if}</TranscriptDivider>

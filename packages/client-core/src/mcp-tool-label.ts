@@ -2,6 +2,9 @@ import { z } from 'zod'
 import { solusAgentToolName } from '@solus/contracts/agent-tools'
 
 export function mcpToolLabel(name: string): string | null {
+  if (name === 'codex_apps.sound.generate_audio') return 'Sound · Generate audio'
+  if (name === 'codex_apps.sound.extend_audio') return 'Sound · Extend audio'
+  if (name === 'codex_apps.sound.get_audio_result') return 'Sound · Retrieve audio'
   const rest = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name.startsWith('mcp__') ? name.slice('mcp__'.length) : null
   if (!rest) return null
   const split = rest.indexOf('__')

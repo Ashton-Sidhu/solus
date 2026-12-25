@@ -34,8 +34,6 @@ export function organizationApisOf(
   }))
 }
 
-const TRANSCRIPT_PAGE_LIMIT = 50
-
 export async function findRemoteSession(sessionId: string, hosts: RemoteHost[], apis: OrganizationApi[]): Promise<RemoteSession | null> {
   const onHosts = firstFound(hosts.map((host) => sessionOnHost(host, sessionId)))
   const onApis = firstFound(apis.map((api) => sessionOnApi(api, sessionId)))
@@ -105,10 +103,8 @@ function apiSessionMeta(session: WorkspaceSession): SessionMeta {
 
 async function apiTranscript(client: SolusApi, sessionId: string): Promise<SessionLoadMessage[]> {
   const parts: WorkspaceTranscriptPart[] = []
-  let pageCount = 0
   for await (const page of pages((cursor) => client.listSessionMessages({ path: { sessionId }, query: { limit: 200, cursor } }))) {
     parts.push(...page.items)
-    if (++pageCount === TRANSCRIPT_PAGE_LIMIT) break
   }
   const messages: SessionLoadMessage[] = []
   for (const part of parts) {

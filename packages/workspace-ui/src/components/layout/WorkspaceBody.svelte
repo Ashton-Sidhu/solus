@@ -1,20 +1,11 @@
 <script module lang="ts">
   import type CompanionSurfaceStripComponent from "./CompanionSurfaceStrip.svelte";
-  import type UnifiedPickerComponent from "../session/unified-picker/UnifiedPicker.svelte";
   import { afterPaint } from "../../lib/after-paint";
   import { preloadConversationView } from "../conversation/lib/conversation-view-loader";
 
   let CompanionSurfaceStrip = $state<typeof CompanionSurfaceStripComponent | null>(null);
   void import("./CompanionSurfaceStrip.svelte").then((module) => (CompanionSurfaceStrip = module.default));
 
-  let UnifiedPicker = $state<typeof UnifiedPickerComponent | null>(null);
-  let unifiedPickerFailed = $state(false);
-  void afterPaint()
-    .then(() => import("../session/unified-picker/UnifiedPicker.svelte"))
-    .then(
-      (module) => (UnifiedPicker = module.default),
-      () => (unifiedPickerFailed = true),
-    );
   preloadConversationView();
 </script>
 
@@ -35,7 +26,7 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import SessionSidebarSkeleton from "../session/SessionSidebarSkeleton.svelte";
   import ProjectPanelSkeleton from "../project-panel/ProjectPanelSkeleton.svelte";
-  import PickerShellSkeleton from "../session/unified-picker/PickerShellSkeleton.svelte";
+  import PickerShell from "../session/unified-picker/PickerShell.svelte";
   import SidePanel from "./SidePanel.svelte";
   import SettingsDialog from "../settings/SettingsDialog.svelte";
   import SessionBreadcrumb from "../conversation/SessionBreadcrumb.svelte";
@@ -615,7 +606,6 @@
           isElevated={false}
           minWidth={SIDEBAR_MIN_WIDTH}
           maxWidth={SIDEBAR_MAX_WIDTH}
-          background="color-mix(in oklch, var(--card) 99%, var(--foreground))"
         >
           {#snippet headerLeading()}<div></div>{/snippet}
           <SessionSidebarSkeleton />
@@ -679,18 +669,7 @@
                       data-conversation-space
                     >
                       {#if active && session.ui.unifiedPickerOpen}
-                        {#if UnifiedPicker}
-                          <UnifiedPicker
-                            open={active && session.ui.unifiedPickerOpen}
-                            onClose={() => {
-                              session.ui.unifiedPickerOpen = false;
-                            }}
-                          />
-                        {:else if unifiedPickerFailed}
-                          <p role="alert">Could not load the search.</p>
-                        {:else}
-                          <PickerShellSkeleton onClose={() => (session.ui.unifiedPickerOpen = false)} />
-                        {/if}
+                        <PickerShell onClose={() => (session.ui.unifiedPickerOpen = false)} />
                       {/if}
 
                       <div
@@ -906,12 +885,12 @@
     container: pane / inline-size;
   }
   .secondary-pane-content:not(.secondary-pane-content--maximized) {
-    --solus-container-bg: #fffffe;
+    --solus-container-bg: var(--solus-gradient-canvas, #fffffe);
     --background: var(--solus-container-bg);
     --solus-diff-surface: var(--solus-container-bg);
   }
   :global(.dark) .secondary-pane-content:not(.secondary-pane-content--maximized) {
-    --solus-container-bg: color-mix(in oklch, white 4%, #262522);
+    --solus-container-bg: color-mix(in oklch, white 4%, var(--solus-gradient-canvas, #262522));
   }
   @media (pointer: coarse) {
     .primary-column,

@@ -1,4 +1,5 @@
 import type { ComposerSkill } from "@solus/client-core/composer-skills";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import type { User } from "@solus/contracts/user";
@@ -292,7 +293,9 @@ function fileRows(input: RowInput): MenuRow[] {
     rows.push(...open.map((match) => itemRow(match, false, "open")));
   }
   const projectQuery = query.trim();
-  const projects = projectQuery ? rank(input.projects ?? [], projectQuery) : [];
+  const projects = projectQuery
+    ? exactNameMatchesFirst(rank(input.projects ?? [], projectQuery), projectQuery, ({ item }) => [item.title, hostPathBaseName(item.meta)])
+    : [];
   if (projects.length > 0) {
     rows.push(
       { type: "label", key: "projects", label: "Projects", hint: bandHint(projects.length, MAX_PROJECTS) },

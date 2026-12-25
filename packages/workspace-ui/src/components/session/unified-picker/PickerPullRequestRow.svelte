@@ -19,19 +19,20 @@
   const stored = $derived(
     pullRequests.projects.at(found.serverId, found.projectRoot)?.prFor(found.pullRequest.number) ?? null,
   );
-  const row = $derived(prRow(found.pullRequest, { isMine: () => false }, Date.now(), null, rowKey, found.projectLabel));
+  const row = $derived(prRow(stored ?? found.pullRequest, { isMine: () => false }, Date.now(), null, rowKey, found.projectLabel));
 </script>
 
 <BitsConfig defaultPortalTo={layer.el ?? undefined}>
   <PrListRow
     {row}
+    {stored}
     {selected}
     leading={titleInset}
     breakdown={stored?.changeBreakdown}
     onWantBreakdown={() => void stored?.loadChangedFiles().catch(() => {})}
     checksSummary={stored?.checks}
     checksLoadFailed={stored?.checksLoadFailed ?? false}
-    headSha={found.pullRequest.headSha}
+    headSha={stored?.headSha ?? found.pullRequest.headSha}
     onWantChecks={() => void stored?.loadChecks().catch(() => {})}
     {onSelect}
   />

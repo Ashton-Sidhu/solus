@@ -15,7 +15,7 @@ import {
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
 import { solus } from "../../../runtime";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import { resolveWorkspaceTabOrder } from "./workspace-tabs-state";
 
 export const WORKSPACE_TAB_LABELS = {
@@ -44,7 +44,7 @@ export function useNavigationTabOrder() {
 export function useHiddenNavigationTabs() {
   const hidden = useDevicePreference(solus.devicePreferences, hiddenNavigationTabsPreference);
   const sharedSlotTab = useDevicePreference(solus.devicePreferences, sharedSlotTabPreference);
-  const selected = useWorkspaceTabs()?.state.selectedTab ?? "threads";
+  const selected = useWorkspaceTabControls()?.selectedTab ?? "threads";
   return effectiveHiddenNavigationTabs(hidden, selected, sharedSlotTab);
 }
 

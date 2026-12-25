@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { ComponentProps, Snippet } from "svelte";
-  import { Copy, Download, FileDiff } from "@lucide/svelte";
+  import { localApi } from "@solus/client-core/local-api";
+  import { chatPreferences } from "../../lib/chat-preferences.svelte";
+  import { Copy, Files, Download, FileDiff } from "@lucide/svelte";
   import * as ContextMenu from "../ui/context-menu";
   import FileOpenMenuItems from "../files/FileOpenMenuItems.svelte";
-  import { fileOpenEditors, fileOpenPath, fileOpenRoute, openFileAction, type FileOpenAction } from "../files/lib/file-open-actions";
+  import { fileOpenEditors, fileOpenPath, fileOpenRoute, openFileAction, showLocalFileCopy, type FileOpenAction } from "../files/lib/file-open-actions";
   import { canSaveCheckoutFile, saveCheckoutFile } from "../files/lib/save-checkout-file";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { copyText, toasts } from "../../lib/toasts";
@@ -24,6 +26,7 @@
   const cwd = $derived(host?.cwd());
   const hasFileBase = $derived(isAbsoluteHostPath(path) || path.startsWith("~") || (!!cwd && cwd !== "~"));
   const canSaveFile = $derived(!!serverId && hasFileBase && !isFolder && canSaveCheckoutFile(serverId));
+  const canCopyFile = $derived(canSaveFile && !!localApi.showLocalFileCopy && chatPreferences.copyFile.enabled);
   const openRoute = $derived(serverId && host?.api() && host.ctx() ? fileOpenRoute(serverId) : null);
   const openPath = $derived(openRoute ? fileOpenPath(openRoute, cwd ?? "", path, isFolder) : null);
 
@@ -31,6 +34,12 @@
     const api = host?.api();
     const ctx = host?.ctx();
     if (serverId && ctx && api) void saveCheckoutFile({ serverId, api, ctx, cwd, path });
+  }
+
+  function copyFile() {
+    const api = host?.api();
+    const ctx = host?.ctx();
+    if (canCopyFile && serverId && ctx && api) void showLocalFileCopy("clipboard", { serverId, api, ctx, cwd: cwd ?? "" }, path);
   }
 
   function openFile(action: FileOpenAction) {
@@ -50,6 +59,7 @@
       openDiff,
       open: openFile,
       save: saveFile,
+      copyFile: canCopyFile ? copyFile : undefined,
       copyPath: () => void copyFilePath(),
     }));
   }
@@ -71,6 +81,9 @@
     {/if}
     {#if canSaveFile}
       <ContextMenu.Item onSelect={saveFile}><Download /> Save file</ContextMenu.Item>
+    {/if}
+    {#if canCopyFile}
+      <ContextMenu.Item onSelect={copyFile}><Files /> Copy file</ContextMenu.Item>
     {/if}
     <ContextMenu.Item onSelect={copyFilePath}><Copy /> Copy path</ContextMenu.Item>
   </ContextMenu.Content></ContextMenu.Root>{/if}

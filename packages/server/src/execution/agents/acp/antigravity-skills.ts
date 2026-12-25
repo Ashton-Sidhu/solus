@@ -1,5 +1,5 @@
 /**
- * Antigravity's skills and the files of its profile (docs/plans/antigravity-provider.md §7.1).
+ * Antigravity's skills and the files of its profile.
  *
  * The skill folders, the skills.json and plugin.json discovery, and the files linked or
  * copied into a private profile follow T3 Code (`pingdotgg/t3code` commit 72d473b6,

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
 import { launchedProcess, memberUserOfCommand, type ProcessUser } from '../../../cli-env'
+import { endWindowsTreeAfterExit, startOwned } from '../../../platform/process-tree'
 
 const log = createLogger('AcpBackend', 'acp-process.ts')
 
@@ -13,13 +14,13 @@ const STOP_GRACE_MS = 2_000
 
 export type SpawnAgent = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcess
 
-export const defaultSpawn: SpawnAgent = (file, args, options) => nodeSpawn(file, args, {
+export const defaultSpawn: SpawnAgent = (file, args, options) => startOwned(() => nodeSpawn(file, args, {
   cwd: resolveHomePath(options.cwd),
   env: options.env,
   stdio: ['pipe', 'pipe', 'pipe'],
   detached: process.platform !== 'win32',
   windowsHide: true,
-})
+}))
 
 function removeTemp(folder: string): void {
   void rm(folder, { recursive: true, force: true }).catch((error: Error) => log.warn('acp_temp_remove_failed', { folder, error: error.message }))
@@ -49,6 +50,16 @@ function signalAsMember(user: ProcessUser, group: number, name: NodeJS.Signals):
 }
 
 export function stopChild(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  if (process.platform === 'win32') {
+    // Windows ends the agent at once, so the helper must hold its commands first.
+    void endWindowsTreeAfterExit(child).then(() => signalChild(child))
+    return
+  }
+  signalChild(child)
+}
+
+function signalChild(child: ChildProcess): void {
   if (child.exitCode !== null || child.signalCode !== null) return
   const member = memberUserOfCommand(child.spawnargs ?? [])
   const signal = (name: NodeJS.Signals) => {

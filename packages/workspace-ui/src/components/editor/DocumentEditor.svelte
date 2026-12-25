@@ -537,7 +537,7 @@
     }
   }
 
-  function flushPendingEmit() {
+  export function flushPendingEmit() {
     if (!emitTimer) return;
     clearTimeout(emitTimer);
     emitTimer = null;

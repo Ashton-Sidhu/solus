@@ -1,5 +1,5 @@
 /**
- * Google Antigravity as an ACP agent (docs/plans/antigravity-provider.md).
+ * Google Antigravity as an ACP agent.
  *
  * The launch environment, the sign-in errors, the login arguments, and the
  * tool titles port T3 Code (`pingdotgg/t3code` commit b8ef0600,
@@ -25,7 +25,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import type { TodoItem } from '@solus/contracts/types'
 import type { AgentRunRequest } from '../agent-runner'
 import type { AcpAgent } from './acp-agent'
-import { ANTIGRAVITY_APP_DATA_DIR, antigravityAuthOf, antigravityEnvironment, hostAntigravityProfile, prepareAntigravityProfile } from './antigravity-auth'
+import { ANTIGRAVITY_APP_DATA_DIR, type AntigravityAuth, antigravityAuthOf, antigravityEnvironment, hostAntigravityProfile, prepareAntigravityProfile } from './antigravity-auth'
 import { linkHostGeminiConfig, listAntigravitySkills } from './antigravity-skills'
 import { presentAntigravitySubagentTool } from './antigravity-subagents'
 import { antigravityFailureNotice, watchAntigravityTurnOutcome } from './antigravity-turn-outcome'
@@ -130,8 +130,28 @@ export function isAntigravityQuestion(toolCallId: string): boolean {
 
 export const ANTIGRAVITY_SIGN_IN_MESSAGE = 'Sign in to Google Antigravity on this host to continue. Type /login to sign in.'
 
+export const ANTIGRAVITY_OWN_SERVERS_MESSAGE = 'Google Antigravity has MCP servers of its own on this host, and Solus cannot turn them off for a run of a service. Use a different agent, or remove the servers from its mcp_config.json.'
+
 function antigravityProfileOf(request: Pick<AgentRunRequest, 'seat'>): string {
   return request.seat?.home ?? hostAntigravityProfile()
+}
+
+function antigravityLaunchSettings(request: Parameters<AcpAgent['launch']>[0]) {
+  const source = antigravityProfileOf(request)
+  const apiKey = request.seat?.geminiApiKey
+  const auth: AntigravityAuth = apiKey ? { method: 'gemini-api-key', apiKey } : antigravityAuthOf(source)
+  const base = request.seat?.launch ?? launchOptions()
+  retainedStorageOf(request)
+  const helper = !base.user && isAntigravityWritingRun(request) ? antigravityWritingProfile(source, auth) : null
+  if (!helper) {
+    prepareAntigravityProfile(source, auth, base.user ?? null)
+    if (source === hostAntigravityProfile()) linkHostGeminiConfig(source)
+  }
+  const profile = helper ?? source
+  if (request.cliSkip?.all && antigravityProfileListsMcpServers(profile)) throw new Error(ANTIGRAVITY_OWN_SERVERS_MESSAGE)
+  const env = { ...antigravityEnvironment(base.env, source, auth), GEMINI_HOME: profile }
+  const binary = apiKey ? ANTIGRAVITY_COMMAND : request.providerRuntime?.binaryPath || ANTIGRAVITY_COMMAND
+  return { base, profile, auth, env, binary }
 }
 
 const retainedStorageByPlace = new Map<string, string>()
@@ -233,22 +253,11 @@ export const antigravityAgent: AcpAgent = {
     return watchAntigravityTurnOutcome(antigravityProfileOf(request), threadId, retainedStorageOf(request))
   },
   async launch(request) {
-    const source = antigravityProfileOf(request)
-    const auth = antigravityAuthOf(source)
-    const base = request.seat?.launch ?? launchOptions()
-    retainedStorageOf(request)
-    const helper = !base.user && isAntigravityWritingRun(request) ? antigravityWritingProfile(source, auth) : null
-    if (!helper) {
-      prepareAntigravityProfile(source, auth, base.user ?? null)
-      if (source === hostAntigravityProfile()) linkHostGeminiConfig(source)
-    }
-    const profile = helper ?? source
-    const env = { ...antigravityEnvironment(base.env, source, auth), GEMINI_HOME: profile }
+    const { base, profile, auth, env, binary } = antigravityLaunchSettings(request)
     const cwd = request.cwd === undefined ? undefined : resolve(resolveHomePath(request.cwd))
     const directories = [...new Set(request.additionalDirectories?.map((path) => resolve(resolveHomePath(path))))]
       .filter((path) => path !== cwd).sort()
     const args = antigravityArgs(profile)
-    const binary = request.providerRuntime?.binaryPath || ANTIGRAVITY_COMMAND
     const selected = !base.user && binary === ANTIGRAVITY_COMMAND ? await resolveHostAntigravity() : null
     const run = launchedProcess({ ...base, env }, selected ?? binary, args)
     const connectionKey = createHash('sha256').update(JSON.stringify({ profile, file: run.file, args: run.args, auth: auth.method, key: auth.apiKey ?? null, gcp: [auth.gcpProject, auth.gcpLocation] })).digest('hex')

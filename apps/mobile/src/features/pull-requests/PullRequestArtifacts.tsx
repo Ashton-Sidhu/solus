@@ -14,6 +14,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { EmptyState } from "../../components/ui/EmptyState";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { solus } from "../../runtime";
 import { InlineHtmlRender } from "../threads/HtmlRenderWebView";
 import { PullRequestCardGroup } from "./PullRequestControls";
@@ -21,12 +22,18 @@ import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 
+function htmlSource(html: string): string {
+  const escaped = html.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<pre style="margin:0;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all">${escaped}</pre>`;
+}
+
 function ArtifactBody(props: { readonly target: PullRequestRef; readonly artifact: PrArtifact }) {
   const gt = useGT();
   const messages = useMessages();
   const artifacts = solus.pullRequestArtifacts;
   const key = artifacts.bodyKey(props.target, props.artifact.number);
   const query = useHostQuery(artifacts.bodies, key);
+  const [previewedVersion, setPreviewedVersion] = useState<string | null>(null);
   const content = query.data;
   if (content === null)
     return query.error ? (
@@ -39,10 +46,28 @@ function ArtifactBody(props: { readonly target: PullRequestRef; readonly artifac
     ) : (
       <AppActivityIndicator className="my-6" colorClassName="accent-icon" />
     );
-  return content.artifact.format === "html" ? (
-    <InlineHtmlRender isolated title={content.artifact.name} html={content.body} heightCacheKey={key} />
-  ) : (
-    <PullRequestMarkdown markdown={content.body} />
+  if (content.artifact.format !== "html") return <PullRequestMarkdown markdown={content.body} />;
+  const version = `${content.artifact.number}:${content.artifact.updatedAt}`;
+  const isPreviewing = previewedVersion === version;
+  return (
+    <View className="gap-3">
+      <SegmentedControl
+        size="compact"
+        options={[
+          { value: "source", label: gt("Source") },
+          { value: "preview", label: gt("Preview") },
+        ]}
+        selected={isPreviewing ? "preview" : "source"}
+        onSelect={(mode) => setPreviewedVersion(mode === "preview" ? version : null)}
+      />
+      <InlineHtmlRender
+        key={isPreviewing ? "preview" : "source"}
+        isolated
+        title={content.artifact.name}
+        html={isPreviewing ? content.body : htmlSource(content.body)}
+        heightCacheKey={`${key}:${isPreviewing ? "preview" : "source"}`}
+      />
+    </View>
   );
 }
 

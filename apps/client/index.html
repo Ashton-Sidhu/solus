@@ -15,8 +15,8 @@
           var profile = 'solus.personal-settings.v1:'
           var account = localStorage.getItem('solus.personal-settings.active')
           var raw = (account && localStorage.getItem(profile + account)) || localStorage.getItem(profile + 'anonymous')
-          if (raw) {
-            var parsed = JSON.parse(raw)
+          var parsed = raw ? JSON.parse(raw) : null
+          if (parsed) {
             if (
               parsed &&
               (parsed.themeMode === 'system' ||
@@ -27,6 +27,9 @@
           var isDark =
             mode === 'dark' ||
             (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+          var themes = parsed && parsed.colorTheme
+          var colorTheme = themes && themes[isDark ? 'dark' : 'light']
+          document.documentElement.dataset.colorTheme = typeof colorTheme === 'string' ? colorTheme : 'solus'
           document.documentElement.classList.toggle('dark', isDark)
           document.documentElement.classList.toggle('light', !isDark)
           document.documentElement.style.setProperty('color-scheme', isDark ? 'dark' : 'light')
@@ -39,8 +42,8 @@
     </script>
     <style>
       html, body, #root { height: 100%; margin: 0; }
-      html:root, html:root body, html:root #root { background: #262522 !important; overscroll-behavior: none; }
-      html:root.light, html:root.light body, html:root.light #root { background: #fffffd !important; }
+      html:root, html:root body, html:root #root { background: var(--solus-container-bg, #181715) !important; overscroll-behavior: none; }
+      html:root.light, html:root.light body, html:root.light #root { background: var(--solus-container-bg, #fffffd) !important; }
     </style>
   </head>
   <body>

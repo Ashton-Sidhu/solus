@@ -1,6 +1,7 @@
 import { mimeTypeFor } from "@solus/contracts/media-types";
 import { hosts } from "@solus/workspace-ui/contexts";
 
+import { focusedOwnerWindow } from "@solus/workspace-ui/lib/owner-window";
 import { toasts } from "@solus/workspace-ui/lib/toasts";
 
 import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
@@ -15,7 +16,7 @@ import { desktopCaptureSupport } from "@solus/client-core/desktop-capture";
 
 import { localApi } from "@solus/client-core/local-api";
 
-import { attachmentUploads, uploadFileObjects, uploadLocalAttachments } from "@solus/workspace-ui/components/input/lib/attachment-uploads.svelte";
+import { attachmentUploads, uploadFileObjects, uploadScreenshot } from "@solus/workspace-ui/components/input/lib/attachment-uploads.svelte";
 
 import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 import { runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
@@ -33,12 +34,6 @@ export function attachmentTarget(
     runHost(run) ?? serverConnections.runOnHostId() ?? LOCAL_SERVER_ID;
   const ctx = targetTabId ? session.ctxFor(targetTabId) : session.ctx;
   return { targetTabId, serverId, ctx };
-}
-
-async function readLocalVideo(path: string): Promise<Blob> {
-  const response = await fetch(`solus-local-video://local/?p=${encodeURIComponent(path)}`);
-  if (!response.ok) throw new Error("Couldn't read the video.");
-  return response.blob();
 }
 
 export function createDesktopAttachments(
@@ -70,10 +65,9 @@ export function createDesktopAttachments(
       const result = await captureApi.takeScreenshot();
       if (!result) return;
       if (!targetStillExists()) return;
-      const attachments = await uploadLocalAttachments(targetApi, ctx, serverId, [result],
-            (path, mime) => localApi.readAttachmentBytes(path, mime), readLocalVideo);
+      const attachment = await uploadScreenshot(targetApi, ctx, serverId, result);
       if (!targetStillExists()) return;
-      session.addAttachments(attachments, targetTabId);
+      session.addAttachments([attachment], targetTabId);
     } catch (error) {
       toasts.error(error instanceof Error ? error.message : "Could not take a screenshot.");
     } finally {
@@ -94,7 +88,7 @@ export function createDesktopAttachments(
         await insertPaths();
         return;
       }
-      await attachSelected(dropped ?? await pickFiles());
+      await attachSelected(dropped ?? await pickFilesHere());
     } catch (error) {
       toasts.error(
         error instanceof Error ? error.message : "Couldn't attach files",
@@ -109,11 +103,15 @@ export function createDesktopAttachments(
         toasts.info(message);
         return;
       }
-      const files = dropped ?? await pickFiles();
+      const files = dropped ?? await pickFilesHere();
       if (!canUsePaths()) return;
       const references = files.map(localFileReference).filter((ref) => ref !== null);
       if (references.length) prompt.text += dictationInsertion(references.join(" "), prompt.text);
       if (references.length !== files.length) toasts.info(message);
+    }
+
+    function pickFilesHere(): Promise<File[]> {
+      return pickFiles(focusedOwnerWindow()?.document);
     }
 
     async function attachSelected(files: File[]) {

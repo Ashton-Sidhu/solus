@@ -217,7 +217,7 @@ function cloudUser(user: User): User {
 
 function cloudAttribution(by: Attribution): Attribution {
   if (by.kind === 'user') return { ...by, user: cloudUser(by.user) }
-  if ((by.kind === 'agent' || by.kind === 'automation') && by.for) return { ...by, for: cloudUser(by.for) }
+  if ((by.kind === 'agent' || by.kind === 'automation' || by.kind === 'service') && by.for) return { ...by, for: cloudUser(by.for) }
   return by
 }
 

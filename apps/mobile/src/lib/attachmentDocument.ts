@@ -5,7 +5,12 @@ import * as Dialog from "../components/ui/Dialog";
 import { msg, useMessages } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { filePreviewDelimiter, parseDelimitedPreview } from "@solus-mobile/lib/shared/delimitedPreview";
-import { filePreviewKind, FILE_TEXT_PREVIEW_MAX_BYTES } from "@solus-mobile/lib/shared/filePreview";
+import {
+  FilePreviewDecodeError,
+  filePreviewKind,
+  type FilePreviewKind,
+  FILE_TEXT_PREVIEW_MAX_BYTES,
+} from "@solus-mobile/lib/shared/filePreview";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
@@ -62,6 +67,7 @@ interface AttachmentTextRead {
   readonly source: AttachmentTextSource;
   readonly content: { readonly text: string; readonly truncated: boolean } | null;
   readonly error: string | null;
+  readonly unreadable: boolean;
 }
 
 function useAttachmentText(source: AttachmentTextSource | null): AttachmentTextRead | null {
@@ -73,12 +79,15 @@ function useAttachmentText(source: AttachmentTextSource | null): AttachmentTextR
       if (controller.signal.aborted) return;
       setRead(
         result.ok
-          ? { source, content: result.value, error: null }
-          : {
-              source,
-              content: null,
-              error: errorDisplayMessage(result.error, m) ?? m(msg("Could not read this file.")),
-            },
+          ? { source, content: result.value, error: null, unreadable: false }
+          : result.error instanceof FilePreviewDecodeError
+            ? { source, content: null, error: null, unreadable: true }
+            : {
+                source,
+                content: null,
+                error: errorDisplayMessage(result.error, m) ?? m(msg("Could not read this file.")),
+                unreadable: false,
+              },
       );
     });
     return () => controller.abort();
@@ -133,6 +142,10 @@ function useLocalPreview(attachment: FileBackedComposerAttachment | null) {
     error: current?.error ?? null,
     retry: () => setAttempt((value) => value + 1),
   };
+}
+
+function shownAs(kind: FilePreviewKind, needsText: boolean, read: AttachmentTextRead | null) {
+  return read?.unreadable ? { kind: "unsupported" as const, needsText: false } : { kind, needsText };
 }
 
 export function useAttachmentDocument(input: {
@@ -225,14 +238,13 @@ export function useAttachmentDocument(input: {
     }
   };
   return {
-    kind,
+    ...shownAs(kind, needsText, text),
     ...presentation,
     uri,
     resource,
     content,
     table,
     error: error ?? contentError,
-    needsText,
     rendered,
     setRendered,
     revision,

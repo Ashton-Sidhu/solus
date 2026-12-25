@@ -29,3 +29,7 @@ export function watchRefusal(outcome: SessionPullRequestWatchOutcome): string | 
       return `This pull request is ${outcome}, so there is nothing to watch.`
   }
 }
+
+export function watchingLabel(links: readonly { number: number }[]): string {
+  return links.length === 1 ? `Watching pull request #${links[0].number}` : `Watching ${links.length} pull requests`
+}

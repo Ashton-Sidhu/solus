@@ -8,7 +8,8 @@ import { attributionOf, type Actor } from '../../admission/actor'
 import { storeAttachment } from '../../data/assets/attachment-store'
 import { createLogger } from '../../logger'
 import { describePendingInput, type PendingInputDescription } from '../sessions/pending-input'
-import { exchangeUpdateOf, isOpenExchange, isRemoteSender, remoteSenderKey, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
+import { exchangeUpdateOf, isOpenExchange, isRemoteSender, isWatchedSender, senderSessionOf, type Exchange, type ExchangeEvent } from './exchange'
+import type { RunFacts } from '../../data/sessions/run-ledger'
 import type { ExchangeLedger } from './exchange-ledger'
 import { exchangeRequestFrom, finishOutputs, sessionLinkOf, type TurnEnding } from './exchange-reports'
 import { recordPlanDecision } from './plan-decisions'
@@ -35,10 +36,10 @@ export interface SenderPort {
 
 export type ExchangeWatcher = (update: ExchangeUpdate) => void
 
-export interface RemoteMessage {
+export interface ReceivedMessage {
   exchangeId: string
   kind: 'create' | 'prompt'
-  sender: string
+  senderKey: string
   sessionId: string
   provider: AgentId
 }
@@ -58,8 +59,8 @@ export class SessionExchanges implements SessionHost {
   }
 
 
-  accept(message: RemoteMessage, watcher: ExchangeWatcher): Exchange {
-    const senderSessionId = remoteSenderKey(message.sender)
+  accept(message: ReceivedMessage, watcher: ExchangeWatcher, run?: RunFacts): Exchange {
+    const senderSessionId = message.senderKey
     const existing = this.exchanges.get(message.exchangeId)
     if (existing && (existing.senderSessionId !== senderSessionId || existing.targetSessionId !== message.sessionId)) {
       throw new Error(`Exchange ${message.exchangeId} is already in use on this host.`)
@@ -72,8 +73,29 @@ export class SessionExchanges implements SessionHost {
       notify: false,
       state: 'dispatched', outputs: [], notices: [], revising: false, answers: [], stops: 0, dispatchedAt: Date.now(),
     }
+    if (run) exchange.run = run
     this.ledger.open(exchange)
     return exchange
+  }
+
+  openRun(message: ReceivedMessage, run: RunFacts, watcher: ExchangeWatcher): Exchange {
+    const ended = this.exchanges.get(message.exchangeId)
+    if (ended?.run && !isOpenExchange(ended) && ended.senderSessionId === message.senderKey) this.exchanges.delete(message.exchangeId)
+    return this.accept(message, watcher, run)
+  }
+
+  runExchanges(): Exchange[] {
+    return [...this.exchanges.values()].filter((exchange) => exchange.run !== undefined)
+  }
+
+  runExchange(runId: string): Exchange | undefined {
+    const exchange = this.exchanges.get(runId)
+    return exchange?.run ? exchange : undefined
+  }
+
+  changeRun(exchange: Exchange, change: (draft: Exchange) => boolean | void): void {
+    this.ledger.update(exchange, change)
+    if (!isOpenExchange(exchange)) this.watchers.delete(exchange.exchangeId)
   }
 
   watch(sessionId: string, exchangeIds: readonly string[], watcher: ExchangeWatcher): ExchangeUpdate[] {
@@ -86,7 +108,7 @@ export class SessionExchanges implements SessionHost {
   }
 
   delegatedRequestChanged(exchange: Exchange): void {
-    if (isRemoteSender(exchange.senderSessionId)) this.tell(exchange)
+    if (isWatchedSender(exchange.senderSessionId)) this.tell(exchange)
   }
 
   private updateOf(exchange: Exchange): ExchangeUpdate {
@@ -94,14 +116,14 @@ export class SessionExchanges implements SessionHost {
   }
 
   private tell(exchange: Exchange): void {
-    if (!isRemoteSender(exchange.senderSessionId)) return this.senders.changed(exchange)
+    if (!isWatchedSender(exchange.senderSessionId)) return this.senders.changed(exchange)
     this.watchers.get(exchange.exchangeId)?.(this.updateOf(exchange))
     if (!isOpenExchange(exchange)) this.watchers.delete(exchange.exchangeId)
   }
 
 
   async start(exchange: Exchange | null, order: SpawnOrder, start: SessionStart): Promise<void> {
-    const { attachments, independent, isolation: _plannedByCaller, ...rest } = order
+    const { attachments, independent, topLevel: _placedByCaller, isolation: _plannedByCaller, ...rest } = order
     await this.launch(exchange, async () => {
       const attached = attachments?.length ? await attachToPrompt(order.prompt, attachments, storeAttachment, start.exchangeId) : {}
       return this.runtime.createSession({
@@ -132,7 +154,7 @@ export class SessionExchanges implements SessionHost {
   async prompt(exchange: Exchange, message: SendOrder): Promise<Prompted> {
     const senderSessionId = senderSessionOf(exchange.senderSessionId)
     const rateLimitReleased = message.releaseRateLimit ? this.releaseRateLimit(exchange.targetSessionId, senderSessionId) : undefined
-    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId }
+    const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId, forwarded: message.forwarded }
     if (message.permissionMode) order.permissionMode = message.permissionMode
     if (message.model) order.model = message.model
     let prompt = message.prompt

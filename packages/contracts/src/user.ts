@@ -17,10 +17,19 @@ export interface User {
   avatarUrl?: string
 }
 
+export const forwardedMessageSchema = z.object({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  author: z.string().optional(),
+  assignment: z.string().optional(),
+})
+export type ForwardedMessage = z.infer<typeof forwardedMessageSchema>
+
 export type Attribution =
   | { kind: 'user'; user: User }
-  | { kind: 'agent'; sessionId: string; provider?: AgentId; title?: string; for?: User }
+  | { kind: 'agent'; sessionId: string; hostId?: string; provider?: AgentId; title?: string; forwarded?: ForwardedMessage; for?: User }
   | { kind: 'automation'; automationId: string; name?: string; for?: User }
+  | { kind: 'service'; installationId: string; name: string; for?: User }
   | { kind: 'upstream'; provider: IssueProviderId }
   | { kind: 'system' }
 
@@ -42,11 +51,14 @@ export const attributionSchema: z.ZodType<Attribution> = z.discriminatedUnion('k
   z.object({
     kind: z.literal('agent'),
     sessionId: z.string(),
+    hostId: z.string().optional(),
     provider: agentIdSchema.optional(),
     title: z.string().optional(),
+    forwarded: forwardedMessageSchema.optional(),
     for: userSchema.optional(),
   }),
   z.object({ kind: z.literal('automation'), automationId: z.string(), name: z.string().optional(), for: userSchema.optional() }),
+  z.object({ kind: z.literal('service'), installationId: z.string(), name: z.string(), for: userSchema.optional() }),
   z.object({ kind: z.literal('upstream'), provider: z.enum(['github', 'jira', 'linear']) }),
   z.object({ kind: z.literal('system') }),
 ])
@@ -103,6 +115,7 @@ export function attributionLabel(attribution: Attribution): string {
     case 'user': return attribution.user.displayName
     case 'agent': return attribution.title ?? 'Solus'
     case 'automation': return attribution.name ?? 'Automation'
+    case 'service': return attribution.name
     case 'upstream': return UPSTREAM_NAMES[attribution.provider]
     case 'system': return 'Solus'
   }

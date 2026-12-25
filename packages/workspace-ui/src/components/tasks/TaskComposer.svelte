@@ -555,7 +555,7 @@
                 aria-label="Target date"
                 title={`Target date (${keys.due})`}
               >
-                <CalendarBlankIcon size={13} class="shrink-0 text-rose-600 [.dark_&]:text-rose-400" />
+                <CalendarBlankIcon size={13} class="shrink-0 text-(--solus-danger)" />
                 {dueLabel ?? "Target"}
               </button>
             {/snippet}
@@ -633,7 +633,7 @@
               aria-label="Labels"
               title={`Labels (${keys.labels})`}
             >
-              <TagIcon size={13} class="shrink-0 text-emerald-600 [.dark_&]:text-emerald-400" />
+              <TagIcon size={13} class="shrink-0 text-(--solus-success)" />
               <span class="truncate">{labels.join(", ") || "Labels"}</span>
             </button>
           {/snippet}

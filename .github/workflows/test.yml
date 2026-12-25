@@ -200,6 +200,8 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun run --cwd packages/contracts check
       - run: bun run --cwd packages/document-model check
+      - run: bun run --cwd evals check
+      - run: bun run --cwd evals test
 
   mobile-dependencies:
     runs-on: ubuntu-latest

@@ -105,9 +105,11 @@
       readOnlyReason={effectiveReadOnlyReason}
       bind:prompt
     >
-      {#snippet leadingActions(onTakePhoto)}
+      {#snippet leadingActions(onTakePhoto, onAttachSecret)}
         <InputToolbar
           {onTakePhoto}
+        {onAttachSecret}
+          {paneId}
           {active}
           spacious
           showDestination={false}

@@ -1,106 +1,101 @@
 <script lang="ts">
-  import { CircleStop, Clock, Ellipsis, Pause, Star } from "@lucide/svelte";
+  import { ArrowUpRight, CircleCheck, CircleDashed, CircleStop, CircleX, Clock, Ellipsis, Pause, Pencil, Play, Square } from "@lucide/svelte";
   import type { Automation, AutomationRunPoint } from "@solus/contracts/types";
-  import { automationNextRun, automationRunLabel, automationRunState } from "@solus/client-core/automation-list";
-  import { compactRelativeTime, ListSelectCheckbox, type ListSelection } from "../ui/list-page";
-  import ProjectFavicon from "../ui/ProjectFavicon.svelte";
-  import TaskStatusGlyph from "../session/TaskStatusGlyph.svelte";
-  import SessionStatusGlyph from "../session/SessionStatusGlyph.svelte";
-  import { groupKeyFor } from "../../contexts";
-  import { runHealth, triggerSummary } from "./lib/automation-format";
+  import { automationNextRun, automationRunState } from "@solus/client-core/automation-list";
+  import type { ListSelection } from "../ui/list-page";
+  import { Button } from "../ui/button";
+  import TimelineRow from "../ui/timeline/TimelineRow.svelte";
+  import { timelineTime } from "../ui/timeline/timeline-date";
+  import { getClientShellContext, getWorkspaceContext } from "../../contexts";
+  import { runDuration, RUN_STATUS_META, triggerSummary } from "./lib/automation-format";
+  import AutomationRunDetails from "./AutomationRunDetails.svelte";
 
   let {
-    automation: a, project, projectPath, hostId, canEdit, recentRuns, now,
-    selection, selected, showFailure, onOpen, onContextMenu,
+    automation: a, project, hostId, canEdit, canDrive, recentRuns, now,
+    selection, selected, expanded, onOpen, onContextMenu, onEdit, onRun, onCancel, onEnable,
   }: {
     automation: Automation;
     project: string;
-    projectPath: string;
     hostId: string;
     canEdit: boolean;
+    canDrive: boolean;
     recentRuns: readonly AutomationRunPoint[];
     now: number;
     selection: ListSelection;
     selected: boolean;
-    showFailure: boolean;
+    expanded: boolean;
     onOpen: (a: Automation) => void;
+    onEdit: (a: Automation) => void;
+    onRun: (a: Automation) => Promise<void>;
+    onCancel: (a: Automation) => Promise<void>;
+    onEnable: (a: Automation) => Promise<void>;
     onContextMenu: (event: MouseEvent, automation: Automation) => void;
   } = $props();
 
-  const bars = $derived(runHealth(recentRuns.slice(0, 12)).bars);
-  const schedule = $derived(triggerSummary(a.trigger));
+  const shell = getClientShellContext();
+  const store = getWorkspaceContext().automationsStore;
   const status = $derived(automationRunState(a));
-  const label = $derived(automationRunLabel(a));
-  const checked = $derived(selection.has(a.id));
+  const latest = $derived(recentRuns.find(point => point.id === a.lastRunId));
+  const sessionId = $derived(store.runs.get(a.id)?.find(run => run.id === a.lastRunId)?.sessionId);
+  const state = $derived(status === "queued" ? "Queued" : status ? RUN_STATUS_META[status].label : "No runs yet");
+  const next = $derived(automationNextRun(a, now));
+  const meta = $derived([a.favorite && "Starred", a.archivedAt ? "Archived" : !a.enabled && "Paused", state, project, latest && runDuration(latest)].filter(Boolean).join(" · "));
+  const summary = $derived(status === "failed" ? a.lastRunError : status === "succeeded" ? a.lastRunSummary : null);
+  const preview = $derived(summary || [triggerSummary(a.trigger), next !== "—" && next].filter(Boolean).join(" · "));
+  let busy = $state(false);
+  let error = $state("");
+
+  async function perform(action: (automation: Automation) => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    error = "";
+    try {
+      await action(a);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openSession() {
+    if (sessionId) shell.openResource({ kind: "session", serverId: hostId, sessionId });
+  }
 </script>
 
-<li
-  class="group flex items-center rounded-lg pl-1 pr-0.5 {showFailure ? 'h-[70px]' : 'h-11'} {checked || selected ? 'bg-[var(--wash-3)]' : 'hover:bg-[var(--wash-1)]'}"
+<TimelineRow
+  id={a.id} automation={a.id} title={a.name} {meta} {preview} {expanded} highlighted={selected}
+  time={a.lastRunAt ? timelineTime(Date.parse(a.lastRunAt), now) : "—"}
+  timestamp={a.lastRunAt ? new Date(a.lastRunAt).toLocaleString() : undefined}
+  selection={canEdit ? selection : undefined}
+  oncontextmenu={(event) => onContextMenu(event, a)}
+  onToggle={() => onOpen(a)}
 >
-  <span class="flex w-7 shrink-0 items-center">
-    {#if canEdit}
-      <ListSelectCheckbox {selection} id={a.id} noun={a.name} class="aria-pressed:bg-foreground aria-pressed:text-background" />
+  {#snippet glyph()}
+    {#if status === "running" || status === "queued"}<Clock size={18} class="text-(--running)" />
+    {:else if !a.enabled || a.archivedAt}<Pause size={16} class="text-muted-foreground" />
+    {:else if status === "failed"}<CircleX size={18} class="text-destructive" />
+    {:else if status === "succeeded"}<CircleCheck size={18} class="text-(--solus-status-complete)" />
+    {:else if status}<CircleStop size={18} class="text-muted-foreground" />
+    {:else}<CircleDashed size={18} class="text-muted-foreground" />{/if}
+  {/snippet}
+  {#snippet trailing()}
+    <Button variant="ghost" size="icon-sm" aria-label={"Actions for " + a.name} class="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100" onclick={(event) => onContextMenu(event, a)}><Ellipsis /></Button>
+  {/snippet}
+  {#if error}<p role="alert" class="m-0 text-chrome-dense text-destructive">{error}</p>{/if}
+  <div class="flex flex-wrap items-center gap-2">
+    {#if canDrive && a.lastRunStatus === "running"}
+      <Button size="sm" variant="outline" disabled={busy} onclick={() => perform(onCancel)}><Square />Stop run</Button>
+    {:else if canDrive && a.enabled && !a.archivedAt}
+      <Button size="sm" disabled={busy} onclick={() => perform(onRun)}><Play />{!status ? "Run now" : status === "failed" ? "Retry" : "Run again"}</Button>
     {/if}
-  </span>
-  <button
-    type="button"
-    data-automation={a.id}
-    class="grid h-full min-w-0 flex-1 cursor-pointer grid-cols-(--automation-columns) items-center rounded-md text-left text-workspace-chrome text-(--solus-text-secondary) focus-visible:outline-2 focus-visible:outline-muted-foreground"
-    oncontextmenu={(event) => onContextMenu(event, a)}
-    onclick={(event) => {
-      if (canEdit && (event.shiftKey || selection.active)) selection.toggle(a.id, event);
-      else onOpen(a);
-    }}
-  >
-    <span class="min-w-0 pr-4">
-      <span class="flex items-center gap-1.5">
-        <span class="truncate font-medium text-foreground" title={a.name}>{a.name}</span>
-        {#if a.favorite}<Star size={14} fill="currentColor" class="shrink-0 text-(--warning)" aria-label="Starred" />{/if}
-        <span class="max-w-[35%] truncate text-chrome-dense text-muted-foreground @min-[44rem]:hidden">{project}</span>
-      </span>
-      {#if showFailure && a.lastRunError}
-        <span class="mt-1 block truncate text-[13px]" title={a.lastRunError}>{a.lastRunError}</span>
-      {/if}
-    </span>
-    <span class="flex min-w-0 items-center gap-2 pr-3 @max-[44rem]:hidden" title={project}>
-      <ProjectFavicon projectKey={groupKeyFor(hostId, projectPath)} class="size-4.5 shrink-0 rounded" />
-      <span class="truncate">{project}</span>
-    </span>
-    <span class="truncate pr-3 @max-[59rem]:hidden" title={schedule}>{schedule}</span>
-    <span class="flex items-center gap-1 pr-2 @max-[50rem]:hidden" title={a.nextRunAt ? new Date(a.nextRunAt).toLocaleString() : undefined}>
-      {#if !a.enabled && !a.archivedAt}<Pause size={12} />{/if}
-      <span class="truncate">{automationNextRun(a, now)}</span>
-    </span>
-    <span class="flex h-4 w-[83px] items-end justify-end gap-0.5 @max-[28rem]:hidden">
-      {#each bars as bar (bar.id)}
-        <span
-          class="w-[5px] rounded-[1px] {bar.tone === 'error' ? 'bg-destructive' : bar.tone === 'running' ? 'bg-[var(--running)]' : bar.tone === 'cancelled' ? 'bg-muted-foreground/40' : bar.latest ? 'bg-(--solus-status-complete)' : 'bg-(--solus-status-complete)/40'}"
-          style:height={bar.heightPct + '%'}
-          title={bar.startedLabel + ' · ' + bar.statusLabel + ' · ' + bar.durationLabel}
-        ></span>
-      {:else}
-        <span class="w-full text-muted-foreground">—</span>
-      {/each}
-    </span>
-    <span class="flex items-center gap-2 tabular-nums" title={label} aria-label={label}>
-      {#if status === "queued"}
-        <Clock size={16} />
-      {:else if status === "running"}
-        <SessionStatusGlyph attention="running" />
-      {:else if status === "failed" || status === "succeeded"}
-        <TaskStatusGlyph status={status === "failed" ? "error" : "finished"} {label} showsWord={false} />
-      {:else if status}
-        <CircleStop size={16} class="text-muted-foreground" />
-      {/if}
-      {compactRelativeTime(a.lastRunAt, now) || "—"}
-    </span>
-  </button>
-  <button
-    type="button"
-    aria-label={"Actions for " + a.name}
-    class="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-[var(--wash-3)] pointer-coarse:opacity-100"
-    onclick={(event) => onContextMenu(event, a)}
-  >
-    <Ellipsis size={16} />
-  </button>
-</li>
+    {#if canEdit && !a.archivedAt}
+      <Button variant="outline" size="sm" disabled={busy} onclick={() => perform(onEnable)}>
+        {#if a.enabled}<Pause />Pause{:else}<Play />Resume{/if}
+      </Button>
+    {/if}
+    <Button variant="ghost" size="sm" onclick={() => onEdit(a)}><Pencil />{canEdit ? "Edit" : "View setup"}</Button>
+    {#if sessionId}<Button variant="outline" size="sm" onclick={openSession}><ArrowUpRight />Open session</Button>{/if}
+  </div>
+  <AutomationRunDetails automation={a} runId={a.lastRunId} fallback={summary} {now} />
+</TimelineRow>

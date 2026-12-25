@@ -33,18 +33,12 @@ export function isDefaultPanelHiddenItems(hidden: readonly string[]): boolean {
   return defaults.every((id) => hidden.includes(id))
 }
 
-const GIT_ACTION_ROW_IDS = new Map<string, PanelRowId>([
+export const GIT_ACTION_ROW_IDS = new Map<string, PanelRowId>([
   ["commit", "git.commit"],
   ["changes", "git.changes"],
   ["pull-requests", "git.pullRequestAction"],
   ["discard", "git.discard"],
-  ["conflict", "git.conflicts"],
 ])
-
-export function isGitActionRowShown(hidden: readonly string[], key: string): boolean {
-  const id = GIT_ACTION_ROW_IDS.get(key)
-  return !id || !hidden.includes(id)
-}
 
 export function isSectionShown(hidden: readonly string[], id: PanelSectionId): boolean {
   if (hidden.includes(id)) return false
@@ -55,10 +49,6 @@ export function isSectionShown(hidden: readonly string[], id: PanelSectionId): b
 
 export function hasGitRowsBesideRepositories(hidden: readonly string[]): boolean {
   return isSectionShown([...hidden, "git.repositories"], "git")
-}
-
-export function allPanelItemsHidden(hidden: readonly string[], showDesktopSections: boolean): boolean {
-  return projectPanelSections(showDesktopSections).every((section) => !isSectionShown(hidden, section.id))
 }
 
 export type PanelMenuAnchor = HTMLElement | { getBoundingClientRect: () => DOMRect }

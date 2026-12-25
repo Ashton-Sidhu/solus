@@ -1,5 +1,6 @@
 import { decodeVoiceUpload, MAX_VOICE_OPTIONS_BYTES, VOICE_UPLOAD_CONTENT_TYPE, type VoiceTranscriptionOptions } from '@solus/contracts/voice-dictionary'
 import { createSolusApiRouter, type SolusApiRouter } from './solus-api/router'
+import type { PersonRuns } from '../execution/service-runs/person-runs'
 import { organizationMemberFor, workspaceAdmissionFor } from './solus-api/admission'
 import type { WorkspaceOperations } from '../data/workspace/operations'
 import { solusApiOpenApi } from '@solus/contracts/solus-api/openapi'
@@ -54,14 +55,15 @@ import { WEBHOOK_MAX_BODY_BYTES, WEBHOOK_OUTCOME_HEADER } from '@solus/contracts
 import type { WebhookReceiver } from '../execution/webhooks/receiver'
 import type { AppServiceApi } from '../apps/deployments/app-service-api'
 import { APP_SERVICE_PATH_PREFIX } from '@solus/contracts/app-deployments'
-import { addressSourceOf, couldBeForgedByWebPage, isProxiedRequest, requestOrigin } from './web-page-requests'
+import { addressSourceOf, couldBeForgedByWebPage, isDirectConnection, isProxiedRequest, requestOrigin } from './web-page-requests'
+import { keepLongUploadsOpen, readLongUpload } from './long-uploads'
 import { serveMcp } from './mcp-endpoint'
 import { authorizationServerMetadata, protectedResourceMetadata, serveMcpOAuth } from './mcp-oauth'
 
 const log = createLogger('main', 'http')
 
 export interface HttpServerOptions {
-  solusApi?: { operations: WorkspaceOperations; serviceId: string; signingKey?: Buffer }
+  solusApi?: { operations: WorkspaceOperations; runs?: PersonRuns; serviceId: string; signingKey?: Buffer }
   isVerifyingUpdate?: () => boolean
   host?: string
   getHost?: () => string
@@ -188,7 +190,7 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   if (opts.solusApi) {
     const spec = JSON.stringify(solusApiOpenApi())
     solusApiRouter = createSolusApiRouter({
-      admission: workspaceAdmissionFor(opts, doors), operations: opts.solusApi.operations,
+      admission: workspaceAdmissionFor(opts, doors), operations: opts.solusApi.operations, runs: opts.solusApi.runs,
       openApi: () => spec,
     })
     app.route('/v1', solusApiRouter)
@@ -469,7 +471,8 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
 
   app.post('/api/uploads/:token', (c) => receiveAttachmentUpload(c.req.param('token'), {
     contentLength: c.req.header('content-length'),
-    body: c.env.incoming,
+    body: readLongUpload(c.env.incoming),
+    isDirectConnection: isDirectConnection(c.env.incoming.socket.remoteAddress, c.env.incoming.headers, viaTunnel(c)),
   }))
   app.get('/api/uploads/:token/pending', (c) => managePendingAttachment(c.req.param('token'), 'HEAD'))
   app.post('/api/uploads/:token/pending', (c) => managePendingAttachment(c.req.param('token'), 'POST'))
@@ -518,13 +521,13 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
   }
 
   const requestListener = getRequestListener(app.fetch, { overrideGlobalObjects: false })
-  const server = createServer(HTTP_SERVER_TIMEOUTS, (request, response) => {
+  const server = keepLongUploadsOpen(createServer(HTTP_SERVER_TIMEOUTS, (request, response) => {
     if (opts.allowRemoteAddress?.(request.socket.remoteAddress) === false) {
       response.writeHead(403).end()
       return
     }
     requestListener(request, response)
-  })
+  }))
   return { server, host, port, requestListener, routes: app.routes.map(({ method, path }) => ({ method, path })), solusApiRouter, doors }
 }
 

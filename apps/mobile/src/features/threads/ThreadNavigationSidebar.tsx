@@ -1,3 +1,4 @@
+import type { LegendListRef } from "@legendapp/list/react-native";
 import { SessionListTour } from "../onboarding/WorkspaceTour";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
@@ -34,7 +35,7 @@ import { WorkspaceSidebarColumn } from "../layout/workspace/WorkspaceSidebarColu
 import { useThreadSearchHistory } from "../home/useThreadSearchHistory";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
-import { SessionListRowScopeContext } from "./session-list-row-scope";
+import { SessionListRowProvider } from "./session-list-row-scope";
 import { sessionListItemKey, sessionListItemType, useSessionListView } from "./session-list-view";
 import { useOpenSessionPullRequests } from "./use-open-thread-pull-requests";
 
@@ -88,6 +89,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const selectedFolderKey = folderFilter.selected?.key ?? null;
   const { onSelectSession, searchQuery } = props;
   const view = useSessionListView({
+    visible: props.visible,
     pane: "sidebar",
     hostId: options.selectedHostId,
     folderScope: folderFilter.selected,
@@ -106,7 +108,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     onDeletePendingTask: confirmDeletePendingTask,
   });
   const { items: listItems, search } = view;
-  useDisplayedSessionList("sidebar", view.answer.items, props.visible);
+  useDisplayedSessionList("sidebar", view.readItems, props.visible);
 
   const onFabScroll = useFabScroll();
   const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate({
@@ -151,10 +153,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       }}
     />
   );
+  const listRef = useRef<LegendListRef>(null);
   const listAnchor = useRef<ViewInstance>(null);
   const tour = (
     <SessionListTour
-      emptyList={listItems.length === 0}
+      list={listRef}
       anchor={listAnchor}
       hosts={hostsSummary}
       visible={props.visible}
@@ -209,13 +212,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         {header}
         <View ref={listAnchor} collapsable={false} className="flex-1">
           {tour}
-          <SessionListRowScopeContext value={view.scope}>
+          <SessionListRowProvider visible={props.visible} scope={view.scope}>
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
               <AnimatedLegendList
                 renderScrollComponent={NativeScrollView}
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 onLoad={settleLaunchSplashHomeRows}
+                ref={listRef}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
@@ -243,7 +247,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          </SessionListRowScopeContext>
+          </SessionListRowProvider>
           <ThreadUndoNotice visible={props.visible} />
         </View>
       </>
@@ -267,12 +271,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         {listItems.length === 0 ? (
           <View className="flex-1 items-center justify-center">{listEmpty}</View>
         ) : (
-          <SessionListRowScopeContext value={view.scope}>
+          <SessionListRowProvider visible={props.visible} scope={view.scope}>
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
               <AnimatedLegendList
                 itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
                 onLoad={settleLaunchSplashHomeRows}
+                ref={listRef}
                 data={listItems}
                 drawDistance={500}
                 estimatedItemSize={64}
@@ -297,7 +302,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               />
             </GestureDetector>
           </SwipeableScrollGateProvider>
-          </SessionListRowScopeContext>
+          </SessionListRowProvider>
         )}
       </View>
       {header}

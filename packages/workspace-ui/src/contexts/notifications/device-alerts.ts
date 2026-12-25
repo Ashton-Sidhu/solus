@@ -50,7 +50,7 @@ export async function showSystemAlert(alert: SystemAlert, onClick: () => void): 
 
 let faviconBadge: HTMLLinkElement | null = null
 
-export function showNeedsYouBadge(count: number): void {
+export function showUnreadBadge(count: number): void {
   if (localApi.setNeedsYouBadge) {
     void localApi.setNeedsYouBadge(count).catch(() => {})
     return
@@ -69,6 +69,6 @@ export function showNeedsYouBadge(count: number): void {
     document.head.appendChild(faviconBadge)
   }
   const label = count > 99 ? '99+' : String(count)
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#b42318"/><text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="bold" fill="white">${label}</text></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#3e63a8"/><text x="16" y="22" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="bold" fill="white">${label}</text></svg>`
   faviconBadge.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
 }

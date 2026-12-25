@@ -1,6 +1,6 @@
 # Move a session
 
-A person moves the cloud copy of a personal session to an organization and continues it on a cloud machine of that organization. The session stays private until the person shares it (`docs/session-cloud-copy.md`, "A personal session moves to an organization").
+A person moves the cloud copy of a personal session to an organization and continues it on a cloud machine of that organization. The session stays private until the person shares it (see [Continue on a cloud machine](../../../../docs/user/saving-sessions.md#continue-on-a-cloud-machine)).
 
 ## Sub-features
 

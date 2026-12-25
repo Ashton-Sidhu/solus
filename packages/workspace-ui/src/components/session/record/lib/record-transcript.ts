@@ -25,7 +25,7 @@ export function recordRows(messages: Message[]): RecordRow[] {
 
 function drawsItem(item: GroupedItem): boolean {
   if (!RECORD_ITEM_KINDS.has(item.kind)) return false
-  return item.kind !== 'system' || !!item.message.content.trim() || !!item.message.compaction || !!item.message.updateLine
+  return item.kind !== 'system' || !!item.message.content.trim() || !!item.message.compaction
 }
 
 export function artifactIsReadable(artifact: NonNullable<Message['artifact']>): boolean {

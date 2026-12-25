@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/client'
 import { StreamableHTTPClientTransport, SdkHttpError } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/client'
-import type { Transport } from '@modelcontextprotocol/client'
+import type { FetchLike, Transport } from '@modelcontextprotocol/client'
 import { SdkError, SdkErrorCode, type CallToolRequest, type Prompt, type Tool } from '@modelcontextprotocol/client'
 import { type Integration, type IntegrationEnvValue, type IntegrationFacts } from '@solus/contracts/integration-types'
 import { loopbackServerPort } from '@solus/contracts/integrations/local-servers'
@@ -123,6 +123,7 @@ export function upstreamTransport(
   environment: IntegrationEnvValue[],
   credentials: IntegrationCredentials | null,
   cliCalls: AtlassianCliCalls | null = null,
+  baseFetch?: FetchLike,
 ): Transport {
   if (integration.kind === 'stdio') return stdioTransport(integration, environment)
   if (integration.auth.kind === 'cli') {
@@ -143,8 +144,8 @@ export function upstreamTransport(
   }
   if (integration.kind === 'solus') throw new Error(`This version of Solus does not have ${integration.name}. Update Solus on this host.`)
   return credential
-    ? new StreamableHTTPClientTransport(new URL(integration.url), { requestInit: { headers: credential, redirect: 'error' }, fetch: cancellableFetch() })
-    : new StreamableHTTPClientTransport(new URL(integration.url), { fetch: cancellableFetch() })
+    ? new StreamableHTTPClientTransport(new URL(integration.url), { requestInit: { headers: credential, redirect: 'error' }, fetch: cancellableFetch(baseFetch) })
+    : new StreamableHTTPClientTransport(new URL(integration.url), { fetch: cancellableFetch(baseFetch) })
 }
 
 const REFUSED_IN_RESULT = /\b(?:status|HTTP)\W{0,3}401\b|\b401\s+Unauthorized\b/i

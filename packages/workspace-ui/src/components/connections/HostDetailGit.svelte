@@ -4,6 +4,7 @@
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import GitHostPanel from "../servers/GitHostPanel.svelte";
+  import GithubAccountsSection from "./GithubAccountsSection.svelte";
   import type { HostSetupSession } from "../servers/host-setup.store.svelte";
   import type { GitCommitIdentity } from "@solus/contracts/types";
 
@@ -32,6 +33,8 @@
 </script>
 
 <GitHostPanel {setup} />
+
+<GithubAccountsSection serverId={setup.serverId} logins={readiness?.github?.ghLogins ?? []} />
 
 <SettingsSection label="Token plumbing">
   <SettingsRow

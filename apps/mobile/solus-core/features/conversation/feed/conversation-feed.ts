@@ -160,6 +160,10 @@ export class ConversationFeed {
     ]
   }
 
+  refreshCopy(): void {
+    this.indexTurns('reset')
+  }
+
   rows = (): readonly FeedRow[] => this.rowsValue
 
   summary = (): FeedSummary => this.summaryValue
@@ -189,6 +193,8 @@ export class ConversationFeed {
 
   setResources(resources: TurnResources): void {
     const current = this.resources
+    if (!current.artifacts.length && !resources.artifacts.length && !current.snapshots.length && !resources.snapshots.length
+      && !current.cloudTurn && !resources.cloudTurn) return
     if (current.artifacts === resources.artifacts && current.snapshots === resources.snapshots
       && current.latestOnly === resources.latestOnly && current.cloudTurn === resources.cloudTurn) return
     this.resources = resources
@@ -219,7 +225,7 @@ export class ConversationFeed {
   private onFeedChange(change: FeedChange): void {
     const previous = this.state
     this.state = this.source.state()
-    if (change.order === 'reset' || change.order === 'prepend' || previous.historyGapOrdinal !== this.state.historyGapOrdinal) {
+    if (change.order === 'reset' || previous.historyGapOrdinal !== this.state.historyGapOrdinal) {
       this.indexTurns('reset')
       return
     }
@@ -241,7 +247,8 @@ export class ConversationFeed {
       built.isStale = true
       firstChanged = Math.min(firstChanged, built.index)
     }
-    if (change.order === 'append') this.indexTurns('append', firstChanged)
+    if (change.order === 'prepend') this.indexTurns('prepend')
+    else if (change.order === 'append') this.indexTurns('append', firstChanged)
     else if (firstChanged < this.turns.length || previous !== this.state) this.rebuildTurns(firstChanged)
   }
 
@@ -264,11 +271,11 @@ export class ConversationFeed {
     this.rebuildTurns(turn.index)
   }
 
-  private addedEntries(order: readonly string[], current: BuiltTurn | undefined) {
+  private addedEntries(order: readonly string[], current: BuiltTurn | undefined, start: number, end: number) {
     const gap = this.state.historyGapOrdinal
     const added: FeedEntry[] = []
     let split = -1
-    for (let index = this.orderLength; index < order.length; index++) {
+    for (let index = start; index < end; index++) {
       if (index === gap) split = added.length
       const entry = this.readEntry(order[index]!)
       if (entry) added.push(entry)
@@ -281,19 +288,34 @@ export class ConversationFeed {
     return { messages, gapIndex: split < 0 ? -1 : beforeGap.length }
   }
 
-  private indexTurns(mode: 'reset' | 'append', firstChanged = 0): void {
+  private indexTurns(mode: 'reset' | 'append' | 'prepend', firstChanged = 0): void {
     const order = this.source.order()
-    const previous = mode === 'reset' ? new Map(this.turns.map(segment => [segment.key, segment])) : null
-    if (previous) {
-      this.turnOfItem.clear()
-      this.turns = []
-      this.orderLength = 0
-    }
-    const lastIndex = Math.max(0, this.turns.length - 1)
-    let current = this.turns.at(-1)
-    const added = this.addedEntries(order, current)
+    const prepend = mode === 'prepend'
+    const end = prepend ? order.length - this.orderLength : order.length
+    // A leading prompt isolates the old window from both grouping and provider switches across the seam.
+    if (prepend && (this.state.historyGapOrdinal !== null || !this.turns[0]?.promptId || order[end] !== this.turns[0].promptId))
+      return this.indexTurns('reset')
+    const previous = mode === 'reset' && this.orderLength > 0 ? new Map(this.turns.map(segment => [segment.key, segment])) : null
+    if (previous) this.turnOfItem.clear()
+    const turns = mode === 'append' ? this.turns : []
+    const lastIndex = Math.max(0, turns.length - 1)
+    const added = this.addedEntries(order, turns.at(-1), mode === 'append' ? this.orderLength : 0, end)
     if (!added) return this.indexTurns('reset')
-    const { messages, gapIndex } = added
+    this.indexMessages(turns, added.messages, added.gapIndex, previous)
+    if (prepend) {
+      for (const segment of this.turns) {
+        segment.index = turns.length
+        turns.push(segment)
+      }
+    }
+    this.turns = turns
+    if (previous) this.reconcileSegments(previous, order)
+    this.orderLength = order.length
+    this.rebuildTurns(Math.min(firstChanged, lastIndex))
+  }
+
+  private indexMessages(turns: BuiltTurn[], messages: FeedEntry[], gapIndex: number, previous: Map<string, BuiltTurn> | null): void {
+    let current = turns.at(-1)
     for (let index = 0; index < messages.length; index++) {
       const entry = messages[index]!
       const id = entry.id
@@ -301,23 +323,20 @@ export class ConversationFeed {
         const promptId = entry.role === 'user' ? id : null
         const key = promptId === null ? `leading-work:${id}` : turnKeyOfPrompt(id)
         const held = previous?.get(key)
-        const turnIndex = this.turns.length
+        const turnIndex = turns.length
         current = held ? { ...held, ids: [], index: turnIndex } : {
           index: turnIndex, key, promptId, afterGap: false, nextPromptAt: Infinity, nextStartedAt: null, ids: [], grouped: [], turns: [], isAwaitingInput: false,
           isLastTurn: false, isWorking: false, workingPromptId: null, visibility: this.visibility, isStale: true,
           isOwnPrompt: false, isCompactablePrompt: false, groupedHead: null, rowStart: 0, rows: NO_ROWS,
         }
         current.afterGap = index === gapIndex
-        this.turns.push(current)
+        turns.push(current)
       }
       current.isStale ||= this.indexedEntries.get(id) !== entry
       current.ids.push(id)
       this.turnOfItem.set(id, current)
       this.indexedEntries.set(id, entry)
     }
-    if (previous) this.reconcileSegments(previous, order)
-    this.orderLength = order.length
-    this.rebuildTurns(Math.min(firstChanged, lastIndex))
   }
 
   private reconcileSegments(previous: Map<string, BuiltTurn>, order: readonly string[]): void {

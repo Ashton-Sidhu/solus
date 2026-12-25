@@ -1,8 +1,51 @@
-import { MAX_TELEMETRY_HISTORY_POINTS, type HostCpuHotspot, type HostDiagnostics, type HostDiskSpace, type HostTelemetry, type HostTelemetryEvent, type HostTelemetryPoint, type HostTelemetrySample, type HostTelemetryUnavailableReason } from '@solus/contracts/host-resources'
+import { MAX_TELEMETRY_HISTORY_POINTS, type HostCpuHotspot, type HostDiagnostics, type HostDiskSpace, type HostResources, type HostTelemetry, type HostTelemetryEvent, type HostTelemetryPoint, type HostTelemetrySample, type HostTelemetryUnavailableReason } from '@solus/contracts/host-resources'
 import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 
 const REFRESH_MS = 5_000
+
+export function watchHostResources(
+  api: Pick<HostApi, 'hostResources'>,
+  onSample: (sample: HostResources | null) => void,
+): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  async function read() {
+    const sample = await api.hostResources().catch(() => null)
+    if (stopped) return
+    onSample(sample)
+    timer = setTimeout(read, REFRESH_MS)
+  }
+  void read()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+  }
+}
+
+export function resourceMeterTone(percent: number, severe = false) {
+  if (severe || percent >= 90) return 'danger'
+  if (percent >= 80) return 'warning'
+  return undefined
+}
+
+function capacityMeter(available: number, total: number) {
+  if (total <= 0) return null
+  const used = Math.min(total, Math.max(0, total - available))
+  return {
+    percent: Math.round(100 * used / total),
+    value: `${formatResourceBytes(used)} / ${formatResourceBytes(total)}`,
+  }
+}
+
+export function hostResourceMeters(sample: HostResources) {
+  const cpu = sample.cpuUtilization === null ? null : Math.round(sample.cpuUtilization * 100)
+  return {
+    cpu: cpu === null ? null : { percent: cpu, value: `${cpu}%` },
+    memory: capacityMeter(sample.availableMemoryBytes, sample.totalMemoryBytes),
+    disk: sample.disk && capacityMeter(sample.disk.availableBytes, sample.disk.totalBytes),
+  }
+}
 
 export type HostTelemetryView =
   | { state: 'hidden' }

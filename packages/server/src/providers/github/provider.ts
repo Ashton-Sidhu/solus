@@ -11,6 +11,7 @@ import { deleteGithubPullRequestArtifact, listGithubPullRequestArtifacts, publis
 import type { ChangedFileStat, MergeMethod } from '@solus/contracts/types'
 import type { PrPageRequest, PriorityNumbers, Provider, PullRequestArtifact, PullRequestArtifactDetail, PullRequestArtifactDraft, PullRequestWatchFingerprint, ReviewProvider } from '../types'
 import { decodeWatchFingerprints, fingerprintRows } from './watch-fingerprints'
+import { readListStats } from './pull-request-stats'
 import { pullRequestsByNumber } from './pull-requests-by-number'
 import { readPullRequestsByHead } from './pull-requests-by-head'
 import type { PullRequestHead } from '@solus/contracts/repository-key'
@@ -23,7 +24,7 @@ import type {
   PrDiffSlice,
   PrReviewer,
   PrReviewerCandidate,
-  PrFilter, PrListPage,
+  PrFilter, PrListPage, PrListRevision,
   PullRequest,
   PullRequestOverview,
   PullRequestUpdate,
@@ -66,7 +67,7 @@ import { canonicalRepoRef } from './canonical-repo'
 import { readGithubPullRequestCommits, readGithubPullRequestDetail } from './pull-request-detail'
 import { GITHUB_REACTION_FIELDS, toPrReactions, type GqlReactionFields } from './pr-social'
 import { readGithubPullRequestDiff, withheldGithubDiffPatch } from './pull-request-diff'
-import { readPriorityNumbers, readPullRequestPages } from './pull-request-search'
+import { canReadOpenInbox, readOpenInbox, readPriorityNumbers, readPullRequestPages } from './pull-request-search'
 import { checkRows, normalizeChecksResponse, uniquePrNumbers } from './checks'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import {
@@ -76,6 +77,8 @@ import {
   setGithubMergeQueue,
   githubAutoMergeMethod,
   githubPullRequestAccessFor,
+  viewerProfile,
+  hasRepositoryViewer,
   githubWriteRefusal,
   listGithubReviewerCandidates,
   mergeAgentPullRequest,
@@ -487,36 +490,20 @@ function toThread(t: GqlThread, viewer: string): ReviewThread | null {
 
 const GITHUB_HOST = 'github.com'
 
-const viewerByClient = new WeakMap<GitHubClient, Promise<ProviderViewer>>()
-
-function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
-  let viewer = viewerByClient.get(client)
-  if (!viewer) {
-    viewer = client.rest.users.getAuthenticated()
-      .then(({ data }) => {
-        const profile: ProviderViewer = { login: data.login }
-        if (data.avatar_url) profile.avatarUrl = data.avatar_url
-        return profile
-      })
-      .catch((error) => {
-        viewerByClient.delete(client)
-        throw error
-      })
-    viewerByClient.set(client, viewer)
-  }
-  return viewer
-}
-
 async function viewerLogin(client: GitHubClient): Promise<string> {
   return (await viewerProfile(client)).login
 }
 
 async function accessFor(client: GitHubClient, repo: RepoRef, author: string): Promise<PullRequestAccess> {
-  return githubPullRequestAccessFor(client, repo, await viewerLogin(client), author)
+  return githubPullRequestAccessFor(client, repo, undefined, author)
+}
+
+function diffBaseKey(repo: RepoRef, pr: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>): string {
+  return `${repo.host}/${repo.owner}/${repo.repo}:${pr.number}:${pr.baseSha}:${pr.headSha}`
 }
 
 export class GitHubProvider implements ReviewProvider {
-  private diffBaseCache = new Map<string, Promise<string>>()
+  private readonly diffBaseCache = new Map<string, Promise<string>>()
 
   constructor(private readonly checkout?: string) {}
 
@@ -524,24 +511,29 @@ export class GitHubProvider implements ReviewProvider {
     return new GitHubProvider(cwd)
   }
 
-  protected async clients(host: string, credentialCwd?: string): Promise<GitHubClient[]> {
-    return githubCredentials().clients(host, credentialCwd)
+  protected async clients(host: string, credentialCwd?: string, repository?: string): Promise<GitHubClient[]> {
+    return githubCredentials().clients(host, credentialCwd, repository)
+  }
+
+  accountKey(repo: RepoRef): string {
+    return githubCredentials().accountKey(repo.host, `${repo.owner}/${repo.repo}`)
   }
 
   private async withClient<Result>(
     operation: string,
-    host: string,
+    target: RepoRef | string,
     run: (client: GitHubClient) => Promise<Result>,
     credentialCwd = this.checkout,
   ): Promise<Result> {
-    return runGithubRequest(operation, host, await this.clients(host, credentialCwd), run)
+    const host = typeof target === 'string' ? target : target.host
+    const repository = typeof target === 'string' ? undefined : `${target.owner}/${target.repo}`
+    return runGithubRequest(operation, host, await this.clients(host, credentialCwd, repository), run)
   }
 
   async getViewer(repo?: RepoRef): Promise<string> {
     if (!repo) return this.withClient('get_github_viewer', GITHUB_HOST, viewerLogin)
-    return this.withClient('get_github_viewer_for_repo', repo.host, async (client) => {
-      await accessFor(client, repo, '')
-      return viewerLogin(client)
+    return this.withClient('get_github_viewer_for_repo', repo, async (client) => {
+      return (await accessFor(client, repo, '')).viewer
     })
   }
 
@@ -566,13 +558,26 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
+  async preparePullRequestList(requests: PrPageRequest[], filter: PrFilter | undefined) {
+    const { repo } = requests[0]
+    if (!canReadOpenInbox(requests, filter)) return { viewer: await this.getViewer(repo) }
+    return this.withClient('open_pull_request_list', repo, async (client) => {
+      if (!hasRepositoryViewer(client, repo)) return readOpenInbox(client, requests)
+      return { viewer: (await accessFor(client, repo, '')).viewer }
+    })
+  }
+
+  listPullRequestStats(repo: RepoRef, revisions: PrListRevision[]) {
+    return this.withClient('list_pull_request_stats', repo, (client) => readListStats(client, repo, revisions))
+  }
+
   async listPullRequestPages(
     requests: PrPageRequest[],
     filter: PrFilter | undefined,
     viewer: string,
   ): Promise<Array<PrListPage | null>> {
     if (requests.length === 0) return []
-    return this.withClient('list_pull_request_pages', requests[0].repo.host, async (client) => {
+    return this.withClient('list_pull_request_pages', requests[0].repo, async (client) => {
       const login = viewer || await viewerLogin(client)
       return readPullRequestPages(client, requests, filter, (repo, author) =>
         githubPullRequestAccessFor(client, repo, login, author))
@@ -585,12 +590,12 @@ export class GitHubProvider implements ReviewProvider {
     viewer: string,
   ): Promise<Array<PriorityNumbers | null>> {
     if (repos.length === 0) return []
-    return this.withClient('list_priority_numbers', repos[0].host, async (client) =>
+    return this.withClient('list_priority_numbers', repos[0], async (client) =>
       readPriorityNumbers(client, repos, state, viewer || await viewerLogin(client)))
   }
 
   defaultPullRequestBase(repo: RepoRef): Promise<string> {
-    return this.withClient('pull_request_default_base', repo.host, async (client) =>
+    return this.withClient('pull_request_default_base', repo, async (client) =>
       (await client.rest.repos.get({ owner: repo.owner, repo: repo.repo })).data.default_branch)
   }
 
@@ -598,7 +603,7 @@ export class GitHubProvider implements ReviewProvider {
     repo: RepoRef,
     input: { baseRef?: string; headRef: string; headRepo?: string; title: string; body: string; draft?: boolean; credentialCwd?: string },
   ): Promise<PullRequest> {
-    return this.withClient('create_pull_request', repo.host, async (client) => {
+    return this.withClient('create_pull_request', repo, async (client) => {
       const repository = { owner: repo.owner, repo: repo.repo }
       const base = input.baseRef ?? (await client.rest.repos.get(repository)).data.default_branch
       const { data } = await client.rest.pulls.create({
@@ -616,7 +621,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listPullRequestsNeedingReview(repo: RepoRef, viewer: string): Promise<PullRequest[]> {
-    return this.withClient('list_pull_requests_needing_review', repo.host, async (client) => {
+    return this.withClient('list_pull_requests_needing_review', repo, async (client) => {
       const queries = needsReviewSearchTerms(await canonicalRepoRef(client, repo), viewer)
       const pullRequests = new Map<number, PullRequest>()
       let requestedCursor: string | null = null
@@ -649,11 +654,19 @@ export class GitHubProvider implements ReviewProvider {
     })
   }
 
+  private rememberDiffBase(key: string, pending: Promise<string>): void {
+    this.diffBaseCache.set(key, pending)
+    if (this.diffBaseCache.size > 1024) {
+      const oldest = this.diffBaseCache.keys().next()
+      if (!oldest.done) this.diffBaseCache.delete(oldest.value)
+    }
+  }
+
   async getPullRequestDiffBase(repo: RepoRef, pullRequest: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>): Promise<string> {
-    const key = `${repo.host}/${repo.owner}/${repo.repo}:${pullRequest.number}:${pullRequest.baseSha}:${pullRequest.headSha}`
+    const key = diffBaseKey(repo, pullRequest)
     let pending = this.diffBaseCache.get(key)
     if (!pending) {
-      pending = this.withClient('get_pull_request_diff_base', repo.host, async ({ rest }) => {
+      pending = this.withClient('get_pull_request_diff_base', repo, async ({ rest }) => {
         const { data } = await rest.repos.compareCommitsWithBasehead({
           owner: repo.owner,
           repo: repo.repo,
@@ -664,10 +677,10 @@ export class GitHubProvider implements ReviewProvider {
         }
         return data.merge_base_commit.sha
       }).catch((error) => {
-        this.diffBaseCache.delete(key)
+        if (this.diffBaseCache.get(key) === pending) this.diffBaseCache.delete(key)
         throw error
       })
-      this.diffBaseCache.set(key, pending)
+      this.rememberDiffBase(key, pending)
     }
     return pending
   }
@@ -678,7 +691,7 @@ export class GitHubProvider implements ReviewProvider {
     }
     const page = request.path !== undefined || request.cursor === undefined ? 1 : Number(request.cursor)
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid pull request diff cursor.')
-    return this.withClient('get_pull_request_diff', repo.host, async (client) => {
+    return this.withClient('get_pull_request_diff', repo, async (client) => {
       const { rest } = client
       if (request.commitSha && !COMMIT_SHA_PATTERN.test(request.commitSha)) {
         throw new Error('Invalid pull request commit.')
@@ -746,7 +759,7 @@ export class GitHubProvider implements ReviewProvider {
     if (detail.headSha !== request.headSha) {
       throw new Error('This pull request changed. Refresh it before loading file contents.')
     }
-    return this.withClient('get_pull_request_diff_file_contents', repo.host, async ({ rest }) => {
+    return this.withClient('get_pull_request_diff_file_contents', repo, async ({ rest }) => {
       const readFile = async (source: RepoRef, path: string, ref: string): Promise<string> => {
         const { data } = await rest.repos.getContent({ owner: source.owner, repo: source.repo, path, ref })
         if (Array.isArray(data) || data.type !== 'file' || !('content' in data)) {
@@ -786,35 +799,35 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   agentPullRequestSummary(repo: RepoRef, number: number, input: { body: boolean; fresh?: boolean; checksOnly?: boolean }) {
-    return this.withClient('agent_pull_request_summary', repo.host, (client) =>
+    return this.withClient('agent_pull_request_summary', repo, (client) =>
       readAgentPullRequestSummary(client, repo, number, input))
   }
 
   agentPullRequestConversation(repo: RepoRef, number: number, input: AgentPullRequestConversationInput) {
-    return this.withClient('agent_pull_request_activity', repo.host, (client) =>
+    return this.withClient('agent_pull_request_activity', repo, (client) =>
       readAgentPullRequestConversation(client, repo, number, input))
   }
 
   agentPullRequestList(repo: RepoRef, input: AgentPullRequestListInput) {
-    return this.withClient('agent_pull_request_list', repo.host, async (client) =>
+    return this.withClient('agent_pull_request_list', repo, async (client) =>
       readAgentPullRequestList(client, repo, input, input.involvement === 'all' ? undefined : await viewerLogin(client)))
   }
 
   async agentLinkedPullRequests(repo: RepoRef, numbers: number[]) {
-    return this.withClient('agent_linked_pull_requests', repo.host, client => readAgentLinkedPullRequests(client, repo, numbers))
+    return this.withClient('agent_linked_pull_requests', repo, client => readAgentLinkedPullRequests(client, repo, numbers))
   }
 
   async agentReviewThreadComments(repo: RepoRef, thread: Parameters<typeof readAgentReviewThreadComments>[1]) {
-    return this.withClient('agent_review_thread_comments', repo.host, client => readAgentReviewThreadComments(client, thread))
+    return this.withClient('agent_review_thread_comments', repo, client => readAgentReviewThreadComments(client, thread))
   }
 
   async agentPullRequestNumberForHead(repo: RepoRef, head: PullRequestHead, fresh: boolean) {
-    return this.withClient('agent_pull_request_number_for_head', repo.host, client => readAgentPullRequestNumberForHead(client, repo, head, fresh))
+    return this.withClient('agent_pull_request_number_for_head', repo, client => readAgentPullRequestNumberForHead(client, repo, head, fresh))
   }
 
   async agentMergePullRequest(repo: RepoRef, pr: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']> {
     if (repo.host === 'github.com') {
-      return this.withClient('agent_merge_pull_request', repo.host, client => mergeAgentPullRequest(client, repo, pr, method, auto))
+      return this.withClient('agent_merge_pull_request', repo, client => mergeAgentPullRequest(client, repo, pr, method, auto))
     }
     if (auto) return (await this.enablePullRequestAutoMerge(repo, pr.number, method, pr.headSha)).state
     const result = await this.mergePullRequest(repo, pr.number, method, pr.headSha)
@@ -823,12 +836,12 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async getPullRequest(repo: RepoRef, number: number): Promise<PullRequest> {
-    return this.withClient('get_pull_request', repo.host, async (client) =>
+    return this.withClient('get_pull_request', repo, async (client) =>
       (await readGithubPullRequestDetail(client, repo, number)).pullRequest)
   }
 
   async getPullRequestOverview(repo: RepoRef, number: number): Promise<PullRequestOverview> {
-    return this.withClient('get_pull_request_overview', repo.host, async (client) => {
+    return this.withClient('get_pull_request_overview', repo, async (client) => {
       const detail = await readGithubPullRequestDetail(client, repo, number)
       const commits = detail.commitsCursor
         ? [...detail.commits, ...await readGithubPullRequestCommits(client, repo, number, detail.commitsCursor, detail.pullRequest.headSha)]
@@ -838,11 +851,12 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async getPullRequestOverviewPage(repo: RepoRef, number: number) {
-    return this.withClient('get_pull_request_overview', repo.host, async (client) => {
+    return this.withClient('get_pull_request_overview', repo, async (client) => {
       const detail = await readGithubPullRequestDetail(client, repo, number)
       const { pullRequest, commits, reviewers, commitsCursor } = detail
+      if (detail.diffBaseSha) this.rememberDiffBase(diffBaseKey(repo, pullRequest), Promise.resolve(detail.diffBaseSha))
       const completeCommits = commitsCursor
-        ? () => this.withClient('list_pull_request_commits', repo.host, async (current) => {
+        ? () => this.withClient('list_pull_request_commits', repo, async (current) => {
           const first = current === client ? detail : await readGithubPullRequestDetail(current, repo, number)
           if (first.pullRequest.headSha !== pullRequest.headSha) {
             throw new Error('This pull request changed. Refresh it to load its commits.')
@@ -857,7 +871,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async getPullRequestStack(repo: RepoRef, number: number, options?: { headsOnly?: boolean }): Promise<PrStack | null> {
-    return this.withClient('get_pull_request_stack', repo.host, async (client) => {
+    return this.withClient('get_pull_request_stack', repo, async (client) => {
       return readPullRequestStack(client, repo, number, options).catch(async (error) => {
         if (!isGithubNotFound(error)) throw error
         const repositoryVisible = await githubPullRequestAccessFor(client, repo, '', '').then(() => true, () => false)
@@ -871,7 +885,7 @@ export class GitHubProvider implements ReviewProvider {
     const answers = new Map<string, PullRequest[]>()
     const unique = [...new Map(heads.map((head) => [head.key, head])).values()]
     if (unique.length === 0) return answers
-    await this.withClient('get_pull_requests_by_head', repo.host, async (client) => {
+    await this.withClient('get_pull_requests_by_head', repo, async (client) => {
       const found = await readPullRequestsByHead(client, repo, unique)
       for (const head of unique) {
         const rows = await Promise.all((found.get(head.key) ?? []).map(async (row) =>
@@ -886,7 +900,7 @@ export class GitHubProvider implements ReviewProvider {
     const answers = new Map<number, PullRequest | null>()
     const unique = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number) && number > 0)
     if (unique.length === 0) return answers
-    await this.withClient('get_pull_requests', repo.host, async (client) => {
+    await this.withClient('get_pull_requests', repo, async (client) => {
       const rows = await pullRequestsByNumber.read(client, repo, unique)
       for (const number of unique) {
         const row = rows[`p${number}`]
@@ -911,7 +925,7 @@ export class GitHubProvider implements ReviewProvider {
     if (patch.title !== undefined) fields.title = patch.title
     if (patch.body !== undefined) fields.body = patch.body
     if (Object.keys(fields).length > 0) {
-      await this.withClient('update_pull_request', repo.host, async ({ rest }) => {
+      await this.withClient('update_pull_request', repo, async ({ rest }) => {
         await rest.pulls.update({
           owner: repo.owner,
           repo: repo.repo,
@@ -924,7 +938,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async containsReviewThread(repo: RepoRef, number: number, threadId: string): Promise<boolean> {
-    return this.withClient('contains_review_thread', repo.host, async ({ graphql }) => {
+    return this.withClient('contains_review_thread', repo, async ({ graphql }) => {
       const result = await graphql<{ repository: { pullRequest: { id: string } | null } | null; node: { pullRequest?: { id: string } } | null }>(`
         query AgentReviewThreadSubject($owner: String!, $repo: String!, $number: Int!, $thread: ID!) {
           repository(owner: $owner, name: $repo) { pullRequest(number: $number) { id } }
@@ -936,7 +950,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listReviewThreads(repo: RepoRef, number: number): Promise<ReviewThread[]> {
-    return this.withClient('list_pull_request_threads', repo.host, async ({ graphql }) => {
+    return this.withClient('list_pull_request_threads', repo, async ({ graphql }) => {
       const threads: ReviewThread[] = []
       let cursor: string | null = null
       for (;;) {
@@ -973,13 +987,13 @@ export class GitHubProvider implements ReviewProvider {
   async listReviewerCandidates(repo: RepoRef, pullRequest: PullRequest): Promise<PrReviewerCandidate[]> {
     return this.withClient(
       'list_pull_request_reviewer_candidates',
-      repo.host,
+      repo,
       (client) => listGithubReviewerCandidates(client, repo, pullRequest.number, pullRequest.author),
     )
   }
 
   async listLabelCandidates(repo: RepoRef): Promise<PrLabel[]> {
-    return this.withClient('list_pull_request_label_candidates', repo.host, async ({ rest }) => {
+    return this.withClient('list_pull_request_label_candidates', repo, async ({ rest }) => {
       const labels = await rest.paginate(rest.issues.listLabelsForRepo, {
         owner: repo.owner,
         repo: repo.repo,
@@ -990,7 +1004,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listMentionableUsers(repo: RepoRef, query: string, limit: number): Promise<PrFilterChoice[]> {
-    return this.withClient('list_mentionable_users', repo.host, async ({ graphql }) => {
+    return this.withClient('list_mentionable_users', repo, async ({ graphql }) => {
       const res = await graphql<MentionableUsersResponse>(MENTIONABLE_USERS_QUERY, {
         owner: repo.owner,
         repo: repo.repo,
@@ -1002,7 +1016,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async setLabels(repo: RepoRef, number: number, names: string[]): Promise<PrLabel[]> {
-    return this.withClient('set_pull_request_labels', repo.host, async ({ rest }) => {
+    return this.withClient('set_pull_request_labels', repo, async ({ rest }) => {
       const { data } = await rest.issues.setLabels({
         owner: repo.owner,
         repo: repo.repo,
@@ -1016,11 +1030,11 @@ export class GitHubProvider implements ReviewProvider {
   async changeLabels(repo: RepoRef, number: number, change: { add: string[]; remove: string[] }): Promise<void> {
     const target = { owner: repo.owner, repo: repo.repo, issue_number: number }
     if (change.add.length) {
-      await this.withClient('add_pull_request_labels', repo.host, ({ rest }) =>
+      await this.withClient('add_pull_request_labels', repo, ({ rest }) =>
         rest.issues.addLabels({ ...target, labels: change.add }))
     }
     for (const name of change.remove) {
-      await this.withClient('remove_pull_request_label', repo.host, async ({ rest: client }) => {
+      await this.withClient('remove_pull_request_label', repo, async ({ rest: client }) => {
         try {
           await client.rest.issues.removeLabel({ ...target, name })
         } catch (error) {
@@ -1033,7 +1047,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async requestReviewers(repo: RepoRef, number: number, logins: string[]): Promise<PrReviewer[]> {
-    await this.withClient('request_reviewers', repo.host, async ({ rest }) => {
+    await this.withClient('request_reviewers', repo, async ({ rest }) => {
       const reviewers = logins.filter((login) => !login.includes('/'))
       const teams = logins.filter((login) => login.includes('/')).map((login) => {
         const [organization, slug, extra] = login.split('/')
@@ -1050,7 +1064,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async removeRequestedReviewer(repo: RepoRef, number: number, reviewerId: string, kind: 'user' | 'team' = 'user'): Promise<PrReviewer[]> {
-    await this.withClient('remove_requested_reviewer', repo.host, async ({ rest }) => {
+    await this.withClient('remove_requested_reviewer', repo, async ({ rest }) => {
       await rest.pulls.removeRequestedReviewers({
         owner: repo.owner,
         repo: repo.repo,
@@ -1063,7 +1077,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   private async readReviewers(repo: RepoRef, number: number): Promise<PrReviewer[]> {
-    return this.withClient('list_pull_request_reviewers', repo.host, async (client) =>
+    return this.withClient('list_pull_request_reviewers', repo, async (client) =>
       (await readGithubPullRequestDetail(client, repo, number)).reviewers)
   }
 
@@ -1073,7 +1087,7 @@ export class GitHubProvider implements ReviewProvider {
     action: PrStateAction,
     expectedHeadSha: string,
   ): Promise<PullRequest> {
-    return this.withClient('update_pull_request_lifecycle', repo.host, async (client) => {
+    return this.withClient('update_pull_request_lifecycle', repo, async (client) => {
       const { data: raw } = await client.rest.pulls.get({ owner: repo.owner, repo: repo.repo, pull_number: number })
       const access = await accessFor(client, repo, raw.user?.login ?? '')
       if (!access.viewerPermissions.actions.includes(action)) {
@@ -1118,7 +1132,7 @@ export class GitHubProvider implements ReviewProvider {
           return item
         })
       }
-      await this.withClient('create_review', repo.host, async ({ rest }) => {
+      await this.withClient('create_review', repo, async ({ rest }) => {
         await rest.pulls.createReview(request)
       })
     } catch (err) {
@@ -1128,7 +1142,7 @@ export class GitHubProvider implements ReviewProvider {
 
   async mergePullRequest(repo: RepoRef, number: number, method: MergeMethod, expectedHeadSha?: string): Promise<{ merged: boolean; message?: string }> {
     try {
-      const { data } = await this.withClient('merge_pull_request', repo.host, ({ rest }) => rest.pulls.merge({
+      const { data } = await this.withClient('merge_pull_request', repo, ({ rest }) => rest.pulls.merge({
         owner: repo.owner,
         repo: repo.repo,
         pull_number: number,
@@ -1187,7 +1201,7 @@ export class GitHubProvider implements ReviewProvider {
 
   async revertPullRequest(repo: RepoRef, number: number): Promise<PrRevertResult> {
     try {
-      return await this.withClient('revert_pull_request', repo.host, async (client) => {
+      return await this.withClient('revert_pull_request', repo, async (client) => {
         const { data: raw } = await client.rest.pulls.get({ owner: repo.owner, repo: repo.repo, pull_number: number })
         if (!raw.node_id) throw new Error('GitHub did not return the pull request node ID.')
         return revertGithubPullRequest(client, raw.node_id)
@@ -1208,7 +1222,7 @@ export class GitHubProvider implements ReviewProvider {
     expectedHeadSha: string,
   ): Promise<void> {
     try {
-      await this.withClient('update_pull_request_branch', repo.host, async (client) => {
+      await this.withClient('update_pull_request_branch', repo, async (client) => {
         const { data: raw } = await client.rest.pulls.get({ owner: repo.owner, repo: repo.repo, pull_number: number })
         if (!raw.node_id) throw new Error('GitHub did not return the pull request node ID.')
         await updateGithubPullRequestBranch(client, raw.node_id, method, expectedHeadSha)
@@ -1224,7 +1238,7 @@ export class GitHubProvider implements ReviewProvider {
 
   async mergePullRequestStack(repo: RepoRef, request: PrStackMergeRequest & { auto?: boolean }, options?: { byStackNumber?: boolean }): Promise<GithubStackMerge> {
     try {
-      return await this.withClient('merge_pull_request_stack', repo.host, (client) =>
+      return await this.withClient('merge_pull_request_stack', repo, (client) =>
         mergeGithubPullRequestStack(client, repo, request, undefined, options))
     } catch (err) {
       if (err instanceof GithubStackMergeRefusal) throw err
@@ -1237,13 +1251,13 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listPendingWorkflowRuns(repo: RepoRef, pullRequest: PullRequest): Promise<PrPendingWorkflowRun[]> {
-    return this.withClient('list_pending_workflow_runs', repo.host, (client) =>
+    return this.withClient('list_pending_workflow_runs', repo, (client) =>
       listGithubPendingWorkflowRuns(client, repo, pullRequest))
   }
 
   async approvePendingWorkflowRuns(repo: RepoRef, pullRequest: PullRequest): Promise<number> {
     try {
-      return await this.withClient('approve_pending_workflow_runs', repo.host, (client) =>
+      return await this.withClient('approve_pending_workflow_runs', repo, (client) =>
         approveGithubWorkflowRuns(client, repo, pullRequest))
     } catch (err) {
       throw githubWriteRefusal(
@@ -1255,12 +1269,12 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listViewedFiles(repo: RepoRef, number: number): Promise<PrViewedFiles> {
-    return this.withClient('list_viewed_files', repo.host, (client) => readGithubViewedFiles(client, repo, number))
+    return this.withClient('list_viewed_files', repo, (client) => readGithubViewedFiles(client, repo, number))
   }
 
   async setFilesViewed(repo: RepoRef, number: number, changes: PrViewedFileChange[]): Promise<void> {
     try {
-      await this.withClient('set_files_viewed', repo.host, (client) => writeGithubViewedFiles(client, repo, number, changes))
+      await this.withClient('set_files_viewed', repo, (client) => writeGithubViewedFiles(client, repo, number, changes))
     } catch (err) {
       throw githubWriteRefusal(err, 'GitHub could not save which files you viewed', 'Refresh the pull request and try again.')
     }
@@ -1273,7 +1287,7 @@ export class GitHubProvider implements ReviewProvider {
     write: (client: GitHubClient, nodeId: string) => Promise<PrAutoMergeUpdate>,
     expectedHeadSha?: string,
   ): Promise<PullRequest> {
-    return this.withClient(operation, repo.host, async (client) => {
+    return this.withClient(operation, repo, async (client) => {
       const { data: raw } = await client.rest.pulls.get({ owner: repo.owner, repo: repo.repo, pull_number: number })
       if (!raw.node_id) throw new Error('GitHub did not return the pull request node ID.')
       if (expectedHeadSha && expectedHeadSha !== raw.head.sha) throw new Error('This pull request changed. Refresh before changing its merge queue.')
@@ -1283,7 +1297,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async listPullRequestFileStats(repo: RepoRef, number: number): Promise<ChangedFileStat[]> {
-    return this.withClient('list_pull_request_file_stats', repo.host, async ({ graphql }) => {
+    return this.withClient('list_pull_request_file_stats', repo, async ({ graphql }) => {
       const stats: ChangedFileStat[] = []
       let cursor: string | null = null
       for (;;) {
@@ -1309,7 +1323,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async replyToThread(repo: RepoRef, threadId: string, body: string): Promise<ReviewComment> {
-    return this.withClient('reply_to_thread', repo.host, async ({ graphql }) => {
+    return this.withClient('reply_to_thread', repo, async ({ graphql }) => {
       const res = await graphql<{ addPullRequestReviewThreadReply: { comment: GqlComment } }>(
         REPLY_MUTATION,
         { threadId, body },
@@ -1319,19 +1333,19 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async resolveThread(repo: RepoRef, threadId: string): Promise<void> {
-    await this.withClient('resolve_thread', repo.host, ({ graphql }) => graphql(RESOLVE_MUTATION, { threadId }))
+    await this.withClient('resolve_thread', repo, ({ graphql }) => graphql(RESOLVE_MUTATION, { threadId }))
   }
 
   async unresolveThread(repo: RepoRef, threadId: string): Promise<void> {
-    await this.withClient('unresolve_thread', repo.host, ({ graphql }) => graphql(UNRESOLVE_MUTATION, { threadId }))
+    await this.withClient('unresolve_thread', repo, ({ graphql }) => graphql(UNRESOLVE_MUTATION, { threadId }))
   }
 
   async listComments(repo: RepoRef, number: number): Promise<PrConversationItem[]> {
-    return this.withClient('list_pull_request_comments', repo.host, (client) => readGithubConversation(client, repo, number))
+    return this.withClient('list_pull_request_comments', repo, (client) => readGithubConversation(client, repo, number))
   }
 
   async addIssueComment(repo: RepoRef, number: number, body: string): Promise<{ id: string; url: string }> {
-    return this.withClient('add_issue_comment', repo.host, async ({ rest }) => {
+    return this.withClient('add_issue_comment', repo, async ({ rest }) => {
       const { data } = await rest.issues.createComment({
         owner: repo.owner,
         repo: repo.repo,
@@ -1343,7 +1357,7 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async publishAsset(repo: RepoRef, assetId: string): Promise<string> {
-    return this.withClient('publish_asset', repo.host, async (client) => {
+    return this.withClient('publish_asset', repo, async (client) => {
       const target = await resolveUploadTarget(client, repo.owner, repo.repo)
       return uploadGithubAsset(client, target, assetId)
     })
@@ -1377,7 +1391,7 @@ export class GitHubProvider implements ReviewProvider {
     run: (client: GitHubClient) => Promise<Result>,
   ): Promise<Result> {
     try {
-      return await this.withClient(operation, repo.host, run)
+      return await this.withClient(operation, repo, run)
     } catch (error) {
       if (githubRateLimitOf(error)) throw error
       const place = `of #${number} in ${repo.owner}/${repo.repo}`
@@ -1389,31 +1403,31 @@ export class GitHubProvider implements ReviewProvider {
   }
 
   async deleteIssueComment(repo: RepoRef, commentId: string): Promise<void> {
-    await this.withClient('delete_issue_comment', repo.host, ({ graphql }) =>
+    await this.withClient('delete_issue_comment', repo, ({ graphql }) =>
       graphql(DELETE_ISSUE_COMMENT_MUTATION, { commentId }))
   }
 
   private readonly heldChecks = new ConditionalChecks()
 
   readCheckLog(repo: RepoRef, check: CheckItem, headSha: string, tailLines: number) {
-    return this.withClient('read_check_log', repo.host, (client) => readActionsCheckLog(client, repo, check, headSha, tailLines))
+    return this.withClient('read_check_log', repo, (client) => readActionsCheckLog(client, repo, check, headSha, tailLines))
   }
 
   rerunChecks(repo: RepoRef, checks: CheckItem[], headSha: string) {
-    return this.withClient('rerun_checks', repo.host, (client) => rerunActionsChecks(client, repo, checks, headSha))
+    return this.withClient('rerun_checks', repo, (client) => rerunActionsChecks(client, repo, checks, headSha))
   }
 
   async listChecks(repo: RepoRef, numbers: number[]): Promise<NumberedPrChecksSummary[]> {
     const unique = uniquePrNumbers(numbers)
     if (unique.length === 0) return []
-    return this.withClient('list_pull_request_checks', repo.host, (client) =>
+    return this.withClient('list_pull_request_checks', repo, (client) =>
       this.heldChecks.read(client, repo, unique, async (moved) =>
         normalizeChecksResponse(await checkRows.read(client, repo, moved), moved, (message) => log.warn('pr_checks_normalize_warning', { message }))))
   }
 
   async readWatchFingerprints(repo: RepoRef, numbers: number[]): Promise<Map<number, PullRequestWatchFingerprint>> {
     if (numbers.length === 0) return new Map()
-    return this.withClient('read_pull_request_watch_fingerprints', repo.host, async (client) =>
+    return this.withClient('read_pull_request_watch_fingerprints', repo, async (client) =>
       decodeWatchFingerprints(await fingerprintRows.read(client, repo, numbers), numbers))
   }
 }

@@ -21,7 +21,7 @@ export async function revealTranscriptMatch(options: {
   expand: (turn: Turn) => void
   virtualizer: TranscriptVirtualizer
   elements: () => { messages: HTMLElement | null; scroll: HTMLElement | null }
-  highlight: (messages: HTMLElement | null) => Range | null
+  highlight: (messages: HTMLElement | null) => Range | HTMLElement | null
 }): Promise<boolean> {
   const { match, turnId } = options
   if (!turnId) return false

@@ -7,6 +7,8 @@
     Trash2 as TrashIcon,
     Paperclip as ArtifactIcon,
     TriangleAlert as OutdatedIcon,
+    Eye as PreviewIcon,
+    CodeXml as SourceIcon,
   } from "@lucide/svelte";
   import { prArtifactIsOutdated, type PrArtifact } from "@solus/contracts/pr-artifacts";
   import type { PullRequest } from "../../../contexts/prs/pull-request.svelte";
@@ -43,6 +45,11 @@
     const updated = artifact.updatedAt ? formatTimeAgoFromTimestamp(Date.parse(artifact.updatedAt)) : null;
     const commit = artifact.commitOid ? `${isOutdated ? "Outdated: describes the older commit" : "Describes the head commit"} ${artifact.commitOid.slice(0, 7)}` : null;
     return [artifact.format === "html" ? "HTML" : "Markdown", artifact.author, updated, commit].filter(Boolean).join(" · ");
+  }
+
+  function togglePreview() {
+    view.togglePreview();
+    requestInputFocus();
   }
 
   function refresh() {
@@ -130,6 +137,13 @@
           {/each}
         </div>
         <div class="{PAGE_PILL_GROUP} ml-auto" role="group" aria-label="Artifact actions">
+          {#if view.content?.artifact.format === "html" && view.content.artifact.number === selected?.number}
+            {#if view.isPreviewing}
+              {@render action("Show the HTML source", SourceIcon, togglePreview)}
+            {:else}
+              {@render action("Run the preview with no network access", PreviewIcon, togglePreview)}
+            {/if}
+          {/if}
           {@render action("Refresh artifacts", RefreshIcon, refresh, view.isLoading, view.isLoading)}
           {#if selected?.isMine && pullRequest.canWriteGit}
             {@render action("Delete artifact", TrashIcon, () => (confirmDeleteOpen = true), view.isDeleting)}
@@ -149,6 +163,8 @@
           <Skeleton class="h-4 w-full rounded bg-muted" />
           <Skeleton class="h-4 w-1/2 rounded bg-muted" />
         </div>
+      {:else if view.content.artifact.format === "html" && !view.isPreviewing}
+        <pre class="m-0 px-4 pt-2 pb-10 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-foreground select-text">{view.content.body}</pre>
       {:else if view.content.artifact.format === "html"}
         {#key `${view.content.artifact.number}:${view.content.artifact.updatedAt}`}
           <SandboxFrame html={view.content.body} isolated lazy={false} expandable={false} fillAvailable />

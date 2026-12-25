@@ -65,9 +65,9 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 
-export function checkSurfaceBoundary(root = COMPONENTS_ROOT): Failure[] {
+export function checkSurfaceBoundary(root = COMPONENTS_ROOT, files = walk(root)): Failure[] {
   const failures: Failure[] = []
-  for (const file of walk(root)) {
+  for (const file of files) {
     const path = relative(root, file).split(sep).join('/')
     const recordSurface = (RECORD_SURFACE_FOLDERS.some((folder) => path.startsWith(folder)) || RECORD_SURFACE_FILES.has(path)) && !WORKSPACE_ONLY_RECORD_FILES.has(path)
     if (!recordSurface && !PORTABLE_FOLDERS.some((folder) => path.startsWith(folder))) continue
@@ -89,7 +89,8 @@ export function checkSurfaceBoundary(root = COMPONENTS_ROOT): Failure[] {
 }
 
 if (import.meta.main) {
-  const failures = checkSurfaceBoundary()
+  const files = process.argv.slice(2)
+  const failures = checkSurfaceBoundary(COMPONENTS_ROOT, files.length ? files : undefined)
   if (failures.length === 0) {
     console.log('surface boundary: clean')
     process.exit(0)

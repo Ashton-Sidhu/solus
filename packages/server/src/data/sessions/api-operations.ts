@@ -399,6 +399,7 @@ export class SessionApiOperations {
     if (query.parentSessionId) filters.push(sql`session_records.parent_session_id = ${query.parentSessionId}`)
     else if (!query.includeChildren && (query.home !== 'person' || !query.sessionIds)) filters.push(sql`session_records.parent_session_id IS NULL`)
     if (query.scope === 'pinned') filters.push(sql`reader_view.pinned_at IS NOT NULL AND reader_view.archived_at IS NULL`)
+    if (query.scope === 'archived') filters.push(sql`reader_view.archived_at IS NOT NULL`)
     const where = sql.join(filters, sql` AND `)
     const records = query.scope === 'list' && !query.parentSessionId
       ? await readSessionListPage(where, query.limit + 1, time, reader, query.settledAfter === undefined ? undefined : Date.parse(query.settledAfter))

@@ -11,8 +11,7 @@
 <script lang="ts">
   import { getSurfaceContext } from "../../contexts";
   import { fileDrag } from "../../lib/file-drag";
-  import { getMarkdownImageContext } from "./lib/markdown-image";
-  import { requestFilePreview } from "../../lib/filePreview";
+  import { getMarkdownImageContext, previewChatFile } from "./lib/markdown-image";
   import FileChipMenu from "./FileChipMenu.svelte";
 
   let { text = "" }: { text?: string } = $props();
@@ -24,10 +23,7 @@
 
   function handleFileClick(mention: string) {
     if (!session) return;
-    requestFilePreview({
-      ...fileMentionTarget(mention),
-      tabId: host?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
-    });
+    previewChatFile(fileMentionTarget(mention), host, session.focusedChatTabId ?? session.activeTabId);
   }
 </script>
 

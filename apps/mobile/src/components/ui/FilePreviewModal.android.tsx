@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react-native";
 
 import { Button } from "./Button";
+import { IconButton } from "./IconButton";
 import * as Dialog from "./Dialog";
 import { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
 import { Modal, View } from "react-native";
@@ -164,23 +165,44 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
     <View className="bg-black/70" style={{ paddingTop: insets.top }}>
       <MediaPreviewHeader
         title={source?.name ?? gt("Image")}
-        media={{
-          ...mediaActions,
-          actions: [
-            ...(source && props.source.onAttachImage
-              ? [{
-                  id: "add-to-chat" as const,
-                  title: gt("Add to chat"),
-                  disabled: !source.uri,
-                  run: () => props.source.onAttachImage?.(source),
-                }]
-              : []),
-            ...mediaActions.actions,
-          ],
-        }}
+        media={mediaActions}
         closeAccessibilityLabel={gt("Close image")}
         onClose={props.onRequestClose}
       />
+    </View>
+  );
+}
+
+function ImagePreviewFooter({ imageIndex }: { readonly imageIndex: number }) {
+  const { source, onRequestClose } = useContext(ImagePreviewContext)!;
+  const image = source.images[imageIndex];
+  const { onAttachImage } = source;
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  if (!image || (!onAttachImage && !image.onAnnotate)) return null;
+  return (
+    <View className="flex-row justify-center gap-2 px-4" style={{ paddingBottom: insets.bottom + 12 }}>
+      {onAttachImage && (
+        <IconButton
+          icon="plus.bubble"
+          variant="tonal"
+          accessibilityLabel={gt("Add to chat")}
+          disabled={!image.uri}
+          onPress={() => {
+            onAttachImage(image);
+            onRequestClose();
+          }}
+        />
+      )}
+      {image.onAnnotate && (
+        <IconButton
+          icon="pencil"
+          variant="tonal"
+          accessibilityLabel={gt("Annotate")}
+          disabled={!image.uri}
+          onPress={image.onAnnotate}
+        />
+      )}
     </View>
   );
 }
@@ -218,6 +240,7 @@ function ImagePreview(props: ImagePreviewProps) {
         swipeToCloseEnabled={false}
         doubleTapToZoomEnabled
         HeaderComponent={ImagePreviewHeader}
+        FooterComponent={ImagePreviewFooter}
       />
     </ImagePreviewContext>
   );
@@ -230,7 +253,7 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const selected = source.images[source.selectedIndex]!;
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
-  if (selected.actionsSource || source.onAttachImage)
+  if (selected.actionsSource || source.onAttachImage || images.some((image) => image.onAnnotate))
     return (
       <ImagePreview
         source={gallery}

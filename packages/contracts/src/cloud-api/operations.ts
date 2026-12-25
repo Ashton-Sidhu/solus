@@ -16,6 +16,8 @@ import {
 } from '../organization-insights'
 import * as policies from '../policy-api'
 import * as publishedApps from '../published-apps'
+import * as runs from '../service-runs'
+import * as services from '../services'
 import { MAX_PERSONAL_SETTINGS_BYTES, accountSettingsPatchRequestSchema, accountSettingsResponseSchema } from '../settings'
 import { keptFolderAccessRequestSchema, keptFolderAccessSchema, keptFolderCreateRequestSchema, keptFolderSchema } from '../kept-folders'
 import { sharedProjectDraftSchema, sharedProjectListSchema, sharedProjectSchema } from '../shared-projects'
@@ -28,6 +30,8 @@ export const cloudApiCallers = {
   directoryReader: ['oauth', 'session', 'delegated'],
   accountTokenOrHost: ['oauth', 'delegated'],
   host: ['hostControl'],
+  service: ['serviceToken'],
+  serviceOrPerson: ['serviceToken', 'oauth', 'session'],
   anyone: [],
 } as const satisfies Record<string, NonNullable<ApiOperation['security']>>
 export type CloudApiCaller = keyof typeof cloudApiCallers
@@ -166,6 +170,11 @@ export const cloudApiOperations = {
   restartHost: {
     ...NO_INPUT, method: 'post', path: '/hosts/:hostId/restart', tag: 'Hosts', summary: 'Restart a cloud host', access: { caller: 'personOrHost', boundary: 'otherHost', role: 'member' },
     response: uplink.managedHostLifecycleResponseSchema, status: 200, errors: [502],
+  },
+  keepHost: {
+    ...NO_INPUT, method: 'post', path: '/hosts/:hostId/keep', tag: 'Hosts', summary: 'Keep a machine that Solus made for a service',
+    description: 'The machine becomes an ordinary cloud machine of the organization, and Solus does not delete it. The sponsor of the installation, an owner, or an admin can do this.',
+    access: { caller: 'person', boundary: 'host', role: 'member' }, status: 204,
   },
   getHostSpec: {
     ...NO_INPUT, method: 'get', path: '/hosts/:hostId/spec', tag: 'Hosts', summary: 'Get the size and the software of a cloud host', access: { caller: 'personOrHost', boundary: 'host', role: 'admin' },
@@ -320,6 +329,94 @@ export const cloudApiOperations = {
   getInsightTurn: {
     ...NO_INPUT, method: 'get', path: '/organizations/:organizationId/insights/turns/:turnId', tag: 'Organization insights', summary: 'Get one agent turn with all its steps', access: { caller: 'person', boundary: 'organization', role: 'member' },
     response: organizationInsightsTurnDetailSchema, status: 200,
+  },
+
+  listServices: {
+    ...NO_INPUT, method: 'get', path: '/organizations/:organizationId/services', tag: 'Services', summary: 'List the services that an organization registered', access: { caller: 'person', boundary: 'organization', role: 'member' },
+    response: services.serviceListSchema, status: 200,
+  },
+  createService: {
+    ...NO_INPUT, method: 'post', path: '/organizations/:organizationId/services', tag: 'Services', summary: 'Register a service',
+    description: 'The answer has the two secrets of the service. Solus Cloud shows them one time, so this request takes no `Idempotency-Key`: if the answer is lost, read the list and delete the service, or make new secrets.',
+    access: { caller: 'person', boundary: 'organization', role: 'admin' },
+    body: services.serviceDraftSchema, response: services.registeredServiceSchema, status: 201, location: true,
+  },
+  getService: {
+    ...NO_INPUT, method: 'get', path: '/organizations/:organizationId/services/:serviceId', tag: 'Services', summary: 'Get a service', access: { caller: 'person', boundary: 'organization', role: 'member' },
+    response: services.serviceSchema, status: 200,
+  },
+  updateService: {
+    ...NO_INPUT, method: 'patch', path: '/organizations/:organizationId/services/:serviceId', tag: 'Services', summary: 'Change the name or the addresses of a service', access: { caller: 'person', boundary: 'organization', role: 'admin' },
+    body: services.updateServiceRequestSchema, response: services.serviceSchema, status: 200,
+  },
+  deleteService: {
+    ...NO_INPUT, method: 'delete', path: '/organizations/:organizationId/services/:serviceId', tag: 'Services', summary: 'Delete a service and revoke each installation of it', access: { caller: 'person', boundary: 'organization', role: 'admin' }, status: 204,
+  },
+  rotateServiceClientSecret: {
+    ...NO_INPUT, method: 'post', path: '/organizations/:organizationId/services/:serviceId/client-secret', tag: 'Services', summary: 'Make a new client secret for a service',
+    description: 'The earlier secret stops at once. An access token that the service has continues for up to one hour.', access: { caller: 'person', boundary: 'organization', role: 'admin' },
+    response: services.serviceClientSecretSchema, status: 200,
+  },
+  rotateServiceSigningSecret: {
+    ...NO_INPUT, method: 'post', path: '/organizations/:organizationId/services/:serviceId/signing-secret', tag: 'Services', summary: 'Make a new signing secret for a service',
+    description: 'For 24 hours, each callback also has a signature with the earlier secret.', access: { caller: 'person', boundary: 'organization', role: 'admin' },
+    response: services.serviceSigningSecretSchema, status: 200,
+  },
+  listServiceInstallations: {
+    ...NO_INPUT, method: 'get', path: '/organizations/:organizationId/service-installations', tag: 'Services', summary: 'List the installations in an organization that the person can see',
+    description: 'An owner or an admin gets each installation. A member gets their own. No operation makes an installation: the sponsor does that on the consent page of Solus Cloud.', access: { caller: 'person', boundary: 'organization', role: 'member' },
+    response: services.serviceInstallationListSchema, status: 200,
+  },
+  getServiceInstallation: {
+    ...NO_INPUT, method: 'get', path: '/organizations/:organizationId/service-installations/:installationId', tag: 'Services', summary: 'Get an installation', access: { caller: 'person', boundary: 'organization', role: 'member' },
+    response: services.serviceInstallationSchema, status: 200,
+  },
+  updateServiceInstallation: {
+    ...NO_INPUT, method: 'patch', path: '/organizations/:organizationId/service-installations/:installationId', tag: 'Services', summary: 'Change what a service can do in an installation',
+    description: 'Only the sponsor can change an installation.', access: { caller: 'person', boundary: 'organization', role: 'member' },
+    body: services.updateServiceInstallationRequestSchema, response: services.serviceInstallationSchema, status: 200,
+  },
+  revokeServiceInstallation: {
+    ...NO_INPUT, method: 'delete', path: '/organizations/:organizationId/service-installations/:installationId', tag: 'Services', summary: 'Revoke an installation',
+    description: 'The sponsor, an owner, or an admin can do this. The tokens of the installation stop at the next request.', access: { caller: 'person', boundary: 'organization', role: 'member' }, status: 204,
+  },
+
+  startRun: {
+    ...NO_INPUT, method: 'post', path: '/runs', tag: 'Runs', summary: 'Start work in a new session or in a session that the service has',
+    description: 'The answer comes before the work. Two requests with one new `session.externalId` at the same time give one session and two runs. The same `Idempotency-Key` with the same body gives the same run, also after its end. Solus Cloud deletes a run and its key 30 days after the end.',
+    access: { caller: 'service', scope: 'runs:write' },
+    body: runs.startRunRequestSchema, maxBodyBytes: runs.RUN_REQUEST_BYTES_MAX, response: runs.serviceRunSchema, status: 202, idempotencyKey: 'required', location: true, errors: [403, 404, 409, 422, 429, 503],
+  },
+  listRuns: {
+    ...NO_INPUT, method: 'get', path: '/runs', tag: 'Runs', summary: 'List the runs of an installation, newest first',
+    description: 'A person gives `installationId`. The sponsor, an owner, or an admin can read the runs of an installation.', access: { caller: 'serviceOrPerson', scope: 'runs:read' },
+    query: runs.serviceRunQuerySchema, response: runs.serviceRunPageSchema, status: 200, errors: [404],
+  },
+  getRun: {
+    ...NO_INPUT, method: 'get', path: '/runs/:runId', tag: 'Runs', summary: 'Get a run', access: { caller: 'serviceOrPerson', scope: 'runs:read' },
+    response: runs.serviceRunSchema, status: 200,
+  },
+  cancelRun: {
+    ...NO_INPUT, method: 'post', path: '/runs/:runId/cancel', tag: 'Runs', summary: 'Stop a run',
+    description: 'The service or the sponsor can stop a run. An owner or an admin who is not the sponsor revokes the installation instead. A run that no host accepted is `cancelled` at once. For each other open run the answer has `cancelRequested: true`, and the host stops the work. A run that ended does not change. You can send the same request again.',
+    access: { caller: 'serviceOrPerson', scope: 'runs:write' },
+    response: runs.serviceRunSchema, status: 202,
+  },
+  getRunTrace: {
+    ...NO_INPUT, method: 'get', path: '/runs/:runId/trace', tag: 'Runs', summary: 'Get the trace of a run',
+    description: 'Each turn of the run with its steps: the input of each tool, the times, the tokens, and the cost. The person must permit this in the installation, and the host must send its measurements to the organization. Else `turns` is empty and `complete` is false.',
+    access: { caller: 'service', scope: 'runs:trace' },
+    response: runs.runTraceSchema, status: 200,
+  },
+  claimRuns: {
+    ...NO_INPUT, method: 'post', path: '/hosts/:hostId/runs/claim', tag: 'Host control', summary: 'Take the runs that wait for the host',
+    description: 'The host claims each `pollAfterSeconds` while it is registered and can take runs or has open runs, and again at once after a run ends. Each claim marks the host as connected. A run that the host does not name in `known` comes again, with a new token, until the host reports its acceptance.', access: HOST_ITSELF,
+    body: runs.claimRunsRequestSchema, maxBodyBytes: 4 * MAX_BODY_BYTES, response: runs.claimRunsResponseSchema, status: 200,
+  },
+  reportRunState: {
+    ...NO_INPUT, method: 'post', path: '/hosts/:hostId/runs/:runId/state', tag: 'Host control', summary: 'Report the state of a run',
+    description: 'The first report of a claim is `starting`: it accepts the run. Solus Cloud ignores another state before the acceptance. Each later report replaces the state. You can send the same report again.', access: HOST_ITSELF,
+    body: runs.reportRunStateRequestSchema, maxBodyBytes: 8 * MAX_BODY_BYTES, response: runs.reportRunStateResponseSchema, status: 200,
   },
 
   setAppAccess: {

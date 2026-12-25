@@ -5,11 +5,11 @@ import { z } from 'zod'
 import { HOST_LABEL_MAX_LENGTH } from '@solus/contracts/host-list'
 
 const fileName = 'environment-name'
-const nameSchema = z.string().trim().min(1).max(HOST_LABEL_MAX_LENGTH).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u, 'Enter a single-line environment name.')
+export const environmentNameSchema = z.string().trim().min(1).max(HOST_LABEL_MAX_LENGTH).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u, 'Enter a single-line environment name.')
 
 export function readEnvironmentName(dir: string): string | null {
   try {
-    const parsed = nameSchema.safeParse(readFileSync(join(dir, fileName), 'utf8'))
+    const parsed = environmentNameSchema.safeParse(readFileSync(join(dir, fileName), 'utf8'))
     return parsed.success ? parsed.data : null
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
@@ -23,7 +23,7 @@ export function writeEnvironmentName(dir: string, value: string | null): void {
     rmSync(file, { force: true })
     return
   }
-  const name = nameSchema.parse(value)
+  const name = environmentNameSchema.parse(value)
   mkdirSync(dir, { recursive: true })
   const temp = join(dir, fileName + '.' + randomUUID())
   try {

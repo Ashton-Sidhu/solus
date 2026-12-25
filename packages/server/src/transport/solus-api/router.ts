@@ -14,6 +14,8 @@ import { SOLUS_API_ORGANIZATION_HEADER, solusApiRequestHeaders, solusApiRequestS
 import type { Principal } from '../../admission/principal'
 import type { WorkspaceAdmission, WorkspaceRequestContext } from '../../admission/workspace-credentials'
 import type { WorkspaceOperations } from '../../data/workspace/operations'
+import type { PersonRuns } from '../../execution/service-runs/person-runs'
+import { RUN_REQUEST_BYTES_MAX, runIdSchema } from '@solus/contracts/service-runs'
 import { WorkspaceRequestBudgets } from './limits'
 
 const log = createLogger('server', 'solus-api')
@@ -24,6 +26,7 @@ type ApiContext = Context<ApiEnvironment>
 interface SolusApiRouterOptions {
   admission: WorkspaceAdmission
   operations: WorkspaceOperations
+  runs?: PersonRuns
   openApi: () => string
 }
 
@@ -206,6 +209,17 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
 
   route({ ...NO_INPUT, ...solusApiOperations.listInsights }, async ({ authority, query }) => ({ body: await operations.listInsights(authority, query) }))
   route({ ...NO_INPUT, ...solusApiOperations.getInsight }, async ({ c, authority }) => ({ body: await operations.getInsight(authority, pathValue(c, 'insightId', insightIdSchema)) }))
+
+  const { runs } = options
+  if (runs) {
+    route({ ...NO_INPUT, ...solusApiOperations.startRun }, async ({ c, authority, body }) => {
+      const run = await runs.start(authority, idempotencyKey(c), body())
+      return { body: run, id: run.id }
+    }, RUN_REQUEST_BYTES_MAX)
+    route({ ...NO_INPUT, ...solusApiOperations.listRuns }, async ({ authority, query }) => ({ body: runs.list(authority, query) }))
+    route({ ...NO_INPUT, ...solusApiOperations.getRun }, async ({ c, authority }) => ({ body: runs.get(authority, pathValue(c, 'runId', runIdSchema)) }))
+    route({ ...NO_INPUT, ...solusApiOperations.cancelRun }, async ({ c, authority }) => ({ body: runs.cancel(authority, pathValue(c, 'runId', runIdSchema)) }))
+  }
   return app
 }
 

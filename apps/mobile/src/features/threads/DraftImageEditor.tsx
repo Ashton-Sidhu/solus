@@ -151,8 +151,8 @@ export function DraftImageEditor(props: {
 
   return (
     <Modal visible presentationStyle="fullScreen" onRequestClose={cancel}>
-      <SafeAreaView className="flex-1 bg-screen px-4 pb-3">
-        <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: theme["--color-screen"], paddingHorizontal: 12, paddingBottom: 8 }}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View className="flex-row items-center justify-between gap-2 py-2">
             <Button label={gt("Cancel")} tone="text" size="compact" disabled={isSaving} onPress={cancel} />
             <Text className="min-w-0 flex-1 text-center font-t3-medium text-foreground" numberOfLines={1}>
@@ -161,13 +161,26 @@ export function DraftImageEditor(props: {
             <Button label={gt("Done")} tone="primary" size="compact" disabled={!isReady}
               loading={isSaving} onPress={save} />
           </View>
-          <View className="flex-row flex-wrap items-center justify-center gap-1 py-2">
+          <View className="min-h-0 flex-1 justify-center" pointerEvents={isSaving ? "none" : "auto"}>
+            <WebView<object> ref={canvas} source={canvasSource} originWhitelist={["*"]}
+              onShouldStartLoadWithRequest={(request) => request.url === "about:blank"}
+              style={{ backgroundColor: "transparent" }}
+              containerStyle={{ backgroundColor: "transparent" }} scrollEnabled={false} bounces={false}
+              allowFileAccess={false} setSupportMultipleWindows={false}
+              accessibilityLabel={gt("Mark up {name}", { name: props.name })}
+              onLoadEnd={() => void load()} onError={loadError}
+              onContentProcessDidTerminate={() => { setIsReady(false); fail(saveError); }}
+              onRenderProcessGone={() => { setIsReady(false); fail(saveError); }}
+              onMessage={(event) => void onCanvasMessage(event.nativeEvent.data)} />
+            {!isReady && !error ? <View pointerEvents="none" className="absolute inset-0 justify-center"><AppActivityIndicator /></View> : null}
+          </View>
+          <View className="flex-row flex-wrap items-center justify-center py-1">
             {tools.map(({ id, name }) => (
               <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: tool === id }}
                 disabled={!isReady || isSaving || label !== null}
                 onPress={() => selectTool(id)}
-                className={`min-h-11 justify-center rounded-full px-3 ${tool === id ? "bg-secondary" : ""}`}>
-                <Text className="font-t3-medium text-foreground">{name}</Text>
+                className={`min-h-11 justify-center rounded-full px-2 ${tool === id ? "bg-primary" : ""}`}>
+                <Text className={`font-t3-medium ${tool === id ? "text-primary-foreground" : "text-foreground"}`}>{name}</Text>
               </Pressable>
             ))}
             <Button label={gt("Undo")} tone="text" size="compact"
@@ -183,23 +196,10 @@ export function DraftImageEditor(props: {
                   command("color", swatch);
                   if (tool === "erase") selectTool(lastPaintTool.current);
                 }}
-                className={`size-11 items-center justify-center rounded-full ${color === swatch && tool !== "erase" ? "bg-secondary" : ""}`}>
+                className={`size-11 items-center justify-center rounded-full ${color === swatch && tool !== "erase" ? "border-2 border-primary" : ""}`}>
                 <View className="size-5 rounded-full border border-border" style={{ backgroundColor: swatch }} />
               </Pressable>
             ))}
-          </View>
-          <View className="min-h-0 flex-1 justify-center" pointerEvents={isSaving ? "none" : "auto"}>
-            <WebView<object> ref={canvas} source={canvasSource} originWhitelist={["*"]}
-              onShouldStartLoadWithRequest={(request) => request.url === "about:blank"}
-              style={{ backgroundColor: "transparent" }}
-              containerStyle={{ backgroundColor: "transparent" }} scrollEnabled={false} bounces={false}
-              allowFileAccess={false} setSupportMultipleWindows={false}
-              accessibilityLabel={gt("Mark up {name}", { name: props.name })}
-              onLoadEnd={() => void load()} onError={loadError}
-              onContentProcessDidTerminate={() => { setIsReady(false); fail(saveError); }}
-              onRenderProcessGone={() => { setIsReady(false); fail(saveError); }}
-              onMessage={(event) => void onCanvasMessage(event.nativeEvent.data)} />
-            {!isReady && !error ? <View pointerEvents="none" className="absolute inset-0 justify-center"><AppActivityIndicator /></View> : null}
           </View>
           {label !== null ? (
             <View className="flex-row items-center gap-2 py-2">

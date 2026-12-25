@@ -1,7 +1,7 @@
 import { ProjectTourAnchor, WorkspaceTour } from "../onboarding/WorkspaceTour";
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceTabBar";
-import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { useWorkspaceSearchMode, useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import {
   toolCallVisibilityPreference,
@@ -19,6 +19,7 @@ import {
   useHasRequestPanels,
   usePrivateInputActive,
   useShownPermission,
+  useChildQuestion,
   useShownQuestion,
 } from "./session-requests";
 import { useConversationMeta } from "@solus-mobile/features/conversation/feed/use-feed";
@@ -164,10 +165,10 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   );
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
   const deviceType = useDeviceType();
-  const workspace = useWorkspaceTabs();
-  const sidebarSearchActive =
-    deviceType === "duo-unfolded" &&
-    workspace?.state.tabs[workspace.state.selectedTab].searchMode === "active";
+  const workspace = useWorkspaceTabControls();
+  const sidebarSearchActive = useWorkspaceSearchMode(
+    deviceType === "duo-unfolded" ? workspace?.selectedTab : undefined,
+  ) === "active";
   const [composerOwnsKeyboard, setComposerOwnsKeyboard] = useState(false);
   if (sidebarSearchActive && composerOwnsKeyboard) setComposerOwnsKeyboard(false);
   const navigation = useNavigation();
@@ -175,13 +176,13 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const openInspector = useOpenThreadInspector();
   const { session: voiceInputSession } = useGlobalVoiceInput();
   useEffect(() => {
-    if (props.draftMode) return;
-    void solus.devices.load(hostId);
-    void solus.browser.load(hostId);
-  }, [hostId, props.draftMode]);
-  const hostBrowserTabs = useListened(solus.browser.changes, () => solus.browser.pagesOf(hostId));
-  const browserReveal = useListened(solus.browser.changes, () => solus.browser.revealOf(hostId));
-  const browserTabs = useMemo(() => hostBrowserTabs.filter((page) => solus.browser.belongsToSession(hostId, page, sessionId)), [hostBrowserTabs, browserReveal, hostId, sessionId]);
+    if (isDraftMode || connection.phase !== "connected") return;
+    solus.devices.ensureLoaded(hostId);
+    solus.browser.ensureLoaded(hostId);
+  }, [hostId, isDraftMode, connection.phase]);
+  const browserTabs = useListened(solus.browser.changes, () =>
+    solus.browser.sessionPages(hostId, sessionId),
+  );
   const openBrowserPreview = (tabId?: string) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadBrowserPreview", {
@@ -225,7 +226,10 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const shownPermission = useShownPermission(props.store);
-  const shownQuestion = useShownQuestion(props.store);
+  const ownQuestion = useShownQuestion(props.store);
+  const childQuestion = useChildQuestion(hostId, sessionId);
+  const askingChild = ownQuestion ? null : childQuestion;
+  const shownQuestion = ownQuestion ?? childQuestion?.question ?? null;
   const hasRequestPanels = useHasRequestPanels(props.store);
   const privateInputActive = usePrivateInputActive(props.store);
   const selectedThreadKey = scopedThreadKey(hostId, sessionId);
@@ -523,6 +527,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
           hasRequestPanels={hasRequestPanels}
           shownPermission={shownPermission}
           shownQuestion={shownQuestion}
+          askingChild={askingChild}
           isDarkMode={isDarkMode}
           canReadResult={isAtEnd === true && !sidebarSearchActive && !usageLimitsOpen && !props.operationLocked && !jumpMessageId}
           showScrollToEndButton={showScrollToEndButton}

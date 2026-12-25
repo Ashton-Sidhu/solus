@@ -96,7 +96,19 @@ export function agentGroupElapsedMs(executions: readonly (SessionExecution | und
   return start === Infinity ? null : Math.max(0, end - start)
 }
 
-type AgentGroupTone = 'working' | 'waiting' | 'done' | 'failed' | 'stopped' | 'unknown'
+const GROUP_TONES = ['needsYou', 'working', 'limited', 'done', 'failed', 'stopped', 'unknown'] as const
+type AgentGroupTone = typeof GROUP_TONES[number]
+
+function toneOf(link: AgentLinkStatus): AgentGroupTone {
+  if (link.standing !== 'live') return link.label === 'Unknown' ? 'unknown' : link.standing
+  if (link.mark?.kind !== 'glyph') return 'working'
+  return link.mark.status === 'limit' ? 'limited' : 'needsYou'
+}
+
+function toneCount(tone: AgentGroupTone, count: number): string {
+  if (tone === 'needsYou') return `${count} ${count === 1 ? 'needs' : 'need'} you`
+  return `${count} ${tone === 'limited' ? 'rate limited' : tone}`
+}
 
 export function agentGroupStatus(rows: readonly Pick<AgentLinkStatus, 'mark'>[]): SessionGroupStatus | null {
   let status: SessionGroupStatus | null = null
@@ -112,17 +124,14 @@ export function agentGroupStatus(rows: readonly Pick<AgentLinkStatus, 'mark'>[])
 }
 
 export function summarizeAgentLinks(links: readonly AgentLinkStatus[]) {
-  const counts = { working: 0, waiting: 0, done: 0, failed: 0, stopped: 0, unknown: 0 } satisfies Record<AgentGroupTone, number>
-  for (const link of links) {
-    const tone = link.standing === 'live' ? link.mark?.kind === 'glyph' ? 'waiting' : 'working'
-      : link.label === 'Unknown' ? 'unknown' : link.standing
-    counts[tone] += 1
-  }
+  const counts = { needsYou: 0, working: 0, limited: 0, done: 0, failed: 0, stopped: 0, unknown: 0 } satisfies Record<AgentGroupTone, number>
+  for (const link of links) counts[toneOf(link)] += 1
   const groupStatus = agentGroupStatus(links)
-  const order: readonly AgentGroupTone[] = ['working', 'waiting', 'done', 'failed', 'stopped', 'unknown']
   return {
-    status: order.filter((tone) => counts[tone] > 0).map((tone) => `${counts[tone]} ${tone}`).join(' · '),
-    live: counts.working + counts.waiting > 0,
+    status: links.length > 1 && counts.done === links.length
+      ? 'all done'
+      : GROUP_TONES.filter((tone) => counts[tone] > 0).map((tone) => toneCount(tone, counts[tone])).join(' · '),
+    live: counts.needsYou + counts.working + counts.limited > 0,
     failed: counts.failed > 0,
     groupStatus,
     showsElapsed: groupStatus === 'running' || groupStatus === 'finished' || groupStatus === 'error',

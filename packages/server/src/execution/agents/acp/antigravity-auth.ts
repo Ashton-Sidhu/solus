@@ -1,5 +1,5 @@
 /**
- * How an Antigravity profile signs in (docs/plans/antigravity-provider.md §7).
+ * How an Antigravity profile signs in.
  *
  * The environment rules and the profile settings port T3 Code (`pingdotgg/t3code`
  * commit b8ef0600, `apps/server/src/provider/antigravityAuthSupport.ts`):

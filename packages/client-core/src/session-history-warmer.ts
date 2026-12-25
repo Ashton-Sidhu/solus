@@ -36,7 +36,7 @@ export interface SessionHistoryWarmTarget<R extends WarmRecord> {
   readKeys(serverId: string): Promise<void>
   savedAt(serverId: string, record: R): number | undefined
   skips?(serverId: string, record: R): boolean
-  read(serverId: string, record: R): Promise<SessionHistoryPage | null>
+  read(serverId: string, record: R, isCurrent: () => boolean): Promise<SessionHistoryPage | null>
   characters?(page: SessionHistoryPage): number | undefined
 }
 
@@ -76,7 +76,7 @@ export class SessionHistoryWarmer<R extends WarmRecord> {
     let savedCharacters = 0
     for (let start = 0; start < queue.length && isCurrent() && savedCharacters < this.limits.maxCharacters; start += this.limits.concurrency) {
       const pages = await Promise.all(queue.slice(start, start + this.limits.concurrency)
-        .map((record) => this.target.read(serverId, record).catch(() => null)))
+        .map((record) => this.target.read(serverId, record, isCurrent).catch(() => null)))
       for (const page of pages) if (page) savedCharacters += this.target.characters?.(page) ?? JSON.stringify(page).length
     }
     if (this.runs.get(serverId) === run) this.runs.delete(serverId)

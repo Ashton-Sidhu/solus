@@ -7,6 +7,7 @@
     openProtectedDocument,
     type DecodedDocumentPreview,
   } from "./lib/document-preview";
+  import { drawMath } from "./lib/math-element";
   import {
     isProtectedPreviewError,
     PROTECTED_PREVIEW_MAX_BYTES,
@@ -118,6 +119,15 @@
               <h2 class="font-semibold text-(--solus-text-primary) {block.level === 1 ? 'text-lg' : 'text-base'}">
                 {block.text}
               </h2>
+            {:else if block.kind === "paragraph" && block.parts}
+              <p class="whitespace-pre-wrap break-words">
+                {#each block.parts as part, partIndex (partIndex)}
+                  {#if part.kind === "text"}{part.text}{:else}<span
+                      class={part.display ? "block overflow-x-auto py-1 text-base" : "text-base"}
+                      {@attach drawMath(part.math, part.display)}
+                    ></span>{/if}
+                {/each}
+              </p>
             {:else if block.kind === "paragraph"}
               <p class="whitespace-pre-wrap break-words">{block.text}</p>
             {:else}

@@ -197,7 +197,7 @@ function serverOwner(fact: ProcessFacts | undefined, remembered: RunningServer['
 }
 function hasStopAttribution(fact: ProcessFacts | undefined): boolean { return !!(fact?.sessionId || fact?.terminalId || fact?.agentOwned) }
 function processDirectory(pid: number, fact: ProcessFacts | undefined, directories: Map<number, string>, explicit?: ConfiguredUrl): string | null {
-  return directories.get(pid) ?? fact?.launchDirectory ?? explicit?.cwd ?? null
+  return directories.get(pid) ?? fact?.workingDirectory ?? fact?.launchDirectory ?? explicit?.cwd ?? null
 }
 function configuredEndpoint(raw: string, url: URL, listener: Listener | undefined, response: ServerEndpoint['response']): ServerEndpoint {
   return { endpointId: raw, address: listener?.address ?? localListenerAddress(url.hostname) ?? '127.0.0.1', port: Number(url.port) || (url.protocol === 'https:' ? 443 : 80), url: raw, response }

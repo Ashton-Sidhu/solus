@@ -19,7 +19,7 @@ export type AgentAuthView =
       busy: boolean
       error: string | null
     }
-  | { step: 'finished'; title: string; ok: boolean; message: string; url: string | null }
+  | { step: 'finished'; title: string; ok: boolean; message: string; url: string | null; provider?: SeatProvider }
   | { step: 'refused'; title: string; label: string; provider: SeatProvider }
 
 type Flow = { kind: 'seat'; provider: SeatProvider } | { kind: 'agent'; flowId: string }
@@ -68,8 +68,14 @@ export class AgentAuthFlow {
         return
       }
     }
-    await this.cancelLive()
+    if (this.view.step === 'starting' || (command.kind === 'login' && this.flow?.kind === 'seat' && this.flow.provider === command.provider)) return
+    await this.start(command, cwd)
+  }
+
+  private async start(command: AgentAuthCommand, cwd: string): Promise<void> {
     const attempt = ++this.attempt
+    if (this.flow) await this.cancelLive()
+    if (this.attempt !== attempt) return
     const label = signInLabel(command)
     const title = `Sign in to ${label}`
     this.set({ step: 'starting', title })
@@ -96,7 +102,9 @@ export class AgentAuthFlow {
         this.set({ step: 'finished', title, ok: true, message: result.message, url: result.state === 'external' ? result.url : null })
       }
     } catch (error) {
-      if (attempt === this.attempt) this.set({ step: 'finished', title, ok: false, message: errorText(error), url: null })
+      if (attempt !== this.attempt) return
+      const provider = command.kind === 'login' ? command.provider : undefined
+      this.set({ step: 'finished', title, ok: false, message: errorText(error), url: null, provider })
     }
   }
 
@@ -109,7 +117,7 @@ export class AgentAuthFlow {
   async submit(value: string): Promise<void> {
     const flow = this.flow
     const view = this.view
-    if (!flow || view.step !== 'waiting' || !value.trim()) return
+    if (!flow || view.step !== 'waiting' || view.busy || view.submitted || !value.trim()) return
     this.set({ ...view, busy: true, error: null })
     try {
       if (flow.kind === 'seat') await this.deps.connection.api.seatConnectSubmitCode({ provider: flow.provider, code: value.trim() })
@@ -139,6 +147,7 @@ export class AgentAuthFlow {
   }
 
   close(): void {
+    this.attempt += 1
     for (const cleanup of this.cleanups.splice(0)) cleanup()
     void this.cancelLive()
   }
@@ -175,9 +184,10 @@ export class AgentAuthFlow {
 
   private finish(ok: boolean, message: string): void {
     const view = this.view
+    const provider = !ok && this.flow?.kind === 'seat' ? this.flow.provider : undefined
     this.flow = null
     if (view.step === 'closed') return
-    this.set({ step: 'finished', title: view.title, ok, message, url: null })
+    this.set({ step: 'finished', title: view.title, ok, message, url: null, provider })
   }
 
   private set(view: AgentAuthView): void {

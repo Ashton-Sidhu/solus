@@ -7,13 +7,13 @@ import { SessionWindows, sessionWindowNameSchema } from './session-windows'
 import { openApplicationMenuOnAltTap } from './application-menu'
 import { initialWindowBounds } from './window-platform'
 import { HtmlFullscreen } from './html-fullscreen'
+import { PasteGestures, isWslGraphicalSession, readPastedClipboardImage } from './wslg-clipboard-image'
 import { secureStorage } from './secure-storage'
 import { desktopPlatform } from './platform/desktop-platform'
 
-import { app, BrowserWindow, clipboard, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, protocol, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, screen, globalShortcut, Tray, Menu, nativeTheme, safeStorage, session, shell, powerSaveBlocker, type WebContents } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { readFileSync, statSync } from 'fs'
 import { importLoginShellEnv, warmCliPath } from '@solus/server/cli-env'
 import { createLogger, flushLogs } from '@solus/server/logger'
 import type { AppGlobalShortcuts, AppShortcutCombo } from '@solus/contracts/types'
@@ -34,10 +34,7 @@ import { registerPhonePasskeys } from './browser/phone-passkeys'
 import type { GuestShortcut, LocalConnectionInfo, NativeContextMenuItem } from '@solus/contracts/host-api'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
-import { handleLocalVideoRequest } from '@solus/desktop-main/local-video-protocol'
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from '@solus/contracts/rpc'
 import { shareDialogLogSchema } from '@solus/contracts/sharing'
-import { consumeClientAttachmentRead } from '@solus/desktop-main/client-attachment-read'
 import { configurePlatformServices } from '@solus/server/platform/services'
 import { registerAccountIpc } from '@solus/desktop-main/account/ipc'
 import type { AccountSession } from '@solus/desktop-main/account/account-session'
@@ -107,15 +104,13 @@ configurePlatformServices({
 })
 
 
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'solus-local-video', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-])
-
 let forceQuit = false
 
 let mainWindow: BrowserWindow | null = null
 let mainWindowHtmlFullscreen = new HtmlFullscreen()
 const windowBackgroundColor = () => nativeTheme.shouldUseDarkColors ? '#21201d' : '#fbfaf6'
+const wslgPasteGestures = isWslGraphicalSession(process.platform, process.env) ? new PasteGestures() : null
+
 const sessionWindows = new SessionWindows({
   windowOptions: { ...desktopPlatform.windowOptions, icon: join(app.getAppPath(), 'resources/icon.png') },
   backgroundColor: windowBackgroundColor,
@@ -404,10 +399,12 @@ function createMainWindow(): BrowserWindow {
     contextMenuItems = []
     return items
   }
-  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems)
+  wslgPasteGestures?.watch(mainContents)
+  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
   sessionWindows.attach(mainWindow, (sessionWindow) => {
     preserveApplicationReloadShortcut(sessionWindow.webContents, reloadMain)
-    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents)
+    wslgPasteGestures?.watch(sessionWindow.webContents)
+    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -536,7 +533,6 @@ ipcMain.handle('solus:server-forward-start', (_event, request) => serverForwards
 ipcMain.handle('solus:server-forward-stop', (_event, forwardId) => serverForwards.stop(z.string().uuid().parse(forwardId)))
 ipcMain.handle('solus:server-forward-list', () => serverForwards.list())
 app.on('will-quit', () => serverForwards.close())
-const attachmentReadSchema = z.tuple([z.string(), z.string()])
 
 ipcMain.handle('solus:download-host-asset', (event, input) => {
   const parsed = externalUrlSchema.safeParse(input)
@@ -586,6 +582,11 @@ ipcMain.on('solus:log-share-dialog', (_event, row) => {
   log.info(parsed.data.event, parsed.data)
 })
 
+const focusedWorkspaceContents = (): WebContents | null => {
+  const window = sessionWindows.focused ?? (isLive(mainWindow) && mainWindow.isFocused() ? mainWindow : null)
+  return window?.webContents ?? null
+}
+
 const isWorkspaceMainFrame: Parameters<typeof registerFileDrag>[0] = (event) =>
   isLive(mainWindow) && mainWindow.webContents === event.sender && event.senderFrame === event.sender.mainFrame
 registerFileDrag(isWorkspaceMainFrame, () => sessionWindows.focused?.webContents ?? null)
@@ -596,6 +597,11 @@ ipcMain.handle('solus:write-clipboard-text', (event, rawText) => {
   if (!isWorkspaceMainFrame(event) || !text.success) return false
   clipboard.writeText(text.data)
   return true
+})
+
+ipcMain.handle('solus:read-pasted-clipboard-image', (event) => {
+  if (!isWorkspaceMainFrame(event) || !wslgPasteGestures) return null
+  return readPastedClipboardImage(wslgPasteGestures, focusedWorkspaceContents)
 })
 
 ipcMain.handle('solus:allow-session-window', (event, rawName) => {
@@ -610,27 +616,6 @@ ipcMain.handle('solus:reveal-session-window', (event, rawName) => {
   if (!isWorkspaceMainFrame(event) || !name.success) return
   const window = name.data === null ? mainWindow : sessionWindows.named(name.data)
   if (window) showAndFocusWindow(window)
-})
-
-ipcMain.handle('solus:read-attachment-bytes', async (_event, rawPath, rawMime) => {
-  const request = attachmentReadSchema.safeParse([rawPath, rawMime])
-  if (!request.success) throw new Error('Invalid attachment read request.')
-  const [path, mime] = request.data
-  if (!/^[a-z0-9][a-z0-9!#$&^_.+/-]{0,126}$/i.test(mime)) {
-    throw new Error('Invalid attachment MIME type.')
-  }
-  const allowedPath = consumeClientAttachmentRead(path)
-  if (!allowedPath) throw new Error('The attachment was not selected in the file dialog.')
-  const file = statSync(allowedPath)
-  if (!file.isFile()) throw new Error('Only files can be attached.')
-  if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-    throw new Error('Attachment exceeds the 10 MB limit.')
-  }
-  const buffer = readFileSync(allowedPath)
-  return {
-    dataUrl: `data:${mime};base64,${buffer.toString('base64')}`,
-    size: buffer.length,
-  }
 })
 
 const BACKGROUND_WORK_AFTER_MOUNT_MS = 750
@@ -842,7 +827,6 @@ function handleSessionRequests(): void {
 
 app.whenReady().then(async () => {
     markStartup('app.ready')
-    protocol.handle('solus-local-video', handleLocalVideoRequest)
     desktopPlatform.ready(app)
     registerLinkScheme()
 

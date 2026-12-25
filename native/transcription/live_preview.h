@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace solus_voice {
@@ -41,7 +42,7 @@ struct WordSpan {
     size_t alnum_end;
 };
 
-inline std::vector<WordSpan> tokenize_words(const std::string &text) {
+inline std::vector<WordSpan> tokenize_words(std::string_view text) {
     std::vector<WordSpan> words;
     size_t i = 0;
     while (i < text.size()) {
@@ -79,7 +80,7 @@ struct SuffixMatch {
     bool matched = false;
 };
 
-inline SuffixMatch match_tentative_suffix(const std::string &committed, const std::string &preview, bool preview_from_start) {
+inline SuffixMatch match_tentative_suffix(std::string_view committed, const std::string &preview, bool preview_from_start) {
     if (preview.empty() || !has_alnum(preview)) return { "", true };
     if (committed.empty()) return { preview, true };
 
@@ -236,10 +237,8 @@ public:
     static constexpr size_t tail_window_samples = 3000 * 16;
     static constexpr size_t wide_tail_window_samples = 5000 * 16;
     static constexpr size_t default_interval_samples = 160 * 16;
-    static constexpr size_t max_interval_samples = 480 * 16;
+    static constexpr size_t max_interval_samples = 1000 * 16;
     static constexpr size_t trailing_quiet_samples = 160 * 16;
-    static constexpr int64_t slow_ms = 120;
-    static constexpr int64_t disable_ms = 250;
 
     size_t last_preview_audio = 0;
     size_t last_decoded_speech_end = 0;
@@ -274,15 +273,12 @@ public:
         return has_new_speech || needs_trailing;
     }
 
-    PreviewWindow build_window(const std::vector<float> &audio, const AudioTracker &tracker) const {
-        const size_t speech_window_start = tracker.first_speech_sample > pre_roll_samples
-            ? tracker.first_speech_sample - pre_roll_samples
-            : 0;
+    PreviewWindow build_window(const std::vector<float> &audio, const AudioTracker &tracker, size_t segment_start = 0) const {
+        const size_t pre_roll = std::min(tracker.first_speech_sample, pre_roll_samples);
+        const size_t speech_window_start = std::max(segment_start, tracker.first_speech_sample - pre_roll);
         const size_t speech_span = audio.size() - speech_window_start;
         if (speech_span <= full_limit_samples) {
-            const size_t lead_pad = tracker.first_speech_sample < pre_roll_samples
-                ? pre_roll_samples - tracker.first_speech_sample
-                : 0;
+            const size_t lead_pad = segment_start ? 0 : pre_roll_samples - pre_roll;
             return { audio.data() + speech_window_start, speech_span, lead_pad, true };
         }
         const size_t target_tail = widen_next_tail
@@ -298,12 +294,8 @@ public:
         had_trailing_preview = tracker.quiet_samples >= trailing_quiet_samples;
         last_text = std::move(text);
         last_from_start = from_start;
-        widen_next_tail = false;
-        if (elapsed_ms > disable_ms) {
-            enabled = false;
-        } else if (elapsed_ms > slow_ms) {
-            interval_samples = std::min(max_interval_samples, interval_samples * 2);
-        }
+        // Leave room to drain queued audio, then speed back up after a slow decode.
+        interval_samples = std::clamp(size_t(elapsed_ms) * 2 * 16, default_interval_samples, max_interval_samples);
     }
 };
 
@@ -311,11 +303,17 @@ class LocalAgreement {
 public:
     static constexpr size_t pause_flush_quiet_samples = 360 * 16;
 
+    size_t segment_start = 0;
+    size_t last_matched_audio = 0;
+    size_t stable_start = 0;
     std::string stable;
     std::string prev_tail;
     std::string tentative;
 
     void reset() {
+        segment_start = 0;
+        last_matched_audio = 0;
+        stable_start = 0;
         stable.clear();
         prev_tail.clear();
         tentative.clear();
@@ -325,14 +323,29 @@ public:
         return { stable, tentative };
     }
 
-    LiveText update(const std::string &preview_text, bool from_start, const AudioTracker &tracker,
-                    bool strip_period, bool *out_request_wider = nullptr) {
+    LiveText update(SlidingPreview &preview, const AudioTracker &tracker, bool strip_period) {
         const bool speech_active = tracker.quiet_samples < pause_flush_quiet_samples;
-        const auto match = match_tentative_suffix(stable, preview_text, from_start);
-        if (!stable.empty() && !from_start && !match.matched) {
-            if (out_request_wider) *out_request_wider = true;
+        const bool widened = preview.widen_next_tail;
+        preview.widen_next_tail = false;
+        const auto segment = std::string_view(stable).substr(stable_start);
+        const auto match = match_tentative_suffix(segment, preview.last_text, preview.last_from_start);
+        const bool has_words = has_alnum(preview.last_text);
+        if (!match.matched || !has_words) {
+            if (!widened) {
+                preview.widen_next_tail = has_words;
+                return current();
+            }
+            // The anchor can disappear after a correction or a long pause. Resume
+            // from the last displayed audio instead of searching for it forever.
+            segment_start = last_matched_audio;
+            preview.last_decoded_speech_end = last_matched_audio;
+            stable += tentative;
+            stable_start = stable.size();
+            tentative.clear();
+            prev_tail.clear();
             return current();
         }
+        last_matched_audio = preview.last_preview_audio;
 
         std::string curr_tail = match.suffix;
         const auto prev_words = tokenize_words(prev_tail);

@@ -114,6 +114,7 @@ const CARD_ASKS = {
   'cloud-machine': 'choices for a cloud machine',
   'host-providers': 'a sign-in to the provider on the new machine',
   'continue-host': 'a choice of the machine to continue on',
+  'product-feedback': 'approval to send feedback about Solus',
 } satisfies { [kind in NonNullable<QuestionRequest['kind']>]: string | undefined }
 
 export function requestNotice(exchange: Exchange, request: ExchangeRequest): SessionNotice {

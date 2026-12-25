@@ -38,6 +38,8 @@ import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLin
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import { composerEnterBehaviorPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { solus } from "../runtime";
+import { takePastedKeys } from "@solus-mobile/features/composer/pasted-keys";
+import type { PastedSecretLine } from "@solus/contracts/pasted-secrets";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
 import { ComposerContextSheet } from "./ComposerContextSheet";
 import { AppText as Text } from "./ui/AppText";
@@ -55,6 +57,7 @@ export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly environmentId?: string;
   readonly onOpenMention?: (path: string) => void;
   readonly onOpenAttachment?: (attachment: ComposerDocumentAttachment) => void;
+  readonly onPastedKeys?: (secrets: PastedSecretLine[]) => void;
   readonly chipsInert?: boolean;
   readonly onInertChipPress?: () => void;
 };
@@ -75,6 +78,7 @@ export function ComposerEditor({
   onOpenAttachment,
   chipsInert,
   onInertChipPress,
+  onPastedKeys,
   ...props
 }: ComposerEditorProps) {
   const gt = useGT();
@@ -102,7 +106,14 @@ export function ComposerEditor({
       text = next.text;
       if (command === "indent" || command === "outdent") edits.record(before, text, true);
       rememberComposerDraftSelection(draftKey, text, { start: next.start, end: next.end });
-    } else edits.record(before, text);
+    } else {
+      const taken = onPastedKeys ? takePastedKeys(snapshot.text, text) : null;
+      if (taken) {
+        text = taken.text;
+        onPastedKeys?.(taken.secrets);
+      }
+      edits.record(before, text);
+    }
     const restored = context.restore(text, snapshot);
     props.onChangeText(text);
     if (restored.context !== snapshot.context) {

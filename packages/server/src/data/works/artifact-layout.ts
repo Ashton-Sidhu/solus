@@ -1,11 +1,12 @@
 import { replyHtmlLayout } from '@solus/document-model/reply-html-layout'
-import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
+import { MAX_REPLY_VISUAL_TEXT, type ReplyHtmlLayout, type WireSessionLoadMessage } from '@solus/contracts/session-history'
 import type { ArtifactLayout } from '@solus/contracts/artifact-page'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { dataDir } from '../../platform/paths'
+import { staticVisualText } from './visual-text'
 
 const measurements = z.array(z.tuple([z.number().int().positive(), z.number().int().positive()])).max(12)
 export type ArtifactMeasurements = z.infer<typeof measurements>
@@ -42,18 +43,19 @@ function artifactLayoutOf(sizes: ArtifactMeasurements | undefined): ArtifactLayo
 
 export class ArtifactLayoutStore {
   private readonly cache = new Map<string, ArtifactMeasurements | null>()
+  private readonly textCache = new Map<string, string | null>()
   private revision = 0
 
   get layoutRevision(): number { return this.revision }
 
   constructor(private readonly resolveRoot: () => string = dataDir) {}
 
-  private cacheSet(cacheKey: string, value: ArtifactMeasurements | null): void {
-    this.cache.delete(cacheKey)
-    this.cache.set(cacheKey, value)
-    if (this.cache.size > MAX_MEASUREMENT_CACHE) {
-      const oldest = this.cache.keys().next().value
-      if (oldest !== undefined) this.cache.delete(oldest)
+  private cacheSet<T>(cache: Map<string, T | null>, cacheKey: string, value: T | null): void {
+    cache.delete(cacheKey)
+    cache.set(cacheKey, value)
+    if (cache.size > MAX_MEASUREMENT_CACHE) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
     }
   }
 
@@ -69,16 +71,63 @@ export class ArtifactLayoutStore {
     const revision = this.revision
     try {
       const parsed = measurements.parse(JSON.parse(await readFile(join(root, 'artifact-layout', id), 'utf8')))
-      if (revision === this.revision) this.cacheSet(cacheKey, parsed)
+      if (revision === this.revision) this.cacheSet(this.cache, cacheKey, parsed)
       return parsed
     } catch {
-      if (revision === this.revision) this.cacheSet(cacheKey, null)
+      if (revision === this.revision) this.cacheSet(this.cache, cacheKey, null)
       return undefined
     }
   }
 
-  async saveMeasurements(html: string, sizes: ArtifactMeasurements): Promise<void> {
-    await this.writeMeasurements(artifactLayoutId(html), sizes, this.resolveRoot())
+  private async readTextAt(id: string, root: string): Promise<string | undefined> {
+    if (!/^[0-9a-f]{64}$/.test(id)) return
+    const cacheKey = `${root}\0${id}`
+    const cached = this.textCache.get(cacheKey)
+    if (cached !== undefined) return cached ?? undefined
+    const revision = this.revision
+    const text = await readFile(join(root, 'artifact-layout', `${id}.text`), 'utf8').then(
+      (contents) => contents.slice(0, MAX_REPLY_VISUAL_TEXT) || null,
+      () => null,
+    )
+    if (revision === this.revision) this.cacheSet(this.textCache, cacheKey, text)
+    return text ?? undefined
+  }
+
+  async saveMeasurements(html: string, sizes: ArtifactMeasurements, text?: string): Promise<void> {
+    const id = artifactLayoutId(html)
+    const root = this.resolveRoot()
+    if (text) await this.writeText(id, text.slice(0, MAX_REPLY_VISUAL_TEXT), root)
+    await this.writeMeasurements(id, sizes, root)
+  }
+
+  private async visualText(frame: ReplyHtmlLayout, content: string, root: string): Promise<string | undefined> {
+    const saved = await this.readTextAt(frame.attachmentId, root)
+    if (saved !== undefined) return saved
+    const cacheKey = `static\0${frame.attachmentId}`
+    let text = this.textCache.get(cacheKey)
+    if (text === undefined) {
+      text = staticVisualText(content.slice(frame.bodyStart, frame.bodyEnd)) || null
+      this.cacheSet(this.textCache, cacheKey, text)
+    }
+    return text ?? undefined
+  }
+
+  async replyLayoutOf(content: string): Promise<ReplyHtmlLayout[] | undefined> {
+    const frames = replyHtmlLayout(content, artifactLayoutId)
+    if (!frames) return
+    const root = this.resolveRoot()
+    await Promise.all(frames.map(async (frame) => {
+      const [sizes, text] = await Promise.all([this.readAt(frame.attachmentId, root), this.visualText(frame, content, root)])
+      if (text) frame.text = text
+      if (!sizes?.length) return
+      frame.heights = sizes
+      frame.height = Math.max(...sizes.map(([, height]) => height))
+    }))
+    return frames
+  }
+
+  async hasSavedText(id: string): Promise<boolean> {
+    return await this.readTextAt(id, this.resolveRoot()) !== undefined
   }
 
   async recordFrameHeight(attachmentId: string, width: number, height: number): Promise<void> {
@@ -114,17 +163,9 @@ export class ArtifactLayoutStore {
   }
 
   async withReplyHtmlLayouts(messages: WireSessionLoadMessage[]): Promise<WireSessionLoadMessage[]> {
-    const root = this.resolveRoot()
     return Promise.all(messages.map(async (row) => {
-      const layout = row.role === 'assistant' ? replyHtmlLayout(row.content, artifactLayoutId) : undefined
-      if (!layout) return row
-      await Promise.all(layout.map(async (frame) => {
-        const sizes = await this.readAt(frame.attachmentId, root)
-        if (!sizes?.length) return
-        frame.heights = sizes
-        frame.height = Math.max(...sizes.map(([, height]) => height))
-      }))
-      return { ...row, replyHtmlLayout: layout }
+      const layout = row.role === 'assistant' ? await this.replyLayoutOf(row.content) : undefined
+      return layout ? { ...row, replyHtmlLayout: layout } : row
     }))
   }
 
@@ -138,7 +179,22 @@ export class ArtifactLayoutStore {
       await writeFile(temporary, JSON.stringify(validated), { mode: 0o600 })
       await rename(temporary, path)
       this.revision++
-      this.cacheSet(`${root}\0${id}`, validated)
+      this.cacheSet(this.cache, `${root}\0${id}`, validated)
+    } finally {
+      await rm(temporary, { force: true })
+    }
+  }
+
+  private async writeText(id: string, text: string, root: string): Promise<void> {
+    const directory = join(root, 'artifact-layout')
+    const path = join(directory, `${id}.text`)
+    const temporary = path + '.' + randomUUID()
+    try {
+      await mkdir(directory, { recursive: true })
+      await writeFile(temporary, text, { mode: 0o600 })
+      await rename(temporary, path)
+      this.revision++
+      this.cacheSet(this.textCache, `${root}\0${id}`, text)
     } finally {
       await rm(temporary, { force: true })
     }

@@ -100,7 +100,7 @@ export class PermissionManager {
     log.debug('current_session_id_set', { sessionId })
   }
 
-  createCanUseTool(sessionRef: { current: string | null }, unattended = false, ceiling: PermissionMode | null = null, solusSessionId?: string, runAccess?: () => RunAccess): CanUseTool {
+  createCanUseTool(sessionRef: { current: string | null }, unattended = false, ceiling: PermissionMode | null = null, solusSessionId?: string, runAccess?: () => RunAccess, subagentName?: (agentId: string) => string | undefined): CanUseTool {
     return async (toolName, input: any, options) => {
       const sessionId = sessionRef.current
       if (
@@ -183,7 +183,8 @@ export class PermissionManager {
 
       const questionId = `perm-${crypto.randomUUID()}`
       const sessionUpdates = sessionPermissionUpdates(toolName, options.suggestions, ceiling)
-      log.info('permission_prompt_shown', { questionId, toolName })
+      const subagent = options.agentID ? subagentName?.(options.agentID) ?? 'Sub-agent' : undefined
+      log.info('permission_prompt_shown', { questionId, toolName, ...(options.agentID && { agentId: options.agentID }) })
       this.onPermissionEvent?.(sessionId, {
         type: 'permission_request',
         questionId,
@@ -192,11 +193,22 @@ export class PermissionManager {
         toolDescription: input?.description ?? options.title,
         toolInput: input ? maskSensitiveFields(input) : undefined,
         options: sessionUpdates ? [ALLOW_ONCE, ALLOW_SESSION, DENY] : [ALLOW_ONCE, DENY],
-        supportsFeedback: true,
+        // The composer talks to the parent, so a sub-agent's request takes no typed feedback.
+        ...(subagent ? { subagent } : { supportsFeedback: true }),
       })
 
       return new Promise((resolve) => {
         this.pendingPermissions.set(questionId, { resolve, input, toolName, sessionId, sessionUpdates, blocked })
+        if (!subagent) return
+        // Claude withdraws a sub-agent's request when the agent stops, which may be long after any turn ended.
+        const withdraw = () => {
+          if (!this.pendingPermissions.delete(questionId)) return
+          log.info('permission_withdrawn', { questionId, toolName, agentId: options.agentID })
+          resolve({ behavior: 'deny', message: 'Request withdrawn' })
+          this.onPermissionEvent?.(sessionId, { type: 'permission_resolved', questionId })
+        }
+        if (options.signal.aborted) withdraw()
+        else options.signal.addEventListener('abort', withdraw, { once: true })
       })
     }
   }

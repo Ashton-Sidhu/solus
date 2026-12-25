@@ -52,7 +52,9 @@ export function PendingApprovalCard({
       <View className="flex-row items-center gap-2">
         <ProviderIcon provider={t3DriverFor(provider)} size={18} />
         <Text className="flex-1 font-t3-medium text-sm text-foreground-secondary">
-          {gt("{agent} asks for permission", { agent })}
+          {permission.subagent
+            ? gt("Agent “{name}” asks for permission", { name: permission.subagent })
+            : gt("{agent} asks for permission", { agent })}
         </Text>
       </View>
       <Text className="font-t3-bold text-lg text-foreground">

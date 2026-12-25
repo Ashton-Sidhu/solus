@@ -1,5 +1,6 @@
 import { MAX_IMAGE_SOURCE_BYTES } from "@solus/client-core/image-attachments";
-import { fitComposerImageFile } from "./composerImageFit";
+import { imageMimeTypeFromBytes } from "@solus/contracts/media-types";
+import { fitComposerImageFile, readImageHeaderBytes } from "./composerImageFit";
 import { File, Paths } from "expo-file-system";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@solus-mobile/lib/client/contracts/chatAttachment";
 import { msg } from "gt-react-native";
@@ -13,11 +14,15 @@ export function canReadDraftImage(uri: string): boolean {
   return /^(?:file:|content:|data:image\/)/i.test(uri);
 }
 
-export async function readDraftImage(uri: string, mimeType: string): Promise<string> {
+export async function readDraftImage(uri: string, mimeType?: string): Promise<string> {
   if (/^data:image\/[\w.+-]+;base64,/i.test(uri)) return uri;
   if (!/^(file|content):/i.test(uri)) throw new Error("Could not load the image.");
   const localUri = resolveOwnedComposerAttachmentFileUri(uri, Paths.document.uri) ?? uri;
-  return `data:${mimeType};base64,${await new File(localUri).base64()}`;
+  const file = new File(localUri);
+  if (file.size > MAX_IMAGE_SOURCE_BYTES) throw new Error("The image is too large to edit.");
+  const header = mimeType ? null : await readImageHeaderBytes(localUri, 12);
+  const type = mimeType ?? (header && imageMimeTypeFromBytes(header)) ?? file.type;
+  return `data:${type};base64,${await file.base64()}`;
 }
 
 export async function prepareEditedDraftImage(name: string, base64: string) {

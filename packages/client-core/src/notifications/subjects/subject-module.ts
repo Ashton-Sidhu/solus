@@ -2,7 +2,7 @@ import type { HostApi } from '../../host-api'
 import type { NotificationSubjectKind, NotificationSubjectOf, SolusNotification, SubjectEventOf } from '@solus/contracts/notifications'
 
 export type NotificationTarget =
-  | NotificationSubjectOf<'session' | 'work' | 'issue' | 'pull-request'>
+  | NotificationSubjectOf<'session' | 'work' | 'issue' | 'pull-request' | 'machine' | 'service'>
   | { kind: 'automation'; automationId: string }
   | { kind: 'app'; slug: string; route?: string }
 
@@ -39,6 +39,8 @@ export interface IssueLive {
 export interface AutomationLive {
   kind: 'automation'
   isEnabled: boolean
+  mayEdit: boolean
+  mayRun: boolean
 }
 
 export type NotificationLive = PullRequestLive | IssueLive | AutomationLive

@@ -70,3 +70,5 @@ claudestreaming.md
 # design-sync
 ds-bundle/
 .ds-work/
+.solus-dev/
+.svelte-check/

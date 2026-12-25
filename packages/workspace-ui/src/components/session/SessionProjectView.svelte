@@ -70,8 +70,6 @@
     const { row, sessionId, serverId } = source;
     const destinationPath = folderMovePath(row, folder.key, foldersStore.checkoutsOf(folder.key));
     event.stopPropagation();
-    drag.pending = null;
-    drag.isPlacing = false;
     if (!destinationPath) return;
     event.preventDefault();
     if (event.type === "dragover") {

@@ -1,6 +1,7 @@
 import type { AgentId, QuestionRequest } from '@solus/contracts/types'
 import type { ExchangeOutcome, ExchangeRequest, ExchangeUpdate, OrchestrationItem, SessionOutput } from '@solus/contracts/session-exchange'
 import type { DelegatedRequest } from '@solus/contracts/session-execution'
+import type { RunFacts } from '../../data/sessions/run-ledger'
 import { addOutput } from './session-outputs'
 
 
@@ -14,7 +15,7 @@ export interface Exchange {
   targetHostId?: string
   provider: AgentId
   notify: boolean
-  batchId?: string
+  reportsAlone?: boolean
   runId?: string
   state: ExchangeState
   request?: ExchangeRequest
@@ -40,6 +41,7 @@ export interface Exchange {
   report?: import('@solus/contracts/session-exchange').SessionReport
   deliveryState?: 'pending' | 'queued' | 'accepted' | 'disposed'
   deliveryQueueId?: string
+  run?: RunFacts
 }
 
 export type ExchangeEvent =
@@ -70,8 +72,24 @@ export function isRemoteSender(sender: string): boolean {
   return sender.startsWith(REMOTE_SENDER_PREFIX)
 }
 
+const SERVICE_SENDER_PREFIX = 'service:'
+
+export function serviceSenderKey(installationId: string): string {
+  return `${SERVICE_SENDER_PREFIX}${installationId}`
+}
+
+const PERSON_RUN_SENDER_PREFIX = 'run:'
+
+export function personRunSenderKey(ownerKey: string): string {
+  return `${PERSON_RUN_SENDER_PREFIX}${ownerKey}`
+}
+
+export function isWatchedSender(sender: string): boolean {
+  return isRemoteSender(sender) || sender.startsWith(SERVICE_SENDER_PREFIX) || sender.startsWith(PERSON_RUN_SENDER_PREFIX)
+}
+
 export function senderSessionOf(sender: string): string | undefined {
-  return sender.startsWith(CLIENT_REQUESTER_PREFIX) || sender.startsWith(REMOTE_SENDER_PREFIX) ? undefined : sender
+  return sender.startsWith(CLIENT_REQUESTER_PREFIX) || isWatchedSender(sender) ? undefined : sender
 }
 
 export function exchangeUpdateOf(exchange: Exchange, delegatedRequest: DelegatedRequest | undefined): ExchangeUpdate {

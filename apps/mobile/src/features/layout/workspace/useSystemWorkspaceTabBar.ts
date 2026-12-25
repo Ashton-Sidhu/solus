@@ -3,13 +3,13 @@ import { Platform } from "react-native";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../../native/native-glass";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useDeviceType, useNativeLayoutMetrics } from "../../../native/native-layout-metrics";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import { workspaceUsesColumns } from "./workspace-tabs-state";
 
 function useWorkspacePage() {
-  const workspace = useWorkspaceTabs();
+  const workspace = useWorkspaceTabControls();
   return (
-    workspace !== null && !workspaceUsesColumns(workspace.state.selectedTab, workspace.settingsOpen)
+    workspace !== null && !workspaceUsesColumns(workspace.selectedTab, workspace.settingsOpen)
   );
 }
 

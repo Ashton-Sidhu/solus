@@ -1,6 +1,7 @@
 import { keepEqual } from "@solus/client-core/keep-equal";
 import { projectIdFromScope, projectRepositoryCheckouts, projectScopeKey } from "@solus/client-core/projects";
 import { useListened } from "@solus-mobile/app/app-context";
+import type { PullRequestFolder } from "@solus-mobile/features/prs/pull-request-directory";
 import type { Project } from "@solus/contracts/projects";
 import { useEffect, useMemo } from "react";
 import { folderPageProjects, type ProjectCheckout, type FolderPageProjects } from "./project-rows";
@@ -55,11 +56,12 @@ export function usePullRequestProject(
         environments.some((environment) => environment.isEnabled && environment.environmentId === host.hostId),
     ) : [];
     const reachable = hosts.filter((host) => host.presence === "ready");
-    const pathsByHost = new Map<string, string[]>();
-    for (const { host, path } of projectRepositoryCheckouts(reachable)) {
-      const paths = pathsByHost.get(host.hostId) ?? [];
-      paths.push(path);
-      pathsByHost.set(host.hostId, paths);
+    const foldersByHost = new Map<string, PullRequestFolder[]>();
+    for (const host of reachable) {
+      const folders = projectRepositoryCheckouts([host]).map(({ path, name, repositoryKey }) => ({
+        path, folderName: name, repositoryKey,
+      }));
+      if (folders.length) foldersByHost.set(host.hostId, folders);
     }
     return {
       solusProjectId,
@@ -69,7 +71,7 @@ export function usePullRequestProject(
         title: `${project.name} (project)`,
         environmentId: "",
       })),
-      pathsByHost,
+      foldersByHost,
       hasReachableHost: reachable.length > 0,
       loading: reachable.some((host) => host.state === "idle" || host.state === "loading"),
       errors: reachable.flatMap((host) => host.error ? [{ hostId: host.hostId, message: host.error }] : []),

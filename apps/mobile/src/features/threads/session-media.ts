@@ -1,4 +1,4 @@
-import type { FilePreviewItem } from "../../components/ui/FilePreviewModal.types";
+import type { FilePreviewItem, FilePreviewSource } from "../../components/ui/FilePreviewModal.types";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { projectContext } from "@solus-mobile/features/conversation/lib/ipc-context";
 import {
@@ -34,18 +34,37 @@ export async function resolveConversationImage(
   return { uri: await resolveHostMediaUrl(connection, request, refresh) };
 }
 
+export interface ConversationImage {
+  readonly source: Source;
+  readonly label: string;
+}
+
 export function conversationImagePreview(
   store: ConversationStore,
   source: Source,
   uri: string,
   name: string,
-): FilePreviewItem {
+  gallery?: readonly ConversationImage[],
+): FilePreviewSource {
+  const selected = conversationImageResource(store, source, name) ?? { kind: "image", name, uri };
+  if (!gallery) return selected;
+  return {
+    ...selected,
+    gallery: gallery.flatMap((slide) => conversationImageResource(store, slide.source, slide.label) ?? []),
+  };
+}
+
+function conversationImageResource(
+  store: ConversationStore,
+  source: Source,
+  name: string,
+): FilePreviewItem | null {
   const image = { kind: "image" as const, name };
-  if ("uri" in source) return { ...image, uri };
+  if ("uri" in source) return { ...image, uri: source.uri };
   const { hostId, run } = store.controller;
   const connection = solus.connections.connection(hostId);
   const request = hostRequest(store, source);
-  if (!connection || !request) return { ...image, uri };
+  if (!connection || !request) return null;
   return {
     ...image,
     environmentId: hostId,

@@ -64,11 +64,24 @@ export class SessionDrafts {
     void this.workspace.refreshStartTarget(draft.id, place.path, worktreeRequested)
   }
 
+  private loadBalancer(): Promise<DraftBalancer> {
+    return this.balancer ??= import('./draft-balancer').then((module) => new module.DraftBalancer(
+      this.workspace.settings,
+      this.sessionDrafts,
+      (moved) => this.workspace.lifecycle.useAvailableProvider(moved.run, { fresh: true }),
+    ))
+  }
+
   balance(draft: SessionDraft, act: (balancer: DraftBalancer) => Promise<void>): void {
-    this.balancer ??= import('./draft-balancer').then((module) => new module.DraftBalancer(this.workspace.settings, this.sessionDrafts))
-    void this.balancer.then(act).catch(() => {
+    void this.loadBalancer().then(act).catch(() => {
       this.balancer = null
       draft.balance = 'unavailable'
+    })
+  }
+
+  useProviderHost(draft: SessionDraft): void {
+    void this.loadBalancer().then((balancer) => balancer.useProviderHost(draft)).catch(() => {
+      this.balancer = null
     })
   }
 
@@ -146,10 +159,14 @@ export class SessionDrafts {
     draft.boundWorkId = options.workId ?? null
     this.sessionDrafts.set(draft.id, draft)
     this.readStartTarget(draft)
-    if (options.freshTask && !options.serverId && !options.gitContext && !options.worktreeRequested && this.workspace.settings.hostBalancing.enabled) {
-      const from = draft.run.location
-      draft.balance = 'checking'
-      this.balance(draft, (balancer) => balancer.check(draft, from))
+    if (options.freshTask && !options.serverId && !options.gitContext && !options.worktreeRequested) {
+      if (this.workspace.settings.hostBalancing.enabled) {
+        const from = draft.run.location
+        draft.balance = 'checking'
+        this.balance(draft, (balancer) => balancer.check(draft, from))
+      } else {
+        this.useProviderHost(draft)
+      }
     }
     return draft
   }

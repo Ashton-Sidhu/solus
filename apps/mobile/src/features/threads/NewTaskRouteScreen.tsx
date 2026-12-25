@@ -1,7 +1,8 @@
-import { balanceNewTask } from "./balance-new-task";
+import { balanceNewTask, newTaskCheckouts, newTaskWithProvider } from "./balance-new-task";
 import { prepareDraftCheckout, type DraftAttachmentSource } from "./draft-checkout";
 import { isChat, NEW_CHAT_DIRECTORY } from "@solus/contracts/chat";
-import { sameHostPath } from "@solus/contracts/host-path";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
+import { hostPathBaseName, sameHostPath } from "@solus/contracts/host-path";
 import { solus } from "../../runtime";
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
@@ -14,7 +15,6 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { AppBar } from "../../components/ui/AppBar";
 import {
-  CommonActions,
   StackActions,
   useFocusEffect,
   useIsFocused,
@@ -165,7 +165,11 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
     const label = text.toLowerCase();
     return words.every((word) => label.includes(word));
   };
-  const projectRows = options.filter((row) => matches(row.searchText));
+  const projectRows = exactNameMatchesFirst(
+    options.filter((row) => matches(row.searchText)),
+    searchText,
+    (row) => [row.name, row.target ? hostPathBaseName(row.target.path) : ""],
+  );
   const canClearProject = current?.solusProjectId && (!hostFilter || current.hostId === hostFilter) &&
     readyScratchHosts.some((host) => host.hostId === current.hostId) && matches(gt("No project"));
   const hasProjectRows = projectRows.length > 0 || canClearProject;
@@ -214,19 +218,13 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       : navigation.getParent();
     const rootState = root?.getState();
     const threadRoute = rootState?.routes[rootState.index - 1];
-    if (routeDraftId === undefined && solusProjectId === undefined && folder.fromList && isDraftThreadRoute(threadRoute)) {
-      const openDraft = (threadRoute?.params as { draft?: NewTaskDraftRouteParams } | undefined)?.draft;
-      const openDraftId = Array.isArray(openDraft?.draftId) ? openDraft.draftId[0] : openDraft?.draftId;
+    if (routeDraftId === undefined && solusProjectId === undefined && folder.fromList && threadRoute && isDraftThreadRoute(threadRoute)) {
+      // SAFETY: isDraftThreadRoute checked the Thread route and its draft above.
+      const openDraft = (threadRoute.params as { draft: NewTaskDraftRouteParams }).draft;
+      const openDraftId = Array.isArray(openDraft.draftId) ? openDraft.draftId[0] : openDraft.draftId;
       const draftId = openDraftId !== undefined && isNewTaskDraftKey(openDraftId) ? openDraftId : undefined;
       if (draftId !== undefined) retargetNewTaskDraft(draftId, folderTarget);
-      if (root && threadRoute?.key)
-        root.dispatch({
-          ...CommonActions.setParams({
-            draft: { ...folderTarget, ...(draftId !== undefined && { draftId }) },
-          }),
-          source: threadRoute.key,
-        });
-      root?.goBack();
+      selectDetail({ name: "Thread", params: { draft: { ...folderTarget, draftId } } });
       return;
     }
     if (route.params?.source && routeDraftId) {
@@ -263,8 +261,14 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
   const canBalanceNewTask = !hostFilter && !routeDraftId && !current;
 
   function chooseRow({ hostId, path, projectId }: NonNullable<ProjectPickerRow["target"]>) {
-    if (!solus.connections.may(hostId, "host.use") || hostRows.row(hostId)?.readiness !== "ready") return;
-    if (projectId && !solus.projects.projectsOfFolder(hostId, path).some((project) => project.id === projectId)) return;
+    if (!solus.connections.may(hostId, "host.use") || hostRows.row(hostId)?.readiness !== "ready") {
+      Dialog.alert(gt("Could not change project"), gt("Host unavailable"));
+      return;
+    }
+    if (projectId && !solus.projects.projectsOfFolder(hostId, path).some((project) => project.id === projectId)) {
+      Dialog.alert(gt("Could not change project"), gt("Project unavailable"));
+      return;
+    }
     const sameFolder = current?.hostId === hostId && sameHostPath(current.path, path);
     startSelection(
       { hostId, path, fromList: !projectId },
@@ -295,6 +299,8 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
           return;
         }
         hostId = chosen.hostId;
+      } else if (canBalanceNewTask) {
+        hostId = (await newTaskWithProvider(newTaskCheckouts(hostId, NEW_CHAT_DIRECTORY)))?.hostId ?? hostId;
       }
       if (request.signal.aborted) return;
       await selectFolder({ hostId, path: NEW_CHAT_DIRECTORY, fromList: true }, request.signal);

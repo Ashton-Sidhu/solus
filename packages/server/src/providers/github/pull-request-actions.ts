@@ -7,6 +7,7 @@ import type {
   PrReviewCapabilities,
   PrStateAction,
   PrViewerPermissions,
+  ProviderViewer,
   PullRequest,
   RepoRef,
 } from '@solus/contracts/providers'
@@ -44,61 +45,32 @@ export interface PullRequestAccess {
 
 const repositorySettingsByClient = new WeakMap<GitHubClient, Map<string, Promise<RepositorySettings>>>()
 
-const MERGE_METHODS_QUERY = `
-  query($owner: String!, $repo: String!) {
-    repository(owner: $owner, name: $repo) {
-      mergeCommitAllowed
-      squashMergeAllowed
-      rebaseMergeAllowed
-      autoMergeAllowed
-      viewerDefaultMergeMethod
-    }
-  }
-`
+const viewerByClient = new WeakMap<GitHubClient, Promise<ProviderViewer>>()
 
-interface MergeMethodsResponse {
-  repository: {
-    mergeCommitAllowed: boolean
-    squashMergeAllowed: boolean
-    rebaseMergeAllowed: boolean
-    autoMergeAllowed: boolean
-    viewerDefaultMergeMethod?: string | null
-  } | null
+export function hasRepositoryViewer(client: GitHubClient, repo: RepoRef): boolean {
+  return viewerByClient.has(client) && repositorySettingsByClient.get(client)?.has(`${repo.host}/${repo.owner}/${repo.repo}`) === true
 }
 
-async function mergeMethodSettings(
-  client: GitHubClient,
-  repo: RepoRef,
-  restFallback: {
-    merge: boolean | null | undefined
-    squash: boolean | null | undefined
-    rebase: boolean | null | undefined
-    autoMerge: boolean | null | undefined
-  },
-): Promise<Pick<
-  RepositorySettings,
-  'allowMergeCommit' | 'allowSquashMerge' | 'allowRebaseMerge' | 'allowAutoMerge' | 'defaultMergeMethod'
->> {
-  const result = await client.graphql<MergeMethodsResponse>(MERGE_METHODS_QUERY, {
-    owner: repo.owner,
-    repo: repo.repo,
-  })
-  if (result.repository) {
-    return {
-      allowMergeCommit: result.repository.mergeCommitAllowed,
-      allowSquashMerge: result.repository.squashMergeAllowed,
-      allowRebaseMerge: result.repository.rebaseMergeAllowed,
-      allowAutoMerge: result.repository.autoMergeAllowed,
-      defaultMergeMethod: githubAutoMergeMethod(result.repository.viewerDefaultMergeMethod),
-    }
-  }
+export function rememberViewer(client: GitHubClient, viewer: ProviderViewer): void {
+  viewerByClient.set(client, Promise.resolve(viewer))
+}
 
-  return {
-    allowMergeCommit: restFallback.merge ?? true,
-    allowSquashMerge: restFallback.squash ?? true,
-    allowRebaseMerge: restFallback.rebase ?? true,
-    allowAutoMerge: restFallback.autoMerge ?? false,
+export function viewerProfile(client: GitHubClient): Promise<ProviderViewer> {
+  let viewer = viewerByClient.get(client)
+  if (!viewer) {
+    viewer = client.rest.users.getAuthenticated()
+      .then(({ data }) => {
+        const profile: ProviderViewer = { login: data.login }
+        if (data.avatar_url) profile.avatarUrl = data.avatar_url
+        return profile
+      })
+      .catch((error) => {
+        if (viewerByClient.get(client) === viewer) viewerByClient.delete(client)
+        throw error
+      })
+    viewerByClient.set(client, viewer)
   }
+  return viewer
 }
 
 export interface GithubRepositoryFacts {
@@ -120,7 +92,6 @@ export function rememberGithubRepositoryFacts(client: GitHubClient, repo: RepoRe
     repositorySettingsByClient.set(client, cache)
   }
   const key = `${repo.host}/${repo.owner}/${repo.repo}`
-  if (cache.has(key)) return
   cache.set(key, Promise.resolve(githubRepositorySettings(facts)))
 }
 
@@ -137,10 +108,23 @@ export function githubRepositorySettings(facts: GithubRepositoryFacts): Reposito
   }
 }
 
+async function readRepositorySettings(client: GitHubClient, repo: RepoRef): Promise<RepositorySettings> {
+  const result = await client.graphql<{ viewer: ProviderViewer; repository: GithubRepositoryFacts | null }>(
+    `query PrRepositoryAccess($owner: String!, $repo: String!) {
+      viewer { login avatarUrl }
+      repository(owner: $owner, name: $repo) { ${GITHUB_REPOSITORY_FACTS_FIELDS} }
+    }`,
+    { owner: repo.owner, repo: repo.repo },
+  )
+  if (!result.repository) throw Object.assign(new Error('GitHub repository not found.'), { status: 404 })
+  rememberViewer(client, result.viewer)
+  return githubRepositorySettings(result.repository)
+}
+
 export async function githubPullRequestAccessFor(
   client: GitHubClient,
   repo: RepoRef,
-  viewer: string,
+  viewer: string | undefined,
   author: string,
 ): Promise<ReturnType<typeof githubPullRequestAccess>> {
   let cache = repositorySettingsByClient.get(client)
@@ -151,24 +135,16 @@ export async function githubPullRequestAccessFor(
   const key = `${repo.host}/${repo.owner}/${repo.repo}`
   let settings = cache.get(key)
   if (!settings) {
-    settings = client.rest.repos.get({ owner: repo.owner, repo: repo.repo })
-      .then(async ({ data }) => ({
-        canWrite: !!(data.permissions?.push || data.permissions?.maintain || data.permissions?.admin),
-        canTriage: !!data.permissions?.triage,
-        ...(await mergeMethodSettings(client, repo, {
-          merge: data.allow_merge_commit,
-          squash: data.allow_squash_merge,
-          rebase: data.allow_rebase_merge,
-          autoMerge: data.allow_auto_merge,
-        })),
-      }))
+    settings = readRepositorySettings(client, repo)
       .catch((error) => {
         cache?.delete(key)
         throw error
       })
     cache.set(key, settings)
   }
-  return githubPullRequestAccess({ viewer, author, ...await settings }, repo.host)
+  const permissions = await settings
+  const login = viewer ?? (await viewerProfile(client)).login
+  return githubPullRequestAccess({ viewer: login, author, ...permissions }, repo.host)
 }
 
 export interface GithubBranchMergeRule {

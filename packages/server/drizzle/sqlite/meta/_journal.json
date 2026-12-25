@@ -337,6 +337,20 @@
       "when": 1797366145205,
       "tag": "0047_session_read_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1797627070520,
+      "tag": "0048_browser_favicon",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1797809633311,
+      "tag": "0049_service_runs",
+      "breakpoints": true
     }
   ]
 }

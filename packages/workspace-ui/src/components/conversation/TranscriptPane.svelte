@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { chatPreferences } from "../../lib/chat-preferences.svelte";
   import { untrack, type Snippet } from "svelte";
   import { getClientShellContext } from "../../contexts";
   import { useKeybinding } from "../../lib/keybindings/use-keybinding.svelte";
@@ -34,6 +35,13 @@
     view, transcriptId, conversationTabId, findLabel, hasFocus, takesFocus = false, isHidden = view.isSettling,
     topInset = 0, bottomInset, reservedTurn, header, children, footer, overlay,
   }: Props = $props();
+
+  function selectInlineCode(event: MouseEvent) {
+    if (!chatPreferences.selectCode.enabled || event.defaultPrevented || event.button !== 0) return;
+    const code = event.target instanceof Element ? event.target.closest("code") : null;
+    if (!code || !code.closest(".prose") || code.closest("pre, a, button, .not-prose, [contenteditable=true]")) return;
+    code.ownerDocument.getSelection()?.selectAllChildren(code);
+  }
 
   const shell = getClientShellContext();
   const outerScrollbar = getOuterScrollbarContext();
@@ -88,8 +96,23 @@
     class="conversation-selectable h-full overflow-y-auto overflow-x-hidden px-4 pt-1 outline-none"
     style="overscroll-behavior-y:contain;overflow-anchor:none"
     style:padding-bottom={bottomInset}
+    ondblclick={selectInlineCode}
     onscroll={() => view.scrolled()}
   >
+    {#if shell.hasProjectPanel}
+      <ConversationMinimap
+        items={navItems}
+        paneWidth={size.width}
+        viewport={size.height}
+        geometryRevision={virtualizer.revision}
+        topForMessage={(id) => view.topOfMessage(id)}
+        scrollEl={view.scroll}
+        isActive={options.isVisible()}
+        {topInset}
+        prepareNavigate={(id, offset, cancelled) => view.revealMessage(id, offset, cancelled)}
+      />
+    {/if}
+
     <div
       bind:this={view.column}
       class={[
@@ -123,18 +146,6 @@
       {@render footer?.()}
     </div>
   </div>
-
-  {#if shell.hasProjectPanel}
-    <ConversationMinimap
-      items={navItems}
-      windowStart={virtualizer.range.start}
-      geometryRevision={virtualizer.revision}
-      topForMessage={(id) => view.topOfMessage(id)}
-      scrollEl={view.scroll}
-      isActive={options.isVisible()}
-      prepareNavigate={(id) => view.revealMessage(id)}
-    />
-  {/if}
 
   {@render overlay?.()}
 </div>

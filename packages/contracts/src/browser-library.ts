@@ -32,7 +32,7 @@ export const browserLibrarySchema = z.object({
   collection: collection.optional(),
   offset: z.number().int().min(0).max(1000000).optional(),
   action: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('list') }),
+    z.object({ kind: z.literal('list'), startPage: z.boolean().optional() }),
     z.object({ kind: z.literal('save'), collection: z.enum(['personal','project']), previous: z.object({ collection: z.enum(['personal','project']), url }).optional(), ...bookmarkFields }),
     z.object({ kind: z.literal('remove'), collection, url }),
     z.object({ kind: z.literal('clearHistory') }),
@@ -52,6 +52,7 @@ export interface LibraryItem extends Bookmark {
 export interface LibraryResult {
   items: LibraryItem[]
   more: boolean
+  favicons?: Record<string, string>
 }
 
 export function pageBookmark(url: string, title: string): Bookmark {

@@ -2,7 +2,9 @@ import { isEventOn, type NotificationSubjectKind, type SolusNotification, type S
 import { appSubject } from './app'
 import { automationSubject } from './automation'
 import { issueSubject } from './issue'
+import { machineSubject } from './machine'
 import { pullRequestSubject } from './pull-request'
+import { serviceSubject } from './service'
 import { sessionSubject } from './session'
 import type { LiveOf, NotificationAction, NotificationLive, NotificationTarget, SubjectModule } from './subject-module'
 import { workSubject } from './work'
@@ -16,6 +18,8 @@ const SUBJECTS: SubjectModules = {
   'pull-request': pullRequestSubject,
   automation: automationSubject,
   app: appSubject,
+  machine: machineSubject,
+  service: serviceSubject,
 }
 
 function targetOn<S extends NotificationSubjectKind>(kind: S, event: SubjectEvent): NotificationTarget | null {

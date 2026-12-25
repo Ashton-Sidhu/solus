@@ -232,8 +232,8 @@ export class HostRegistry {
     this.catalog.applyDiscovered(discovered)
   }
 
-  applyAdvertised(hostId: string, advertised: AdvertisedHost): void {
-    this.catalog.applyAdvertised(hostId, advertised)
+  applyAdvertised(hostId: string, advertised: AdvertisedHost): boolean {
+    return this.catalog.applyAdvertised(hostId, advertised) !== null
   }
 
   async addRoute(hostId: string, url: string): Promise<void> {

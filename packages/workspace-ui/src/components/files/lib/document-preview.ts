@@ -1,4 +1,5 @@
 import { SaxesParser } from 'saxes'
+import { isOmml, mathText, ommlToMath, type MathNode } from './office-math'
 import { isCompoundOfficeFile } from './office-encrypted-streams'
 import { decryptOffice } from './office-encryption'
 import { unlockOpenDocument } from './opendocument-encryption'
@@ -8,9 +9,14 @@ import {
 } from './protected-preview-error'
 import { readBoundedZip, type ZipArchiveEntry } from './zip-archive'
 
+export type ParagraphPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'math'; math: MathNode; display: boolean }
+
 export type DocumentBlock =
   | { kind: 'heading'; level: number; text: string }
-  | { kind: 'paragraph'; text: string }
+  /** `parts` is set when the paragraph holds a Word equation. */
+  | { kind: 'paragraph'; text: string; parts?: ParagraphPart[] }
   | { kind: 'table'; rows: string[][] }
 
 export interface SpreadsheetSheet {
@@ -136,6 +142,7 @@ function textContent(node: XmlElementNode): string {
   const visit = (current: XmlElementNode) => {
     for (const child of current.children) {
       if (child.kind === 'text') parts.push(child.value)
+      else if (child.local === 'oMath' && isOmml(child)) parts.push(mathText(ommlToMath(child)))
       else if (child.local === 'br' || child.local === 'line-break') parts.push('\n')
       else if (child.local === 'tab') parts.push('\t')
       else visit(child)
@@ -143,6 +150,37 @@ function textContent(node: XmlElementNode): string {
   }
   visit(node)
   return parts.join('')
+}
+
+function paragraphParts(paragraph: XmlElementNode): ParagraphPart[] | undefined {
+  const parts: ParagraphPart[] = []
+  let text = ''
+  let hasMath = false
+  const flush = () => {
+    if (text) parts.push({ kind: 'text', text })
+    text = ''
+  }
+  const visit = (current: XmlElementNode, display: boolean) => {
+    for (const child of current.children) {
+      if (child.kind === 'text') text += child.value
+      else if (child.local === 'oMath' && isOmml(child)) {
+        flush()
+        hasMath = true
+        parts.push({ kind: 'math', math: ommlToMath(child), display })
+      } else if (child.local === 'oMathPara' && isOmml(child)) visit(child, true)
+      else if (child.local === 'br') text += '\n'
+      else if (child.local === 'tab') text += '\t'
+      else visit(child, display)
+    }
+  }
+  visit(paragraph, paragraph.local === 'oMathPara')
+  flush()
+  if (!hasMath) return undefined
+  const first = parts[0]
+  const last = parts.at(-1)
+  if (first?.kind === 'text') first.text = first.text.trimStart()
+  if (last?.kind === 'text') last.text = last.text.trimEnd()
+  return parts.filter((part) => part.kind === 'math' || part.text)
 }
 
 function readXmlEntry(files: Map<string, ZipArchiveEntry>, entryName: string): XmlElementNode | null {
@@ -163,7 +201,9 @@ function parseDocx(files: Map<string, ZipArchiveEntry>): DecodedDocumentPreview 
       const style = findByLocal(child, 'pStyle')[0]?.attrs.get('val') ?? ''
       const heading = /^Heading([1-6])$/i.exec(style)
       if (heading) blocks.push({ kind: 'heading', level: Number(heading[1]), text })
-      else blocks.push({ kind: 'paragraph', text })
+      else blocks.push({ kind: 'paragraph', text, parts: paragraphParts(child) })
+    } else if (child.local === 'oMathPara' && isOmml(child)) {
+      blocks.push({ kind: 'paragraph', text: textContent(child).trim(), parts: paragraphParts(child) })
     } else if (child.local === 'tbl') {
       const rows = findByLocal(child, 'tr').map((row) =>
         childElements(row)

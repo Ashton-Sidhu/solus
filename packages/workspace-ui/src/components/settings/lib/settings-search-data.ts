@@ -1,3 +1,5 @@
+import type { chatPreferences } from "../../../lib/chat-preferences.svelte";
+import { GRADIENT_THEMES } from "@solus/contracts/gradient-themes";
 import { sourceControlWritingOptions } from "@solus/client-core/settings-source-control";
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import type { SettingCopy } from "@solus/client-core/settings-search";
@@ -7,7 +9,33 @@ export interface SettingItem extends SettingCopy {
   keywords: string[]
 }
 
+const interactions = [
+  {
+    id: "fileDialog",
+    label: "Open chat files in a dialog",
+    description: "Preview a file without replacing the pane beside your conversation.",
+    keywords: ["file links", "preview", "diff", "panel"],
+  },
+  {
+    id: "selectCode",
+    label: "Double-click to select inline code",
+    description: "Select the entire snippet, including spaces and punctuation.",
+    keywords: ["command", "word", "highlight"],
+  },
+  {
+    id: "copyFile",
+    label: "Show Copy file in context menus",
+    description: "Paste a local or remote file into other apps from chat or Files.",
+    keywords: ["clipboard", "right-click", "download"],
+  },
+] satisfies (SettingItem & { id: keyof typeof chatPreferences })[];
+
+export const chatInteractions = interactions.filter((item) =>
+  item.id !== "copyFile" || !!globalThis.window?.solusNative?.showLocalFileCopy,
+);
+
 export const chatSettings = [
+  ...chatInteractions,
   {
     id: "resize-images",
     ...settingsDefinitions["chat.resize-images"],
@@ -142,6 +170,11 @@ export const appearanceSettings: SettingItem[] = [
     keywords: ["dark", "light", "appearance", "mode", "system"],
   },
   {
+    id: "color-theme",
+    ...settingsDefinitions["appearance.section-color-theme"],
+    keywords: ["theme", "palette", "colors", "accent", "kyoto", "solus", "dusk", "altitude", "textured", "gradient", "damir", ...GRADIENT_THEMES.flatMap(({ id, label }) => [id, label])],
+  },
+  {
     id: "custom-css",
     ...settingsDefinitions["appearance.custom-css"],
     keywords: ["theme", "css", "style", "colors", "custom", "restyle"],
@@ -195,7 +228,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "project-panel-items",
     ...settingsDefinitions["appearance.project-panel-items"],
-    keywords: ["rail", "hide", "host", "checkout", "worktree", "reorder", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
+    keywords: ["rail", "hide", "host", "resources", "cpu", "memory", "disk", "checkout", "worktree", "reorder", "environment", "git", "repositories", "goal", "agents", "webhooks", "terminal", "usage", "browser"],
   },
   {
     id: "reply-opacity",
@@ -279,7 +312,7 @@ export const accountSearchWords = ["account", "sync", "personal", "cloud", "sign
 
 export const agentProfileSearchWords = ["agent profile", "profile", "instructions", "extra", "system prompt", "custom", "subagents", "commands", "prompts", "skills", "mcp", "servers", "conflict"];
 
-export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights"];
+export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights", "service", "services", "revoke"];
 
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
 

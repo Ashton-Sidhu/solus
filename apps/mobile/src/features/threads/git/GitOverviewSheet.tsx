@@ -385,6 +385,15 @@ function GitOverviewSheetContent(
               onPress={() => void onPressMenuItem(item)}
             />
           ))}
+          {git.work?.cancel ? (
+            <ListRow
+              icon="xmark"
+              label={git.work.cancel === "requested" ? gt("Canceling push…") : gt("Cancel push")}
+              description={gt("Commits stay on this branch.")}
+              disabled={git.work.cancel === "requested"}
+              onPress={() => void git.cancel()}
+            />
+          ) : null}
           {setLinked && git.status?.pr?.state === "open" ? (
             <ListRow
               icon={isDismissed ? "link" : "xmark"}

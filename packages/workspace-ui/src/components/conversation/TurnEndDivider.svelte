@@ -9,6 +9,7 @@
   import type { TurnEnd } from "./lib/turns";
   import { presenceStore } from "../../contexts/presence/presence.store.svelte";
   import { actorName } from "../presence/lib/actor-name";
+  import SenderLink from "./SenderLink.svelte";
 
   interface Props {
     end: TurnEnd;
@@ -19,13 +20,7 @@
 
   let { end, onRetry, skipMotion = false, serverId }: Props = $props();
 
-  const stopper = $derived(
-    end.by && serverId
-      ? actorName(end.by, presenceStore.currentUserId(serverId))
-      : end.byAgent
-        ? (end.byAgent.title ?? "an agent")
-        : null,
-  );
+  const stopper = $derived(end.by && serverId ? actorName(end.by, presenceStore.currentUserId(serverId)) : null);
 
   const RETRY_LABEL = "Retry";
 </script>
@@ -50,6 +45,10 @@
   {#if end.kind === "no-reply"}
     {NO_REPLY_LABEL}
   {:else}
-    Stopped{stopper ? ` by ${stopper}` : end.cause ? ` ${end.cause}` : ""}
+    {#if end.byAgent && !stopper}
+      Stopped by <SenderLink sender={end.byAgent} {serverId}>{end.byAgent.title ?? "an agent"}</SenderLink>
+    {:else}
+      Stopped{stopper ? ` by ${stopper}` : end.cause ? ` ${end.cause}` : ""}
+    {/if}
   {/if}
 </TranscriptDivider>

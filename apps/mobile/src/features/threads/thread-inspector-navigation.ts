@@ -3,7 +3,7 @@ import { createContext, use } from "react";
 
 import { resolveMobileSideThreadPresentation } from "@solus-mobile/lib/client/sideThread";
 
-import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
+import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 
 export type ThreadInspectorMode = "route" | "git" | "files" | "preview";
 
@@ -28,6 +28,7 @@ export const ThreadInspectorNavigationContext = createContext<
 export function useOpenThreadInspector() {
   const navigation = useNavigation();
   const { fileInspector } = useWorkspacePaneState();
+  const { showInspector } = useAdaptiveWorkspaceLayout();
   const openInInspector = use(ThreadInspectorNavigationContext);
   return (
     source: { readonly environmentId: string; readonly threadId: string },
@@ -43,6 +44,7 @@ export function useOpenThreadInspector() {
       navigation.dispatch(
         StackActions.popTo("Thread", { ...source, inspector: target }, { merge: true }),
       );
+      showInspector();
     }
     return true;
   };

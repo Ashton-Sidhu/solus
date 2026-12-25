@@ -1,3 +1,4 @@
+import { exactNameMatchesFirst } from '@solus/client-core/exact-name-match'
 import type { ProjectIconSource } from '@solus/client-core/project-icon'
 import type { Project } from '@solus/contracts/projects'
 import { matchesSearch } from '../../../lib/search-match'
@@ -35,6 +36,16 @@ function rowName(row: PickerRow): string {
   return row.name
 }
 
+function rowNames(row: PickerRow): string[] {
+  if (row.kind === 'project') return [row.option.name, ...row.option.roots.map((root) => root.name)]
+  if (row.kind === 'folder') return [row.option.label]
+  return [row.name]
+}
+
+function searchRows(rows: readonly PickerRow[], query: string): PickerRow[] {
+  return exactNameMatchesFirst(rows.filter((row) => matchesSearch(rowName(row), query)), query, rowNames)
+}
+
 export function pickerRows(
   yours: readonly ProjectItem[],
   pinnedIds: readonly string[],
@@ -51,11 +62,9 @@ export function pickerRows(
   if (currentFolder && !rows.some((row) => row.kind === 'folder' && row.option.key === currentFolder.key)) {
     rows.unshift({ kind: 'folder', key: `current:${currentFolder.key}`, option: currentFolder })
   }
-  return rows.filter((row) => matchesSearch(rowName(row), query))
+  return searchRows(rows, query)
 }
 
 export function folderPickerRows(options: readonly FolderChipOption[], query: string): PickerRow[] {
-  return options
-    .map((option): PickerRow => ({ kind: 'folder', key: option.key, option }))
-    .filter((row) => matchesSearch(rowName(row), query))
+  return searchRows(options.map((option): PickerRow => ({ kind: 'folder', key: option.key, option })), query)
 }

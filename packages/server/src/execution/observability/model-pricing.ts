@@ -63,17 +63,58 @@ function pricingOf(fields: Map<string, number>): ModelTokenPricing | null {
   return { standard, longContext }
 }
 
+const aliasSchema = z.object({ alias_of: z.string().trim().toLowerCase().min(1) })
+
+function firstPartyName(key: string): boolean {
+  return !key.includes('/') || FIRST_PARTY_PREFIXES.some((prefix) => key.startsWith(prefix))
+}
+
+function priceKeys(key: string): string[] {
+  const prefix = FIRST_PARTY_PREFIXES.find((candidate) => key.startsWith(candidate))
+  if (prefix) return [key, key.slice(prefix.length)]
+  if (key.includes('/')) return [key]
+  return [key, ...FIRST_PARTY_PREFIXES.map((candidate) => `${candidate}${key}`)]
+}
+
+function aliasPricing(alias: string, prices: ReadonlyMap<string, ModelTokenPricing>, aliases: ReadonlyMap<string, string>): ModelTokenPricing | null {
+  const seen = new Set<string>()
+  let name: string | undefined = alias
+  while (name !== undefined && !seen.has(name)) {
+    seen.add(name)
+    const target = aliases.get(name)
+    if (target === undefined) return null
+    const keys = priceKeys(target)
+    const priced = keys.find((key) => prices.has(key))
+    if (priced !== undefined) return prices.get(priced) ?? null
+    name = keys.find((key) => aliases.has(key))
+  }
+  return null
+}
+
 export function parseLiteLlmPrices(text: string): Map<string, ModelTokenPricing> {
   const prices = new Map<string, ModelTokenPricing>()
+  const aliases = new Map<string, string>()
   const entries = liteLlmDocumentSchema.safeParse(text)
   if (!entries.success) return prices
   for (const [name, entry] of Object.entries(entries.data)) {
     const key = name.trim().toLowerCase()
-    if (key.includes('/') && !FIRST_PARTY_PREFIXES.some((prefix) => key.startsWith(prefix))) continue
+    if (!firstPartyName(key)) continue
     const fields = priceFieldsSchema.safeParse(entry)
     const pricing = fields.success ? pricingOf(fields.data) : null
-    if (pricing) prices.set(key, pricing)
+    if (pricing) {
+      if (!prices.has(key) || name === key) prices.set(key, pricing)
+      continue
+    }
+    const alias = aliasSchema.safeParse(entry)
+    if (alias.success && (!aliases.has(key) || name === key)) aliases.set(key, alias.data.alias_of)
   }
+  const resolved = new Map<string, ModelTokenPricing>()
+  for (const alias of aliases.keys()) {
+    if (prices.has(alias)) continue
+    const pricing = aliasPricing(alias, prices, aliases)
+    if (pricing) resolved.set(alias, pricing)
+  }
+  for (const [alias, pricing] of resolved) prices.set(alias, pricing)
   return prices
 }
 
@@ -86,7 +127,7 @@ export function replaceModelPrices(prices: ReadonlyMap<string, ModelTokenPricing
 export function modelPricing(model: string): ModelTokenPricing | null {
   const key = model.trim().toLowerCase()
   if (!key) return null
-  for (const candidate of [key, ...FIRST_PARTY_PREFIXES.map((prefix) => `${prefix}${key}`)]) {
+  for (const candidate of priceKeys(key)) {
     const pricing = modelPrices.get(candidate)
     if (pricing) return pricing
   }

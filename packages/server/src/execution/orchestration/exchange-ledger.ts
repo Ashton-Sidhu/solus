@@ -176,10 +176,10 @@ function record(exchange: Exchange): SavedExchange {
   return {
     exchangeId: exchange.exchangeId, kind: exchange.kind,
     senderSessionId: exchange.senderSessionId, targetSessionId: exchange.targetSessionId, targetHostId: exchange.targetHostId,
-    provider: exchange.provider, notify: exchange.notify, state: exchange.state, runId: exchange.runId,
+    provider: exchange.provider, notify: exchange.notify, reportsAlone: exchange.reportsAlone, state: exchange.state, runId: exchange.runId,
     parentExchangeIds: exchange.parentExchangeIds ?? [], fingerprint: exchange.fingerprint,
     disposition: exchange.disposition, dispatchedAt: exchange.dispatchedAt, settledAt: exchange.settledAt,
-    outcome: exchange.outcome, deliveryState: exchange.deliveryState, deliveryQueueId: exchange.deliveryQueueId,
+    outcome: exchange.outcome, deliveryState: exchange.deliveryState, deliveryQueueId: exchange.deliveryQueueId, run: exchange.run,
     outputsText: formatSessionReport({
       messageId: exchange.exchangeId, sessionId: exchange.targetSessionId,
       status: exchange.outcome ?? 'completed', outputs: exchange.outputs, reply: '',

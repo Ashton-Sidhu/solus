@@ -27,7 +27,7 @@ export function McpStartupServers({ hostId, summary = false }: { hostId: string;
   return (
     <SettingsSection
       title={count ? title : `Disabled MCP servers on ${label}`}
-      footer="Disabling a server affects only the listed folder in Solus. The agent’s configuration stays unchanged."
+      footer="Disable a server to skip it when Solus starts the agent. The agent’s configuration stays unchanged."
     >
       <ServerActions key={connection.state.sessionGeneration} connection={connection} issues={read.data} />
     </SettingsSection>
@@ -52,13 +52,13 @@ function ServerActions({ connection, issues }: { connection: HostConnection; iss
           <ListRowLayout
             key={JSON.stringify(target)}
             label={target.server}
-            description={[state, provider, target.cwd].join(" · ")}
+            description={[state, provider].join(" · ")}
             meta={
               <View className="flex-row flex-wrap items-center gap-2 pt-1">
                 {status !== "disabled" && (
                   <Button
                     label="Sign in"
-                    accessibilityLabel={`Sign in to ${target.server} for ${provider} in ${target.cwd}`}
+                    accessibilityLabel={`Sign in to ${target.server} for ${provider}`}
                     size="compact"
                     disabled={!flow}
                     onPress={() => void flow?.run({ kind: "mcp-login", provider: target.provider, server: target.server }, target.cwd)}
@@ -66,7 +66,7 @@ function ServerActions({ connection, issues }: { connection: HostConnection; iss
                 )}
                 <Button
                   label={action}
-                  accessibilityLabel={`${action} ${target.server} for ${provider} in ${target.cwd}`}
+                  accessibilityLabel={`${action} ${target.server} for ${provider}`}
                   size="compact"
                   tone="text"
                   onPress={() => void connection.api.mcpStartupToggle(issue).catch(error => Alert.alert("Could not change the server", String(error)))}
