@@ -26,7 +26,6 @@ interface MarkdownAstNode {
   type?: string
   name?: string
   value?: string
-  url?: string
   attributes?: DirectiveAttributes
   position?: MarkdownPosition
   data?: {
@@ -35,10 +34,6 @@ interface MarkdownAstNode {
     codexFollowUp?: true
   }
   children?: MarkdownAstNode[]
-}
-
-interface MarkdownFile {
-  readonly value: unknown
 }
 
 interface CodexFileCitationLink {
@@ -185,110 +180,29 @@ function codexDirectiveSyntax(): Extension {
 const CODEX_DIRECTIVE_SYNTAX = codexDirectiveSyntax()
 const CODEX_DIRECTIVE_FROM_MARKDOWN = directiveFromMarkdown()
 
-function sourceForNode(node: MarkdownAstNode, source: string): string {
-  const start = node.position?.start.offset
-  const end = node.position?.end.offset
-  return start === undefined || end === undefined ? '' : source.slice(start, end)
-}
-
 function textContent(node: MarkdownAstNode): string {
   return node.value ?? (node.children ?? []).map(textContent).join('')
 }
 
-function sourceForDirective(node: MarkdownAstNode, source: string, marker: ':' | '::'): string {
-  const prefix = `${marker}${node.name ?? ''}`
-  const slicedSource = sourceForNode(node, source)
-  if (slicedSource.startsWith(prefix)) return slicedSource
-
-  const label = node.children?.length ? `[${textContent(node)}]` : ''
-  const attributes = Object.entries(node.attributes ?? {}).map(([name, value]) =>
-    value === null ? name : `${name}=${JSON.stringify(value)}`,
-  )
-  return `${prefix}${label}${attributes.length === 0 ? '' : `{${attributes.join(' ')}}`}`
-}
-
-function restoreTextDirective(node: MarkdownAstNode, source: string): void {
-  node.type = 'text'
-  node.value = sourceForDirective(node, source, ':')
-  delete node.name
-  delete node.attributes
-  delete node.url
-  delete node.data
-  delete node.children
-}
-
-function restoreLeafDirective(node: MarkdownAstNode, source: string): void {
-  const value = sourceForDirective(node, source, '::')
-  node.type = 'paragraph'
-  node.children = [
-    { type: 'text', value, ...(node.position === undefined ? {} : { position: node.position }) },
-  ]
-  delete node.name
-  delete node.attributes
-  delete node.value
-  delete node.url
-  delete node.data
-}
-
-function renderFileCitation(node: MarkdownAstNode, source: string, insideLink: boolean): void {
-  const citation = resolveCodexFileCitationLink(node.attributes)
-  if (!citation || insideLink) {
-    restoreTextDirective(node, source)
-    return
-  }
-
-  node.type = 'link'
-  node.url = citation.href
-  node.children = [{ type: 'text', value: citation.label }]
-  node.data = { codexFileCitationMarkdown: codexFileCitationMarkdown(citation) }
-  delete node.name
-  delete node.attributes
-  delete node.value
-}
-
-function renderFollowUp(node: MarkdownAstNode, source: string): void {
-  if (!node.attributes?.prompt?.trim() || !textContent(node).trim()) {
-    restoreTextDirective(node, source)
-    return
-  }
-
-  node.data = { codexFollowUp: true }
-  delete node.name
-  delete node.attributes
-}
-
-function renderArtifactTemplate(node: MarkdownAstNode, source: string): void {
-  const template = resolveCodexArtifactTemplate(node.attributes)
-  if (!template) {
-    restoreLeafDirective(node, source)
-    return
-  }
-
-  node.type = 'paragraph'
-  node.children = []
-  node.data = { codexArtifactTemplate: template }
-  delete node.name
-  delete node.attributes
-  delete node.value
-  delete node.url
-}
-
-function transformCodexDirectives(node: MarkdownAstNode, source: string, insideLink = false): void {
+function transformCodexDirectives(node: MarkdownAstNode, insideLink = false): void {
   if (node.type === 'textDirective' && node.name === CODEX_FILE_CITATION_NAME) {
-    renderFileCitation(node, source, insideLink)
+    const citation = insideLink ? null : resolveCodexFileCitationLink(node.attributes)
+    if (citation) node.data = { codexFileCitationMarkdown: codexFileCitationMarkdown(citation) }
     return
   }
   if (node.type === 'textDirective' && node.name === CODEX_FOLLOW_UP_NAME) {
-    renderFollowUp(node, source)
+    if (!node.attributes?.prompt?.trim() || !textContent(node).trim()) return
+    node.data = { codexFollowUp: true }
   }
   if (node.type === 'leafDirective' && node.name === CODEX_ARTIFACT_TEMPLATE_NAME) {
-    renderArtifactTemplate(node, source)
+    const template = resolveCodexArtifactTemplate(node.attributes)
+    if (template) node.data = { codexArtifactTemplate: template }
     return
   }
 
   const childrenInsideLink = insideLink || node.type === 'link' || node.type === 'linkReference'
   for (const child of node.children ?? []) {
-    transformCodexDirectives(child, source, childrenInsideLink)
+    transformCodexDirectives(child, childrenInsideLink)
   }
 }
 
@@ -299,8 +213,8 @@ function remarkCodexDirectives(this: Processor) {
   micromarkExtensions.push(CODEX_DIRECTIVE_SYNTAX)
   fromMarkdownExtensions.push(CODEX_DIRECTIVE_FROM_MARKDOWN)
 
-  return (tree: unknown, file: MarkdownFile) => {
-    transformCodexDirectives(tree as MarkdownAstNode, String(file.value))
+  return (tree: unknown) => {
+    transformCodexDirectives(tree as MarkdownAstNode)
   }
 }
 

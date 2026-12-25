@@ -7,7 +7,6 @@ import {
   parsePullRequestAnchor,
   pullRequestDiffPathMatches,
   pullRequestLinkCommit,
-  resolvePullRequestAnchorRange,
 } from "@solus-mobile/lib/shared/pullRequestAnchor";
 import { T, useGT, useMessages } from "gt-react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -233,15 +232,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       : !jumpPath || requestedFile
         ? data.files[0]
         : undefined);
-  const linkRange = pickedPath === null && linkAnchor?.kind === "diff" ? linkAnchor.range : null;
-  const range =
-    linkRange &&
-    resolvePullRequestAnchorRange(linkRange, (line) =>
-      data.rows.some(
-        (row) =>
-          row.fileId === targetFile?.id && row.change === "delete" && row.oldLineNumber === line,
-      ),
-    );
+  const range = pickedPath === null && linkAnchor?.kind === "diff" ? linkAnchor.range : null;
   const focus =
     route.params.focus ??
     (range

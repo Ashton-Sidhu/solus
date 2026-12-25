@@ -1,11 +1,10 @@
-import { md5Hex, sha1Hex, sha256Hex } from './digests'
+import { md5Hex, sha256Hex } from './digests'
 
 interface PullRequestAnchorRange {
   readonly start: number;
   readonly side: "left" | "right";
   readonly end: number;
   readonly endSide: "left" | "right";
-  readonly oldLine?: number;
 }
 
 type PullRequestAnchor =
@@ -37,66 +36,20 @@ function normalizePullRequestCommentAnchor(anchor: string): string {
 }
 
 function pullRequestPathTab(pathname: string): PullRequestAnchor | null {
-  const tab = /\/(?:pulls?|-\/merge_requests)\/\d+\/([a-z]+)(?:\/(.*))?$/i.exec(pathname);
+  const tab = /\/pulls?\/\d+\/([a-z]+)(?:\/(.*))?$/i.exec(pathname);
   const rest = tab?.[2] ?? "";
   switch (tab?.[1]?.toLowerCase()) {
     case "files":
     case "changes":
-    case "diffs":
       return { kind: "code" };
     case "commits":
       if (rest === "") return { kind: "commits" };
       return /^[a-f0-9]{40}\/?$/i.test(rest) ? { kind: "code" } : null;
     case "checks":
-    case "pipelines":
       return rest === "" ? { kind: "checks" } : null;
     default:
       return null;
   }
-}
-
-const isLine = (line: number) => Number.isSafeInteger(line) && line >= 1;
-
-function gitLabLine(
-  start: number,
-  side: "left" | "right",
-  oldLine = 0,
-): PullRequestAnchorRange | null {
-  if (!isLine(start)) return null;
-  return { start, side, end: start, endSide: side, ...(isLine(oldLine) ? { oldLine } : {}) };
-}
-
-function gitLabDiffAnchor(anchor: string, file: string | null): PullRequestAnchor | null {
-  const rapid = /^line_([a-f0-9]{9})_(A?)(\d+)$/i.exec(anchor);
-  if (rapid) {
-    const line = Number(rapid[3]);
-    return {
-      kind: "diff",
-      digest: (rapid[1] ?? "").toLowerCase(),
-      range: gitLabLine(line, rapid[2] ? "right" : "left"),
-    };
-  }
-  const code = /^(?:diff-content-)?([a-f0-9]{40})(?:_(\d+)_(\d+))?$/i.exec(anchor);
-  const digest =
-    code?.[1] ?? (!anchor && file !== null && /^[a-f0-9]{40}$/i.test(file) ? file : null);
-  if (digest === null) return null;
-  const [oldLine, newLine] = [Number(code?.[2]), Number(code?.[3])];
-  const range =
-    code?.[2] === undefined
-      ? null
-      : newLine === 0
-        ? gitLabLine(oldLine, "left")
-        : gitLabLine(newLine, "right", oldLine);
-  return { kind: "diff", digest: digest.toLowerCase(), range };
-}
-
-export function resolvePullRequestAnchorRange(
-  range: PullRequestAnchorRange,
-  isRemovedLine: (oldLine: number) => boolean,
-): PullRequestAnchorRange {
-  return range.oldLine !== undefined && isRemovedLine(range.oldLine)
-    ? (gitLabLine(range.oldLine, "left") ?? range)
-    : range;
 }
 
 export function parsePullRequestAnchor(url: string | null | undefined): PullRequestAnchor | null {
@@ -108,13 +61,6 @@ export function parsePullRequestAnchor(url: string | null | undefined): PullRequ
   }
   const fallback = pullRequestPathTab(parsed.pathname);
   const anchor = pullRequestUrlHash(url);
-  const gitLab = gitLabDiffAnchor(
-    anchor,
-    /\/-\/merge_requests\/\d+\/diffs\/?$/i.test(parsed.pathname)
-      ? parsed.searchParams.get("file")
-      : null,
-  );
-  if (gitLab) return gitLab;
   if (!anchor) return fallback;
   const diff = /^diff-([a-f0-9]+)(?:([LR])(\d+)(?:-([LR])(\d+))?)?$/i.exec(anchor);
   if (diff) {
@@ -156,18 +102,13 @@ export function pullRequestAnchorMatchesUrl(
 }
 
 export function pullRequestDiffPathMatches(digest: string, path: string): boolean {
-  if (digest.length === 40 || digest.length === 9) return sha1Hex(path).startsWith(digest)
   return digest === (digest.length === 32 ? md5Hex(path) : sha256Hex(path))
 }
 
 export function pullRequestLinkCommit(url: string | null | undefined): string | null {
   if (!url) return null;
   try {
-    const { pathname, searchParams } = new URL(url);
-    const commit = /\/-\/merge_requests\/\d+\/diffs\/?$/i.test(pathname)
-      ? searchParams.get("commit_id")
-      : /\/pulls?\/\d+\/commits\/([a-f0-9]{40})\/?$/i.exec(pathname)?.[1];
-    return commit && /^[a-f0-9]{40}$/i.test(commit) ? commit : null;
+    return /\/pulls?\/\d+\/commits\/([a-f0-9]{40})\/?$/i.exec(new URL(url).pathname)?.[1] ?? null;
   } catch {
     return null;
   }

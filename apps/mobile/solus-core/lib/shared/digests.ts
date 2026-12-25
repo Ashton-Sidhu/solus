@@ -87,38 +87,6 @@ export function md5Hex(text: string): string {
   return hex(state, true)
 }
 
-export function sha1Hex(text: string): string {
-  const words = paddedWords(text, false)
-  const state = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
-  const schedule = new Int32Array(80)
-  for (let offset = 0; offset < words.length; offset += 16) {
-    for (let index = 0; index < 80; index += 1) {
-      schedule[index] =
-        index < 16
-          ? words[offset + index]!
-          : rotl(schedule[index - 3]! ^ schedule[index - 8]! ^ schedule[index - 14]! ^ schedule[index - 16]!, 1)
-    }
-    let [a, b, c, d, e] = state as [number, number, number, number, number]
-    for (let index = 0; index < 80; index += 1) {
-      const stage = Math.floor(index / 20)
-      const mix = stage === 0 ? (b & c) | (~b & d) : stage === 2 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d
-      const constant = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6][stage]!
-      const next = (rotl(a, 5) + mix + e + constant + schedule[index]!) | 0
-      e = d
-      d = c
-      c = rotl(b, 30)
-      b = a
-      a = next
-    }
-    state[0] = (state[0]! + a) | 0
-    state[1] = (state[1]! + b) | 0
-    state[2] = (state[2]! + c) | 0
-    state[3] = (state[3]! + d) | 0
-    state[4] = (state[4]! + e) | 0
-  }
-  return hex(state, false)
-}
-
 export function sha256Hex(text: string): string {
   const words = paddedWords(text, false)
   const state = [
