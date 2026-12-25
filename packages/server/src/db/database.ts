@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { SQLInputValue } from 'node:sqlite'
-import { DrizzleQueryError, type SQL } from 'drizzle-orm'
+import { DrizzleQueryError, sql, type SQL } from 'drizzle-orm'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import { drizzle as drizzleSqliteProxy, type SqliteRemoteDatabase } from 'drizzle-orm/sqlite-proxy'
 import type postgres from 'postgres'
+import { z } from 'zod'
 import { closeDbForShutdown, getDb, withAsyncTx } from '.'
 import { resolveEngine, type DatabaseEngine } from './engine'
 import { migrationsFolder } from './migration-files'
@@ -15,14 +16,19 @@ export interface Db {
   all<T>(query: SQL): Promise<T[]>
   get<T>(query: SQL): Promise<T | undefined>
   run(query: SQL): Promise<{ changes: number }>
-  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T>
+  transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T>
+}
+
+export interface DbTransaction extends Db {
+  /** Work that can fail and roll back alone. On Postgres, the driver rolls the whole transaction back when a query outside this method fails, also when the caller catches the error. */
+  savepoint<T>(fn: () => Promise<T>): Promise<T>
 }
 
 interface RootDb extends Db {
   close(): Promise<void>
 }
 
-const activeTransaction = new AsyncLocalStorage<Db>()
+const activeTransaction = new AsyncLocalStorage<DbTransaction>()
 const commitCallbacks = new AsyncLocalStorage<(() => Promise<void>)[]>()
 
 export interface QueryTally {
@@ -70,6 +76,19 @@ async function driverReason<T>(query: () => Promise<T>): Promise<T> {
   }
 }
 
+// Postgres refuses these values on every attempt: a number out of range, a NUL byte in text or in JSON,
+// and text that is too long for its search index. Connection, lock, timeout and constraint errors are not here.
+const UNSTORABLE_VALUE_STATES: ReadonlySet<string> = new Set(['22003', '22021', '22P05', '54000'])
+const sqlStateSchema = z.object({ code: z.string() })
+
+export function isUnstorableValueError(error: Error): boolean {
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    const state = sqlStateSchema.safeParse(current)
+    if (state.success) return UNSTORABLE_VALUE_STATES.has(state.data.code)
+  }
+  return false
+}
+
 function nullForUndefined(params: unknown[]): SQLInputValue[] {
   return params.map((value) => (value === undefined ? null : value)) as SQLInputValue[]
 }
@@ -112,7 +131,7 @@ class SqliteDb implements RootDb {
     return { changes: Number(result.rows?.[0] ?? 0) }
   }
 
-  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+  transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
     const open = activeTransaction.getStore()
     if (open) return fn(open)
     const tx = new SqliteTransaction(this.drizzle)
@@ -123,7 +142,7 @@ class SqliteDb implements RootDb {
   }
 }
 
-class SqliteTransaction implements Db {
+class SqliteTransaction implements DbTransaction {
   readonly engine = 'sqlite' as const
 
   constructor(private readonly drizzle: SqliteRemoteDatabase) {}
@@ -141,15 +160,28 @@ class SqliteTransaction implements Db {
     return { changes: Number(result.rows?.[0] ?? 0) }
   }
 
-  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+  transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
     return fn(this)
+  }
+
+  async savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    await this.run(sql`SAVEPOINT work`)
+    try {
+      const result = await fn()
+      await this.run(sql`RELEASE SAVEPOINT work`)
+      return result
+    } catch (error) {
+      await this.run(sql`ROLLBACK TO SAVEPOINT work`)
+      await this.run(sql`RELEASE SAVEPOINT work`)
+      throw error
+    }
   }
 }
 
 
-type PgExecutor = Pick<PostgresJsDatabase, 'execute'>
+type PgExecutor = Pick<PostgresJsDatabase, 'execute' | 'transaction'>
 
-class PostgresTransaction implements Db {
+class PostgresTransaction implements DbTransaction {
   readonly engine = 'postgres' as const
 
   constructor(private readonly executor: PgExecutor) {}
@@ -169,8 +201,12 @@ class PostgresTransaction implements Db {
     return { changes: result.count }
   }
 
-  transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+  transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
     return fn(this)
+  }
+
+  savepoint<T>(fn: () => Promise<T>): Promise<T> {
+    return this.executor.transaction((nested) => activeTransaction.run(new PostgresTransaction(nested), fn))
   }
 }
 
@@ -205,7 +241,7 @@ class PostgresDb implements RootDb {
     return (await this.executor()).run(query)
   }
 
-  async transaction<T>(fn: (tx: Db) => Promise<T>): Promise<T> {
+  async transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
     const runtime = await this.ready
     const open = activeTransaction.getStore()
     if (open) return fn(open)

@@ -3,7 +3,7 @@ import { readSessionExecutions } from '../data/sessions/session-executions'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { formatSessionCloudScope } from '@solus/contracts/session-repositories'
-import { getDatabase, type Db } from '../db/database'
+import { getDatabase, isUnstorableValueError, type Db } from '../db/database'
 import { createLogger } from '../logger'
 import { PermanentApplyError } from './outbox/outbox-store'
 import { runnerDeliveryCursors } from './outbox/schema'
@@ -164,10 +164,8 @@ export async function applyRunnerDelivery(runner: RunnerPrincipal, request: Runn
         lastSeq = item.seq
         continue
       }
-      await db.run(sql`SAVEPOINT runner_item`)
       try {
-        await applyItem(runner, item, deps)
-        await db.run(sql`RELEASE SAVEPOINT runner_item`)
+        await db.savepoint(() => applyItem(runner, item, deps))
         if (deps.onExecutionChanged && item.kind === 'session') {
           const facts = sessionRecordUpsertWireSchema.parse(item.payload)
           if (facts.execution) executions.add(facts.sessionId)
@@ -175,10 +173,8 @@ export async function applyRunnerDelivery(runner: RunnerPrincipal, request: Runn
         if (item.kind === 'personal-session') changedCopies.add(personalSessionPayloadSchema.parse(item.payload).record.sessionId)
         if (contentSessionId) changedSessions.add(contentSessionId)
       } catch (error) {
-        await db.run(sql`ROLLBACK TO SAVEPOINT runner_item`)
-        await db.run(sql`RELEASE SAVEPOINT runner_item`)
         const message = error instanceof Error ? error.message : String(error)
-        const permanent = error instanceof PermanentApplyError
+        const permanent = error instanceof PermanentApplyError || (error instanceof Error && isUnstorableValueError(error))
         log.warn('runner_item_failed', { hostId: runner.hostId, organizationId: runner.organizationId, seq: item.seq, kind: item.kind, permanent, error: message })
         if (!permanent) break
         failed.push({ seq: item.seq, error: message })
