@@ -6,7 +6,6 @@
   import * as Sidebar from "../ui/sidebar";
 
   interface Props {
-    title?: string;
     side?: "left" | "right";
     open?: boolean;
     width?: number;
@@ -31,7 +30,6 @@
   }
 
   let {
-    title,
     side = "left",
     open = true,
     width,
@@ -96,31 +94,21 @@
         {@render backdrop()}
       </div>
     {/if}
-    <Sidebar.Provider {open}>
-      <Sidebar.Root {side} collapsible="none" class="bg-transparent">
-        {#if title || headerLeading || headerActions || onAction}
+    <Sidebar.Provider>
+      <Sidebar.Root class="bg-transparent">
+        {#if headerLeading || headerActions || onAction}
           <Sidebar.Header
           class="side-panel-header flex-row items-center gap-2 {open
  ? ''
- : 'side-panel-header--clipped'} {title || headerLeading
+ : 'side-panel-header--clipped'} {headerLeading
  ? 'justify-between'
  : 'justify-end'} {headerOnDark ? 'side-panel-header--on-dark' : ''} {flush
  ? 'border-b border-[color-mix(in_srgb,var(--solus-container-border)_50%,transparent)] px-2 py-0'
  : 'px-2.5 py-2'} {shell.hasInsetTitlebar &&
  side === 'left'
  ? 'side-panel-header--mac-left workspace-titlebar'
- : ''} {shell.hasInsetTitlebar &&
- side === 'left' &&
- !title
- ? 'side-panel-header--untitled'
  : ''}"
         >
-          {#if title}
-            <span
-              class="side-panel-title text-xs font-medium text-(--solus-text-tertiary) uppercase"
-              >{title}</span
-            >
-          {/if}
           {#if headerLeading}
             <div class="side-panel-leading flex min-w-0 items-center">
               {@render headerLeading()}
@@ -268,18 +256,8 @@
     align-items: center;
     position: relative;
     top: calc(0px - var(--side-panel-window-inset));
-    margin-bottom: calc(0px - var(--side-panel-window-inset));
-    padding: 0 0.75rem 0.75rem 1rem;
-  }
-
-  :global(.side-panel-header--mac-left.side-panel-header--untitled) {
-    padding-bottom: 0;
     margin-bottom: calc(0px - var(--side-panel-window-inset) - 0.625rem);
-  }
-
-  :global(.side-panel-header--mac-left .side-panel-title) {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    padding: 0 0.75rem 0 1rem;
   }
 
   :global(.side-panel-header--mac-left .side-panel-actions) {
@@ -290,13 +268,6 @@
   :global(.side-panel-header--mac-left .side-panel-leading) {
     grid-column: 1;
     grid-row: 1;
-    margin-left: max(
-      0px,
-      calc(
-        var(--solus-traffic-light-end) + 1.25rem -
-          var(--side-panel-window-inset) - 1rem
-      )
-    );
   }
 
   .side-panel-shell[data-slot="session-sidebar"] :global(.side-panel-leading) {

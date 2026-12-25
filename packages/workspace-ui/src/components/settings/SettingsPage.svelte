@@ -765,7 +765,6 @@
   class="settings-controls flex h-full w-full min-w-0 overflow-hidden @max-[48rem]/pane:flex-col-reverse text-workspace-chrome outline-none [&_button]:text-[length:inherit]"
 >
   <Sidebar.Provider
-    open={true}
     class={[
       "w-60 shrink-0 @max-[48rem]/pane:w-full @max-[48rem]/pane:flex-1",
       !menuOpen && "@max-[48rem]/pane:hidden",
@@ -775,7 +774,6 @@
     <Sidebar.Root
       role="navigation"
       aria-label="Settings"
-      collapsible="none"
       class="relative bg-background @min-[48rem]/pane:border-r @min-[48rem]/pane:border-r-sidebar-border/50 @min-[48rem]/pane:bg-(--solus-sidebar-bg-left)"
     >
       <Sidebar.Header class="gap-3 px-4 pt-5 pb-3 @max-[48rem]/pane:pt-3">
