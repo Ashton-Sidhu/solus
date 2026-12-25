@@ -1,4 +1,4 @@
-import type { AtlassianApiTokenInput, AtlassianProduct, AtlassianStatus } from '@solus/contracts/atlassian'
+import type { AtlassianApiTokenInput, AtlassianStatus } from '@solus/contracts/atlassian'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { localApi } from '@solus/client-core/local-api'
@@ -11,10 +11,6 @@ export interface AtlassianConnectFailure {
 }
 
 export const ATLASSIAN_SIGNUP_URL = 'https://www.atlassian.com/software/jira/free'
-
-const PRODUCT_LABELS = {
-  jira: 'Jira',
-} satisfies Record<AtlassianProduct, string>
 
 export class AtlassianStore {
   private statuses = new SvelteMap<string, AtlassianStatus>()
@@ -55,10 +51,7 @@ export class AtlassianStore {
   }
 
   productSummary(serverId: string | null | undefined): string {
-    const labels = (this.status(serverId)?.products ?? []).map((product) => PRODUCT_LABELS[product])
-    if (labels.length === 0) return 'No products'
-    if (labels.length === 1) return labels[0]!
-    return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+    return this.status(serverId)?.products?.includes('jira') ? 'Jira' : 'No products'
   }
 
   ensureStatus(serverId: string): Promise<void> {
