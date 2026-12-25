@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { copyFile, lstat, readdir, readFile, readlink, stat, unlink, utimes } from 'fs/promises'
-import { join, resolve } from 'path'
+import { copyFile, lstat, readdir, readFile, readlink, realpath, stat, unlink, utimes } from 'fs/promises'
+import { dirname, join, resolve } from 'path'
 import { createHash, randomUUID } from 'crypto'
 import { z } from 'zod'
 import { createLogger } from '../logger'
@@ -1035,6 +1035,8 @@ async function readWorktreeFile(
   if (!isInsideRoot(workTree, absolutePath)) return null
 
   try {
+    // Git tracks nothing behind a linked folder, and the link can lead out of the checkout.
+    if (!isInsideRoot(await realpath(workTree), await realpath(dirname(absolutePath)))) return null
     const fileStat = await lstat(absolutePath)
     if (fileStat.isSymbolicLink()) {
       const contents = await readlink(absolutePath)
@@ -1047,7 +1049,7 @@ async function readWorktreeFile(
       return { name: path, contents, cacheKey: objectId }
     }
 
-    const objectId = await runAsync('git', ['hash-object', '-w', `--path=${path}`, '--', path], workTree)
+    const objectId = await runAsync('git', ['hash-object', '-w', `--path=${path}`, '--', absolutePath], workTree)
     const contents = await runAsync('git', ['cat-file', 'blob', objectId], workTree, {
       maxBuffer: COMBINED_DIFF_MAX_BUFFER,
       raw: true,

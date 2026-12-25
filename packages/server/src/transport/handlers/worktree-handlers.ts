@@ -110,6 +110,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   const diffCheckoutOf = async (ctx: IpcContext, repositoryPath: string | undefined, actor: Actor): Promise<{ workTree: string; repoRoot: string } | null> => {
     const own = workTreeForCtx(ctx)
+    if (own && own !== '~') assertPathInScope('diff', actor.principal, own)
     let workTree = own
     if (repositoryPath !== undefined) {
       const named = resolve(resolveHomePath(repositoryPath))
@@ -119,6 +120,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
         const folders = ctx.session.sessionId ? await sessionRuntime.sessionFolders.read(ctx.session.sessionId, actor) : []
         const folder = folders.find((each) => each.state === 'git' && (each.path === named || each.repositoryPath === named))
         if (!folder) throw new Error(`"${repositoryPath}" is not a repository of this session.`)
+        assertPathInScope('diff', actor.principal, folder.path)
         workTree = folder.path
       }
     }

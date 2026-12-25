@@ -41,7 +41,7 @@ Open **Advanced** under the link to choose the actions:
 | Action | At the start |
 | --- | --- |
 | **Watch the session**: the conversation with the images and files attached to its messages, the agent's work, and its plans | On, always |
-| **See changes**: the diffs that the agent made | On |
+| **See changes**: the diffs that the agent made in the checkout of the session | On |
 | **Suggest messages**: someone who can prompt sends or dismisses each one | On |
 | **Attach files**, with a suggestion | On |
 | **See files**: every file in the checkout of the session | Off |
