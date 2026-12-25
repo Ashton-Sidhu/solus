@@ -63,7 +63,7 @@ export class AppSchedules implements AppLifecyclePart {
   private timer: ReturnType<typeof setTimeout> | null = null
   private started = false
   private ticking = false
-  private readonly running = new Set<string>()
+  private readonly running = new Map<string, Pick<AppScheduleRecord, 'appId' | 'name'>>()
 
   constructor(private readonly apps: Pick<Apps, 'callOperation' | 'record' | 'hostRecord'>, private readonly now: () => number = Date.now) {}
 
@@ -163,7 +163,8 @@ export class AppSchedules implements AppLifecyclePart {
     this.timer = null
     if (!this.started || this.ticking) return
     try {
-      const dueAt = await nextScheduleDueAt()
+      // A schedule that runs now stays due until its run ends, and the end of the run arms the timer again.
+      const dueAt = await nextScheduleDueAt([...this.running.values()])
       if (dueAt === null) return
       const wait = retryLater ? MAX_WAIT_MS : Math.min(Math.max(dueAt - this.now(), 0), MAX_WAIT_MS)
       this.timer = setTimeout(() => void this.tick(), wait)
@@ -206,7 +207,7 @@ export class AppSchedules implements AppLifecyclePart {
   private async claim(row: AppScheduleRecord, next: number | null): Promise<AppScheduleRecord> {
     const key = `${row.appId}/${row.name}`
     if (this.running.has(key)) throw new Error(`The schedule ${row.name} has a run in progress.`)
-    this.running.add(key)
+    this.running.set(key, { appId: row.appId, name: row.name })
     const claimed = { ...row, nextRunAt: next, lastRunAt: this.now() }
     await saveSchedule(claimed)
     return claimed
@@ -223,8 +224,11 @@ export class AppSchedules implements AppLifecyclePart {
     } finally {
       this.running.delete(`${appId}/${declared.name}`)
     }
-    const current = (await listSchedules(appId)).find((entry) => entry.name === declared.name)
-    if (current) await saveSchedule({ ...current, lastRunAt: claimed.lastRunAt, lastOutcome: error === null ? 'ok' : 'failed', lastError: error })
-    await this.arm()
+    try {
+      const current = (await listSchedules(appId)).find((entry) => entry.name === declared.name)
+      if (current) await saveSchedule({ ...current, lastRunAt: claimed.lastRunAt, lastOutcome: error === null ? 'ok' : 'failed', lastError: error })
+    } finally {
+      await this.arm()
+    }
   }
 }

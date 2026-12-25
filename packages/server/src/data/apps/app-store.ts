@@ -377,11 +377,12 @@ export async function listDueSchedules(now: number, db: Db = getDatabase()): Pro
   return z.array(scheduleRowSchema).parse(rows).map(scheduleFromRow)
 }
 
-export async function nextScheduleDueAt(db: Db = getDatabase()): Promise<number | null> {
+export async function nextScheduleDueAt(running: readonly { appId: string; name: string }[] = [], db: Db = getDatabase()): Promise<number | null> {
+  const idle = running.map(({ appId, name }) => sql` AND NOT (app_schedules.app_id = ${appId} AND app_schedules.name = ${name})`)
   const row = z.object({ due: nullableTimeSchema }).parse(await db.get(sql`
     SELECT MIN(app_schedules.next_run_at) AS due FROM ${appSchedules}
     JOIN ${apps} ON apps.id = app_schedules.app_id
-    WHERE app_schedules.enabled = ${flag(db, true)} AND apps.stopped = ${flag(db, false)} AND apps.active_version IS NOT NULL
+    WHERE app_schedules.enabled = ${flag(db, true)} AND apps.stopped = ${flag(db, false)} AND apps.active_version IS NOT NULL${sql.join(idle)}
   `))
   return row.due
 }
