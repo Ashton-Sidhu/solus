@@ -51,8 +51,6 @@ jobs:
         include:
           - platform: linux
             runner: ubuntu-22.04
-          - platform: mac
-            runner: macos-latest
           - platform: windows
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -86,7 +84,7 @@ jobs:
           path: build/transcription/bin
           key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
       - name: Install Vulkan SDK for the voice helper
-        if: runner.os != 'macOS' && steps.voice-cache.outputs.cache-hit != 'true'
+        if: steps.voice-cache.outputs.cache-hit != 'true'
         uses: humbletim/install-vulkan-sdk@e7d6e7b937bde4503c7ba5c9584c9dc68f44c4b8
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
@@ -153,7 +151,7 @@ jobs:
         env:
           SOLUS_VOICE_CACHE_HIT: 'true'
           SOLUS_MONITOR_CACHE_HIT: 'true'
-        run: bun run electron-builder --${{ matrix.platform }} --dir --publish never ${{ matrix.platform == 'mac' && '--config.mac.identity=null' || '' }}
+        run: bun run electron-builder --${{ matrix.platform }} --dir --publish never
       - name: Verify packaged desktop on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/verify-desktop.mjs x11 release/linux-unpacked/solus
@@ -161,7 +159,7 @@ jobs:
         if: runner.os == 'Windows'
         run: node scripts/verify-desktop.mjs windows release/win-unpacked/Solus.exe
       - name: Save screenshots and logs
-        if: always() && runner.os != 'macOS'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}-desktop-verification
