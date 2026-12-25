@@ -908,12 +908,6 @@ html, body, #root {
   font-weight: var(--font-weight-secondary);
 }
 
-.glass-surface {
-  background: var(--solus-container-bg);
-  border: 0.0625rem solid var(--solus-container-border);
-  box-shadow: var(--solus-card-shadow);
-}
-
 @layer base {
   textarea {
     font-family: inherit;
@@ -1102,11 +1096,6 @@ button.solus-token {
   max-width: none;
   margin-inline: 0;
   padding: 0.5rem 0.75rem 0.75rem 1.25rem;
-}
-.doc-prompt-editor.doc-prompt-compact .solus-doc-editor .ProseMirror {
-  --prose-size: calc(0.8125rem * var(--solus-font-scale, 1));
-  min-height: 7.2em;
-  padding: 0.25rem 0;
 }
 .solus-doc-editor .ProseMirror .doc-image {
   position: relative;
@@ -1478,11 +1467,6 @@ button.solus-token {
   cursor: pointer;
   transition: background var(--duration-quick) var(--ease-premium);
 }
-.external-comment-highlight {
-  background: color-mix(in srgb, var(--solus-art-2) 22%, transparent);
-  border-bottom: 0.0625rem solid color-mix(in srgb, var(--solus-art-2) 70%, transparent);
-  color: inherit;
-}
 
 .plan-comment-saved:hover {
   background: color-mix(in srgb, var(--solus-art-2) 32%, transparent);
@@ -1526,14 +1510,6 @@ button.solus-token {
   vertical-align: super;
   padding-left: 0.1875rem;
   color: var(--solus-accent);
-}
-.plan-comment-conflict {
-  background: color-mix(in srgb, var(--solus-stop-bg) 14%, transparent);
-  border-bottom: 0.125rem solid color-mix(in srgb, var(--solus-stop-bg) 55%, transparent);
-  border-radius: 0.125rem;
-  padding: 0.0625rem 0.0625rem;
-  color: inherit;
-  cursor: pointer;
 }
 @keyframes plan-comment-flash {
   0%   { box-shadow: 0 0 0 0 var(--solus-art-2); background: color-mix(in srgb, var(--solus-art-2) 48%, transparent); }
@@ -1791,23 +1767,6 @@ button.solus-token {
   animation: pulse-dot 1.5s ease-in-out infinite;
 }
 
-@keyframes tdot {
-  0%, 62%, 100% { transform: translateY(0); opacity: 0.42; }
-  31% { transform: translateY(-0.21875rem); opacity: 1; }
-}
-.agent-typing-dot {
-  animation: tdot 1.25s ease-in-out infinite;
-}
-.agent-typing-dot:nth-child(2) { animation-delay: 0.16s; }
-.agent-typing-dot:nth-child(3) { animation-delay: 0.32s; }
-
-@media (prefers-reduced-motion: reduce) {
-  .agent-typing-dot {
-    animation: none;
-    opacity: 0.7;
-  }
-}
-
 [data-solus-voice-state="recording"] {
   outline: 0.125rem solid color-mix(in srgb, var(--solus-accent) 85%, transparent) !important;
   outline-offset: 0.125rem;
@@ -1827,46 +1786,11 @@ button.solus-token {
   }
 }
 
-@keyframes bounce-dot {
-  0%, 80%, 100% { transform: translateY(0); }
-  40% { transform: translateY(-0.25rem); }
-}
-.animate-bounce-dot {
-  animation: bounce-dot 1.2s ease-in-out infinite;
-}
-
-@keyframes breathing-glow {
-  0% { opacity: 0.45; transform: scale(0.95); }
-  38% { opacity: 0.9; transform: scale(1.08); }
-  58% { opacity: 0.75; transform: scale(1.04); }
-  100% { opacity: 0.45; transform: scale(0.95); }
-}
-.animate-breathing {
-  animation: breathing-glow 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
 .animate-spin {
   animation: spin 0.9s linear infinite;
-}
-
-.has-scroll-fade-top {
-  position: relative;
-}
-.has-scroll-fade-top::before {
-  content: '';
-  position: sticky;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 1.25rem;
-  display: block;
-  background: linear-gradient(to bottom, var(--solus-container-bg), transparent);
-  pointer-events: none;
-  z-index: 1;
-  margin-bottom: -1.25rem;
 }
 
 .click-through-shell {
@@ -2027,37 +1951,8 @@ html.is-mac-workspace
   100% { transform: translateX(100%); }
 }
 
-@keyframes search-glow-pulse {
-  0%, 100% { opacity: 0.2; }
-  50%      { opacity: 0.85; }
-}
-@keyframes count-scale-bump {
-  0%   { transform: scale(1.12); color: var(--solus-accent); }
-  100% { transform: scale(1); color: inherit; }
-}
-@keyframes scanning-ellipsis {
-  0%   { width: 0; }
-  25%  { width: 0.33em; }
-  50%  { width: 0.66em; }
-  75%  { width: 1em; }
-  100% { width: 0; }
-}
-@keyframes plan-save-pulse {
-  0%, 100% { opacity: 0.4; transform: scale(0.92); }
-  50%      { opacity: 1;   transform: scale(1); }
-}
-.doc-shell-save-dot {
-  animation: plan-save-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes connect-progress-slide {
-  from { transform: translateX(-100%); }
-  to   { transform: translateX(250%); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .plan-comment-flash,
-  .doc-shell-save-dot {
+  .plan-comment-flash {
     animation: none !important;
   }
   .plan-comment-flash { background: color-mix(in srgb, var(--solus-art-2) 32%, transparent); }

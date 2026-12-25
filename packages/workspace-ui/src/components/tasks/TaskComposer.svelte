@@ -311,7 +311,7 @@
   <div
     class="{expanded
  ? 'w-[clamp(22rem,78vw,60rem)] h-[min(46rem,86vh)]'
- : 'w-[clamp(22rem,64vw,46rem)]'} max-w-[calc(100vw-3rem)] outline-none flex flex-col text-sm rounded-xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-[var(--solus-popover-shadow)] overflow-hidden origin-top transition-[width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] [animation:task-modal-enter_200ms_cubic-bezier(0.22,1,0.36,1)_backwards]"
+ : 'w-[clamp(22rem,64vw,46rem)]'} max-w-[calc(100vw-3rem)] outline-none flex flex-col text-sm rounded-xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-[var(--solus-popover-shadow)] overflow-hidden origin-top transition-[width,height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
     role="dialog"
     aria-label="New issue"
     aria-modal="true"
@@ -781,17 +781,6 @@
   @media (prefers-reduced-motion: reduce) {
     div {
       animation: none !important;
-    }
-  }
-
-  @keyframes task-modal-enter {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 0.5rem, 0) scale(0.97);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
     }
   }
 </style>

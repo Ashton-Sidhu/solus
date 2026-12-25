@@ -8,6 +8,7 @@ import Icon from "@iconify/svelte";
     getWorkspaceContext,
     serversStore,
   } from "../../../contexts";
+  import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { GithubPublishRepositoryRequest } from "@solus/contracts/types";
   import { repositorySetupStore } from "../../../contexts/git/repository-setup.store.svelte";
@@ -109,7 +110,7 @@ import Icon from "@iconify/svelte";
   }
 
   function openRepositoryUrl(url: string) {
-    void api.openExternal(url);
+    void localApi.openExternal(url);
     requestInputFocus();
   }
 
@@ -131,7 +132,7 @@ import Icon from "@iconify/svelte";
   <div
     use:portal={layer.el}
     data-solus-ui
-    class="fixed inset-0 z-[10008] flex items-center justify-center overflow-hidden overscroll-contain pointer-events-auto modal-backdrop [animation:publish-repository-backdrop-in_160ms_ease_both]"
+    class="fixed inset-0 z-[10008] flex items-center justify-center overflow-hidden overscroll-contain pointer-events-auto modal-backdrop"
     role="presentation"
     onclick={(e) => {
       if (e.target === e.currentTarget && !publishing) onClose();
@@ -139,7 +140,7 @@ import Icon from "@iconify/svelte";
     onkeydown={onPanelKeydown}
   >
     <div
-      class="flex max-h-[min(38rem,80svh)] w-[clamp(20rem,40vw,26rem)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden rounded-2xl max-md:max-h-[88svh] max-md:w-[calc(100vw-1.5rem)] max-md:max-w-none border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-[var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14)] [.dark_&]:shadow-[var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06)] outline-none [animation:publish-repository-enter_200ms_cubic-bezier(0.22,1,0.36,1)_backwards]"
+      class="flex max-h-[min(38rem,80svh)] w-[clamp(20rem,40vw,26rem)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden rounded-2xl max-md:max-h-[88svh] max-md:w-[calc(100vw-1.5rem)] max-md:max-w-none border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-[var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14)] [.dark_&]:shadow-[var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06)] outline-none"
       role="dialog"
       aria-label="Publish to GitHub"
       aria-modal="true"
@@ -303,25 +304,3 @@ import Icon from "@iconify/svelte";
     </div>
   </div>
 {/if}
-
-<style>
-  @keyframes publish-repository-backdrop-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes publish-repository-enter {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 0.5rem, 0) scale(0.97);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-  }
-</style>

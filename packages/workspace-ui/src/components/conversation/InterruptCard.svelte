@@ -139,7 +139,7 @@
     font-weight: 500;
     color: var(--muted-foreground);
   }
-  :global(:is(.interrupt-pill.is-filled, .interrupt-send) .interrupt-key) {
+  :global(.interrupt-pill.is-filled .interrupt-key) {
     color: inherit;
     opacity: 0.65;
   }
@@ -297,41 +297,9 @@
     border-radius: 0;
     box-shadow: none;
   }
-  :global(.interrupt-send) {
-    display: inline-flex;
-    height: 2rem;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 0.5rem;
-    border: none;
-    border-radius: 0.5rem;
-    background: var(--foreground);
-    box-shadow: 0 0.0625rem 0.125rem color-mix(in oklch, var(--foreground) 30%, transparent);
-    padding: 0 0.75rem 0 0.875rem;
-    white-space: nowrap;
-    color: var(--background);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background var(--duration-quick) var(--ease-premium);
-  }
-  :global(.interrupt-send:hover:not(:disabled)) {
-    background: color-mix(in oklch, var(--foreground) 88%, var(--background));
-  }
-  :global(.interrupt-send:disabled) {
-    opacity: 0.5;
-    cursor: default;
-  }
-  :global(.interrupt-send:focus-visible) {
-    outline: 0.125rem solid var(--solus-tx-focus-ring);
-    outline-offset: 0.125rem;
-  }
   @media (pointer: coarse) {
     :global(.interrupt-bar) {
       padding-block: 0.375rem;
-    }
-    :global(.interrupt-send) {
-      height: 2.25rem;
     }
   }
 
