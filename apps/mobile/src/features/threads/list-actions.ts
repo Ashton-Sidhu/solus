@@ -94,7 +94,6 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
   const ordered = orderedSessionSection(
     placements,
     section,
-    { pendingOrder: null },
     sessionListDeps,
     now,
   );

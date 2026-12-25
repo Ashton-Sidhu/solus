@@ -6,7 +6,6 @@ import {
 import { isSnoozedAt } from "@solus-mobile/features/sessions/session-list-rules";
 import type {
   SessionOrderSection,
-  SessionPendingOrder,
 } from "@solus-mobile/features/sessions/session-list-layout";
 import type { SessionPlacement } from "@solus-mobile/features/sessions/session-row";
 import { msg } from "gt-react-native";
@@ -55,13 +54,6 @@ export type OrderPlacement = Pick<
   SessionPlacement,
   "key" | "hostId" | "pinOrderKey" | "activeOrderKey" | "createdAt" | "pinnedAt"
 >;
-
-export interface PendingSessionOrder extends SessionPendingOrder {
-  readonly before: ReadonlyMap<string, { readonly key: string | null; readonly anchor: number }>;
-  readonly assignments: ReadonlyMap<string, string>;
-  readonly confirmed: ReadonlySet<string>;
-  readonly commandsComplete: boolean;
-}
 
 function storedKey(placement: OrderPlacement, section: SessionOrderSection) {
   return section === "pinned" ? placement.pinOrderKey : placement.activeOrderKey;
@@ -119,10 +111,8 @@ export function computeSessionMoveAvailability(input: {
   readonly all?: readonly OrderPlacement[];
   readonly section: SessionOrderSection;
   readonly reorderableHostIds: ReadonlySet<string>;
-  readonly pendingOrder?: SessionPendingOrder | null;
 }): Map<string, SessionMoveAvailability> {
   const result = new Map<string, SessionMoveAvailability>();
-  if (input.pendingOrder != null) return result;
   const rows = input.ordered;
   if (rows.length < 2) {
     for (const row of rows) result.set(row.key, { canMoveUp: false, canMoveDown: false });
@@ -217,24 +207,6 @@ export function computeSessionMoveAvailability(input: {
   return result;
 }
 
-
-export function reconcilePendingSessionOrder(
-  pending: PendingSessionOrder,
-  ordered: readonly OrderPlacement[],
-): PendingSessionOrder | null {
-  if (ordered.length !== pending.before.size) return null;
-  const confirmed = new Set(pending.confirmed);
-  for (const placement of ordered) {
-    const before = pending.before.get(placement.key);
-    const current = placementOrder(placement, pending.section);
-    if (before === undefined || current.anchor !== before.anchor) return null;
-    const assigned = pending.assignments.get(placement.key);
-    if (assigned !== undefined && current.key === assigned) confirmed.add(placement.key);
-    else if (current.key !== before.key || confirmed.has(placement.key)) return null;
-  }
-  if (pending.commandsComplete && confirmed.size === pending.assignments.size) return null;
-  return confirmed.size === pending.confirmed.size ? pending : { ...pending, confirmed };
-}
 
 export function sessionDropLifecycle(
   placement: SessionPlacement,

@@ -2,26 +2,8 @@ import { sanitizeNewRefName } from "@solus-mobile/features/git/lib/branch-names"
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import type { ComposerDraftWorkspaceSelection } from "./composer-drafts";
 
 type WorkspaceMode = "local" | "worktree";
-
-export function resolveNewTaskWorkspaceSelection(input: {
-  readonly selection: ComposerDraftWorkspaceSelection | undefined;
-  readonly fallback: ComposerDraftWorkspaceSelection;
-  readonly isGitRepo: boolean;
-  readonly tracksGitRepositories?: boolean | undefined;
-}): ComposerDraftWorkspaceSelection {
-  const selection = input.selection ?? input.fallback;
-  if (input.isGitRepo) return selection;
-  const mode = input.tracksGitRepositories === true ? selection.mode : "local";
-  return {
-    mode,
-    branch: null,
-    worktreePath: null,
-    ...(selection.repositories !== undefined ? { repositories: selection.repositories } : {}),
-  };
-}
 
 export function resolveNewTaskWorkspaceLabel(
   input: {
@@ -36,54 +18,6 @@ export function resolveNewTaskWorkspaceLabel(
   return input.worktreePath ? resolve(msg("Current worktree")) : resolve(msg("Current checkout"));
 }
 
-export function resolveNewTaskBranchWorktreePath(input: {
-  readonly workspaceMode: WorkspaceMode;
-  readonly projectCwd: string;
-  readonly branchWorktreePath: string | null | undefined;
-}): string | null {
-  if (
-    input.workspaceMode === "worktree" ||
-    !input.branchWorktreePath ||
-    input.branchWorktreePath === input.projectCwd
-  ) {
-    return null;
-  }
-  return input.branchWorktreePath;
-}
-
-export function resolveNewTaskLocalWorkspaceSelection(input: {
-  readonly branches: ReadonlyArray<{
-    readonly name: string;
-    readonly current: boolean;
-    readonly worktreePath?: string | null;
-  }>;
-  readonly projectCwd: string;
-}): {
-  readonly branch: string | null;
-  readonly worktreePath: string | null;
-  readonly awaitsCurrentBranch: boolean;
-} {
-  const currentBranch = input.branches.find((branch) => branch.current) ?? null;
-  if (!currentBranch) {
-    return {
-      branch: null,
-      worktreePath: null,
-      awaitsCurrentBranch: true,
-    };
-  }
-
-  return {
-    branch: currentBranch.name,
-    worktreePath: resolveNewTaskBranchWorktreePath({
-      workspaceMode: "local",
-      projectCwd: input.projectCwd,
-      branchWorktreePath: currentBranch.worktreePath,
-    }),
-    awaitsCurrentBranch: false,
-  };
-}
-
-
 export function filterNewTaskBranches<T extends { readonly name: string }>(
   branches: ReadonlyArray<T>,
   rawQuery: string,
@@ -94,59 +28,3 @@ export function filterNewTaskBranches<T extends { readonly name: string }>(
     : branches.filter((branch) => branch.name.toLowerCase().includes(query));
 }
 
-export function fillNewTaskWorkspaceBranch(input: {
-  readonly selection: ComposerDraftWorkspaceSelection;
-  readonly branches: ReadonlyArray<{
-    readonly name: string;
-    readonly current: boolean;
-    readonly isDefault: boolean;
-    readonly isRemote?: boolean;
-    readonly worktreePath?: string | null;
-  }>;
-  readonly projectCwd: string | null;
-  readonly worktreeDefaultSettled: boolean;
-}): ComposerDraftWorkspaceSelection {
-  const { selection } = input;
-  if (selection.branch !== null) return selection;
-  if (selection.mode === "worktree") {
-    const base =
-      input.branches.find((branch) => branch.isDefault) ??
-      input.branches.find((branch) => !branch.isRemote && branch.current) ??
-      null;
-    return input.worktreeDefaultSettled && base
-      ? { ...selection, branch: base.name, worktreePath: null }
-      : selection;
-  }
-  if (!selection.followsCurrentCheckout || input.projectCwd === null) return selection;
-  const local = resolveNewTaskLocalWorkspaceSelection({
-    branches: input.branches.filter((branch) => !branch.isRemote),
-    projectCwd: input.projectCwd,
-  });
-  return local.awaitsCurrentBranch
-    ? selection
-    : { ...selection, branch: local.branch, worktreePath: local.worktreePath };
-}
-
-export function resolveNewTaskDraftWorkspace(input: {
-  readonly selection: ComposerDraftWorkspaceSelection | undefined;
-  readonly canChooseWorkspace: boolean;
-  readonly defaultMode: WorkspaceMode;
-  readonly defaultModeSettled: boolean;
-  readonly isGitRepo: boolean;
-  readonly tracksGitRepositories?: boolean | undefined;
-  readonly branches: Parameters<typeof fillNewTaskWorkspaceBranch>[0]["branches"];
-  readonly projectCwd: string | null;
-}): ComposerDraftWorkspaceSelection {
-  const selection = input.canChooseWorkspace ? input.selection : undefined;
-  return fillNewTaskWorkspaceBranch({
-    selection: resolveNewTaskWorkspaceSelection({
-      selection,
-      fallback: { mode: input.defaultMode, branch: null, worktreePath: null },
-      isGitRepo: input.isGitRepo,
-      tracksGitRepositories: input.tracksGitRepositories,
-    }),
-    branches: input.branches,
-    projectCwd: input.projectCwd,
-    worktreeDefaultSettled: selection?.mode !== undefined || input.defaultModeSettled,
-  });
-}

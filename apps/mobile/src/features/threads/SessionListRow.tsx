@@ -238,8 +238,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
   const canUnsettle = variant === "slim";
   const swipeActions = resolveThreadListV2SwipeActions({
     variant,
-    settlementSupported: true,
-    snoozeSupported: true,
     snoozable: canSnooze(row),
     snoozed: snoozedRow,
   });
@@ -530,16 +528,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     ],
   );
   const primaryAction = useMemo(() => {
-    if (swipeActions.primary === "archive") {
-      return {
-        accessibilityLabel: gt("Archive {title}", { title: row.title }),
-        icon: "archivebox" as const,
-        label: gt("Archive", { $context: "verb, thread action" }),
-        swipeHint: gt("Opens the thread. Swipe left to archive."),
-        swipeSnoozeHint: gt("Opens the thread. Swipe left for archive and snooze actions."),
-        onPress: handleArchive,
-      };
-    }
     if (swipeActions.primary === "unsnooze") {
       return {
         accessibilityLabel: gt("Wake {title} now", { title: row.title }),
@@ -569,7 +557,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         };
   }, [
     gt,
-    handleArchive,
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
@@ -853,16 +840,13 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
         compactActions={variant === "slim"}
         containerStyle={rowAppearance.swipeContainerStyle}
         enableTrackpadSwipe
-        fullSwipeAction="primary"
         fullSwipeWidth={scope.fullSwipeWidth ?? windowWidth - 32}
-        listAnimatesLayout
         onSwipeableClose={scope.onSwipeableClose}
         onSwipeableWillOpen={scope.onSwipeableWillOpen}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
         resetKey={`${row.key}:${variant}:${snoozedRow}:${row.placement.settledAt}:${snoozedUntil}:${row.placement.pinnedAt}`}
         simultaneousWith={scope.simultaneousSwipeGesture}
-        threadTitle={row.title}
       >
         {(close) => (
           <Menu

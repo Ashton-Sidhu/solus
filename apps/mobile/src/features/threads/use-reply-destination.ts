@@ -6,7 +6,6 @@ import {
 
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
-import { sessionOrder } from "./session-order";
 import { useHomeListOptions } from "../home/home-list-options";
 import { readListFolderScope } from "../home/list-folder-filter";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -38,7 +37,6 @@ export function useReplyDestination() {
         searchQuery: "",
         matchedKeys: null,
         settledLimit: THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
-        pendingOrder: sessionOrder.pendingOrder(),
         isWorkingShelfEnabled: workingShelfEnabled,
         isWorkingShelfExpanded: workingShelfExpanded,
         isSnoozedShelfExpanded: false,

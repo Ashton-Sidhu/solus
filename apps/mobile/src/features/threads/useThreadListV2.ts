@@ -8,7 +8,6 @@ import { sameItems } from "@solus/client-core/keep-equal";
 import { useMemo, useState } from "react";
 
 import { solus } from "../../runtime";
-import { usePendingSessionOrder } from "./session-order";
 import { readPendingDraftTitle, type PendingDraftTask } from "../home/pending-draft-tasks";
 import type { SessionSearchMatch } from "../keyboard/session-search";
 import { sessionListDeps } from "./session-list-deps";
@@ -52,7 +51,6 @@ export interface SessionListItems {
 
 export function useSessionListItems(input: SessionListItemsInput): SessionListItems {
   const [layout] = useState(() => new SessionListLayout(solus.sessionList, sessionListDeps));
-  const pendingOrder = usePendingSessionOrder();
   const { hostId, folders, searchQuery } = input;
   const folderKeys = useMemo(
     () => folders && new Set(folders.map((folder) => folderKeyOf(folder.hostId, folder.folderPath))),
@@ -87,7 +85,6 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     matchedKeys,
     linkedKeys,
     settledLimit: input.settledLimit,
-    pendingOrder,
     isWorkingShelfEnabled: input.isWorkingShelfEnabled,
     isWorkingShelfExpanded: input.isWorkingShelfExpanded,
     isSnoozedShelfExpanded: input.isSnoozedShelfExpanded,

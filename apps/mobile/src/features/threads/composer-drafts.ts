@@ -64,8 +64,6 @@ export interface ComposerDraftWorkspaceSelection {
   readonly worktreePath: string | null;
   readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
-  readonly followsCurrentCheckout?: boolean;
-  readonly repositories?: ReadonlyArray<string>;
 }
 
 export type ComposerDraftSettingsUpdate = Pick<
@@ -125,8 +123,6 @@ const storedDraft = z.object({
       worktreePath: z.string().nullable(),
       startFromOrigin: z.boolean().optional(),
       pullRequestReference: z.string().optional(),
-      followsCurrentCheckout: z.boolean().optional(),
-      repositories: z.array(z.string()).optional(),
     })
     .optional(),
   project: z

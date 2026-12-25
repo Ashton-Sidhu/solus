@@ -1,9 +1,8 @@
-import { orderedSessionSection, type SessionPendingOrder } from "@solus-mobile/features/sessions/session-list-layout";
+import { orderedSessionSection } from "@solus-mobile/features/sessions/session-list-layout";
 import type { SessionPlacement } from "@solus-mobile/features/sessions/session-row";
 import { useCallback, useSyncExternalStore } from "react";
 
 import { solus } from "../../runtime";
-import { sessionOrder } from "./session-order";
 import { hostRows } from "../layout/workspace/host-stores";
 import { sessionListDeps } from "./session-list-deps";
 import { computeSessionMoveAvailability, type SessionMoveAvailability } from "./threadOrder";
@@ -13,7 +12,6 @@ export const MOVE_DOWN = 2;
 
 let held: {
   readonly placements: readonly SessionPlacement[];
-  readonly pendingOrder: SessionPendingOrder | null;
   readonly hosts: ReturnType<typeof hostRows.rows>;
   readonly isWorkingShelfEnabled: boolean;
   readonly answer: ReadonlyMap<string, SessionMoveAvailability>;
@@ -21,12 +19,10 @@ let held: {
 
 export function sessionMoveAvailability(isWorkingShelfEnabled: boolean): ReadonlyMap<string, SessionMoveAvailability> {
   const placements = solus.sessionList.placements();
-  const pendingOrder = sessionOrder.pendingOrder();
   const hosts = hostRows.rows();
   if (
     held &&
     held.placements === placements &&
-    held.pendingOrder === pendingOrder &&
     held.hosts === hosts &&
     held.isWorkingShelfEnabled === isWorkingShelfEnabled
   )
@@ -35,21 +31,19 @@ export function sessionMoveAvailability(isWorkingShelfEnabled: boolean): Readonl
   const now = Date.now();
   const section = (name: "pinned" | "active") =>
     computeSessionMoveAvailability({
-      ordered: orderedSessionSection(placements, name, { pendingOrder }, sessionListDeps, now),
+      ordered: orderedSessionSection(placements, name, sessionListDeps, now),
       all: placements,
       section: name,
       reorderableHostIds,
-      pendingOrder,
     });
   const answer = new Map([...section("pinned"), ...(isWorkingShelfEnabled ? [] : section("active"))]);
-  held = { placements, pendingOrder, hosts, isWorkingShelfEnabled, answer };
+  held = { placements, hosts, isWorkingShelfEnabled, answer };
   return answer;
 }
 
 function subscribe(listener: () => void): () => void {
   const stops = [
     solus.sessionList.placementChanges.subscribe(listener),
-    sessionOrder.changes.subscribe(listener),
     hostRows.changes.subscribe(listener),
   ];
   return () => {

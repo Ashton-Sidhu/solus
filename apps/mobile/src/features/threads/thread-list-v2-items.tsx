@@ -8,6 +8,7 @@ import {
 import { RowPressable } from "../../components/ui/RowPressable";
 import { useListened } from "@solus-mobile/app/app-context";
 import type { SessionListPendingItem } from "@solus-mobile/features/sessions/session-list-layout";
+import { isChat } from "@solus/contracts/chat";
 import { hostPathBaseName, isAbsoluteHostPath } from "@solus/contracts/host-path";
 import type { DotMarkName } from "@solus/client-core/dot-marks";
 import {
@@ -33,13 +34,10 @@ import { ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { cn } from "../../lib/cn";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import {
-  pendingDraftBranchNeedsRefs,
-  resolvePendingDraftBranch,
   usePendingDraftTitle,
   type PendingDraftTask,
 } from "../home/pending-draft-tasks";
 import { useComposerDraftField } from "./composer-drafts";
-import { useCheckoutBranchList } from "./git/CheckoutGit";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { hostRows } from "../layout/workspace/host-stores";
@@ -322,16 +320,7 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   const folder = isAbsoluteHostPath(folderPath)
     ? { title: hostPathBaseName(folderPath) || folderPath, path: folderPath }
     : null;
-  const draftBranchRefs = useCheckoutBranchList(
-    hostId,
-    folder && pendingDraftBranchNeedsRefs(workspaceSelection, folderPath) ? folder.path : null,
-  );
-  const branch = resolvePendingDraftBranch({
-    workspaceSelection,
-    folderPath,
-    isGitRepo: draftBranchRefs.data?.isRepo ?? true,
-    branches: draftBranchRefs.data?.refs ?? [],
-  });
+  const branch = isChat(folderPath) ? null : (workspaceSelection?.branch ?? null);
   const hostLabel = hostRow?.label ?? null;
   const hostMachine = machineOf(hostRow?.kind);
 
@@ -468,17 +457,13 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
         backgroundColor={rowAppearance.swipeBackgroundColor}
         containerStyle={rowAppearance.swipeContainerStyle}
         enableTrackpadSwipe
-        fullSwipeAction="primary"
         fullSwipeWidth={scope.fullSwipeWidth ?? windowWidth - 32}
-        listAnimatesLayout
-        onDelete={handleDelete}
         onSwipeableClose={scope.onSwipeableClose}
         onSwipeableWillOpen={scope.onSwipeableWillOpen}
         primaryAction={deleteAction}
         secondaryAction={null}
         resetKey={pendingTask.key}
         simultaneousWith={scope.simultaneousSwipeGesture}
-        threadTitle={title}
       >
         {() => (
           <Menu

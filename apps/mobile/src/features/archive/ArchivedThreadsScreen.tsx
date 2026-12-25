@@ -128,7 +128,6 @@ type ArchivedListItem =
       readonly key: string;
       readonly hostId: string;
       readonly hostLabel: string | null;
-      readonly canOperate: boolean;
       readonly isFirst: boolean;
       readonly isLast: boolean;
       readonly record: SessionRecord;
@@ -167,7 +166,6 @@ function FolderGroupLabel(props: { readonly group: ArchivedSessionGroup }) {
 }
 
 const ArchivedSessionRow = memo(function ArchivedSessionRow(props: {
-  readonly canOperate: boolean;
   readonly cardColor: ComponentProps<typeof ThreadSwipeable>["backgroundColor"];
   readonly fullSwipeWidth: number;
   readonly hostId: string;
@@ -239,7 +237,6 @@ const ArchivedSessionRow = memo(function ArchivedSessionRow(props: {
     borderBottomRightRadius: props.isLast ? 20 : 0,
     overflow: "hidden" as const,
   };
-  if (!props.canOperate) return <View style={containerStyle}>{rowContent}</View>;
 
   return (
     <ThreadSwipeable
@@ -258,7 +255,6 @@ const ArchivedSessionRow = memo(function ArchivedSessionRow(props: {
         onPress: () => props.onUnarchive(hostId, record.sessionId),
       }}
       simultaneousWith={props.simultaneousSwipeGesture}
-      threadTitle={title}
     >
       {() => rowContent}
     </ThreadSwipeable>
@@ -300,9 +296,6 @@ export function ArchivedThreadsScreen(props: {
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const archiveScrollGesture = useNativeGesture();
   const listItems = useMemo<ReadonlyArray<ArchivedListItem>>(() => {
-    const connectedHostIds = new Set(
-      props.hosts.filter((host) => host.isConnected).map((host) => host.hostId),
-    );
     const items: ArchivedListItem[] = [];
     for (const group of props.groups) {
       items.push({ kind: "folder", key: `${group.key}:folder`, group });
@@ -312,7 +305,6 @@ export function ArchivedThreadsScreen(props: {
           key: threadKey(group.hostId, record.sessionId),
           hostId: group.hostId,
           hostLabel: group.hostLabel,
-          canOperate: connectedHostIds.has(group.hostId),
           isFirst: index === 0,
           isLast: index === group.records.length - 1,
           record,
@@ -320,7 +312,7 @@ export function ArchivedThreadsScreen(props: {
       });
     }
     return items;
-  }, [props.groups, props.hosts]);
+  }, [props.groups]);
   const handleSwipeableWillOpen = useCallback((methods: SwipeableMethods) => {
     if (openSwipeableRef.current && openSwipeableRef.current !== methods) {
       openSwipeableRef.current.close();
@@ -345,7 +337,6 @@ export function ArchivedThreadsScreen(props: {
 
     return (
       <ArchivedSessionRow
-        canOperate={item.canOperate}
         cardColor={cardColor}
         fullSwipeWidth={windowWidth - 32}
         hostId={item.hostId}

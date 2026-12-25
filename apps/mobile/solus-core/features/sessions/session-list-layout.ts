@@ -12,11 +12,6 @@ export interface SessionFolderRef {
   readonly folderPath: string
 }
 
-export interface SessionPendingOrder {
-  readonly section: SessionOrderSection
-  readonly orderedKeys: readonly string[]
-}
-
 export interface SessionListLayoutOptions {
   readonly hostId: string | null
   readonly folders: readonly SessionFolderRef[] | null
@@ -24,7 +19,6 @@ export interface SessionListLayoutOptions {
   readonly linkedKeys?: ReadonlySet<string>
   readonly matchedKeys: ReadonlySet<string> | null
   readonly settledLimit: number
-  readonly pendingOrder: SessionPendingOrder | null
   readonly isWorkingShelfEnabled: boolean
   readonly isWorkingShelfExpanded: boolean
   readonly isSnoozedShelfExpanded: boolean
@@ -80,7 +74,7 @@ export interface SessionListLayoutAnswer {
 }
 
 const OPTION_FIELDS = [
-  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
+  'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'isWorkingShelfEnabled',
   'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedPendingKey', 'pendingKeys',
 ] as const satisfies readonly (keyof SessionListLayoutOptions)[]
 
@@ -126,16 +120,9 @@ function sortSettled(placements: readonly SessionPlacement[]): SessionPlacement[
     (right.settledAt ?? 0) - (left.settledAt ?? 0) || (left.sessionId < right.sessionId ? -1 : left.sessionId > right.sessionId ? 1 : 0))
 }
 
-function withPendingOrder(placements: SessionPlacement[], section: SessionOrderSection, pending: SessionPendingOrder | null): SessionPlacement[] {
-  if (pending?.section !== section) return placements
-  const rank = new Map(pending.orderedKeys.map((key, index) => [key, index]))
-  return [...placements].sort((left, right) => (rank.get(left.key) ?? Infinity) - (rank.get(right.key) ?? Infinity))
-}
-
 export function orderedSessionSection(
   placements: readonly SessionPlacement[],
   section: SessionOrderSection,
-  options: Pick<SessionListLayoutOptions, 'pendingOrder'>,
   deps: SessionListLayoutDeps,
   now: number,
 ): SessionPlacement[] {
@@ -146,7 +133,7 @@ export function orderedSessionSection(
     if (isKnown && isSnoozedAt(placement, now)) return false
     return (placement.pinnedAt !== null) === (section === 'pinned')
   })
-  return withPendingOrder(section === 'pinned' ? sortPinned(members) : sortActive(members, deps.activeSortKey), section, options.pendingOrder)
+  return section === 'pinned' ? sortPinned(members) : sortActive(members, deps.activeSortKey)
 }
 
 function sameItem(left: SessionListItem, right: SessionListItem): boolean {
@@ -336,14 +323,14 @@ export class SessionListLayout {
     } else {
       const orderedActive = options.isWorkingShelfEnabled
         ? sortNewest(active, placement => Math.max(placement.createdAt, placement.completedAt ?? 0, observation.returnedAt(placement.key) ?? 0))
-        : withPendingOrder(this.sort('active', active, members => sortActive(members, deps.activeSortKey)), 'active', options.pendingOrder)
+        : this.sort('active', active, members => sortActive(members, deps.activeSortKey))
       const orderedWorking = this.sort('working', working, members => sortNewest(members, placement => placement.createdAt))
       const orderedSnoozed = this.sort('snoozed', snoozed, members => [...members].sort((left, right) => left.snoozedUntil! - right.snoozedUntil!))
       const orderedSettled = this.sort('settled', settled, sortSettled)
       const limitedSettled = orderedSettled.length > options.settledLimit ? orderedSettled.slice(0, options.settledLimit) : orderedSettled
       const selectedSettled = options.selectedKey === null || limitedSettled.some(isSelected) ? undefined : orderedSettled.find(isSelected)
       const pagedSettled = selectedSettled === undefined ? limitedSettled : [...limitedSettled, selectedSettled]
-      add(withPendingOrder(this.sort('pinned', pinned, sortPinned), 'pinned', options.pendingOrder), placement => isSettled(placement) ? 'slim' : 'card', () => false, () => true)
+      add(this.sort('pinned', pinned, sortPinned), placement => isSettled(placement) ? 'slim' : 'card', () => false, () => true)
       add(orderedActive, () => 'card', () => false, () => false)
       this.beforeShelves = items.length
       shelf('working-shelf', orderedWorking, options.isWorkingShelfExpanded)

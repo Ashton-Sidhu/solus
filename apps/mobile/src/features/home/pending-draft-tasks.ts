@@ -10,8 +10,6 @@ import {
   useComposerDraftField,
   useComposerDraftKeys,
 } from "../threads/composer-drafts";
-import { resolveNewTaskDraftWorkspace } from "../threads/new-task-context-presentation";
-import { newTaskFolderDefaults } from "../threads/use-new-task-project-defaults";
 
 export interface PendingDraftTask {
   readonly key: string;
@@ -104,33 +102,4 @@ export function usePendingDraftTitle(draftKey: string, resolve: MessageResolver 
   const text = useComposerDraftField(draftKey, "text");
   const attachments = useComposerDraftField(draftKey, "attachments");
   return pendingDraftTitle({ text, attachments }, resolve);
-}
-
-type WorkspaceSelection = ComposerDraft["workspaceSelection"];
-
-export function pendingDraftBranchNeedsRefs(
-  workspaceSelection: WorkspaceSelection,
-  folderPath: string,
-): boolean {
-  const defaults = newTaskFolderDefaults(folderPath);
-  const selection = defaults.canChooseWorkspace ? workspaceSelection : undefined;
-  return selection === undefined ? defaults.defaultMode === "worktree" : selection.branch === null;
-}
-
-export function resolvePendingDraftBranch(input: {
-  readonly workspaceSelection: WorkspaceSelection;
-  readonly folderPath: string;
-  readonly isGitRepo: boolean;
-  readonly branches: Parameters<typeof resolveNewTaskDraftWorkspace>[0]["branches"];
-}): string | null {
-  const defaults = newTaskFolderDefaults(input.folderPath);
-  return resolveNewTaskDraftWorkspace({
-    selection: input.workspaceSelection,
-    canChooseWorkspace: defaults.canChooseWorkspace,
-    defaultMode: defaults.defaultMode,
-    defaultModeSettled: true,
-    isGitRepo: input.isGitRepo,
-    branches: input.branches,
-    projectCwd: input.folderPath,
-  }).branch;
 }

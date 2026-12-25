@@ -4,7 +4,6 @@ import { useSessionRow } from "@solus-mobile/app/use-session-list";
 import {
   orderedSessionSection,
   type SessionListLayoutDeps,
-  type SessionPendingOrder,
 } from "@solus-mobile/features/sessions/session-list-layout";
 import { isSnoozedAt } from "@solus-mobile/features/sessions/session-list-rules";
 import type { SessionPlacement } from "@solus-mobile/features/sessions/session-row";
@@ -24,7 +23,6 @@ import { listActions } from "./list-actions";
 import { solus } from "../../runtime";
 import {
   sessionOrder,
-  usePendingSessionOrder,
   useSessionArrangementOpen,
   useSessionDropBusy,
 } from "./session-order";
@@ -107,16 +105,12 @@ function sortNewest(
 
 export function buildArrangementSections(
   placements: readonly SessionPlacement[],
-  options: {
-    readonly pendingOrder: SessionPendingOrder | null;
-    readonly returnedAt: ((key: string) => number | undefined) | null;
-  },
+  returnedAt: ((key: string) => number | undefined) | null,
   deps: SessionListLayoutDeps,
   now: number,
 ): ArrangementSections {
-  const pinned = orderedSessionSection(placements, "pinned", options, deps, now);
-  const ordered = orderedSessionSection(placements, "active", options, deps, now);
-  const { returnedAt } = options;
+  const pinned = orderedSessionSection(placements, "pinned", deps, now);
+  const ordered = orderedSessionSection(placements, "active", deps, now);
   const active =
     returnedAt === null
       ? ordered
@@ -233,13 +227,12 @@ function createSectionsReader() {
   let inputs: readonly unknown[] = [];
   let held: ArrangementSections | null = null;
   return (
-    pendingOrder: SessionPendingOrder | null,
     isWorkingShelfEnabled: boolean,
     wakeAt: number | null,
     hasWoken: boolean,
   ): ArrangementSections => {
     const placements = solus.sessionList.placements();
-    const next = [placements, pendingOrder, isWorkingShelfEnabled, wakeAt, hasWoken];
+    const next = [placements, isWorkingShelfEnabled, wakeAt, hasWoken];
     if (held !== null && next.every((value, index) => value === inputs[index])) return held;
     inputs = next;
     const now = Date.now();
@@ -250,7 +243,7 @@ function createSectionsReader() {
       held,
       buildArrangementSections(
         placements,
-        { pendingOrder, returnedAt },
+        returnedAt,
         sessionListDeps,
         now,
       ),
@@ -448,7 +441,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     baseFontSize: appearance.baseFontSize,
     fontScale,
   });
-  const pendingOrder = usePendingSessionOrder();
   const dropBusy = useSessionDropBusy();
   const holding = useListened(solus.sessionList.placementChanges, solus.sessionList.isHolding);
   const hosts = useListened(hostRows.changes, hostRows.rows);
@@ -465,7 +457,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const hasWoken = useDeadlinePassed(wakeAt);
   const [readSections] = useState(createSectionsReader);
   const sections = useListened(solus.sessionList.placementChanges, () =>
-    readSections(pendingOrder, workingShelfEnabled, wakeAt, hasWoken),
+    readSections(workingShelfEnabled, wakeAt, hasWoken),
   );
   if (sections.nextWakeAt !== wakeAt) setWakeAt(sections.nextWakeAt);
   const [expanded, setExpanded] = useState({ snoozed: false, settled: false });
@@ -633,7 +625,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     ? targetRow.offset +
       (targetRow.kind !== "session" || destination?.placement === "after" ? targetRow.height : 0)
     : sourceRow?.offset;
-  const isLocked = dropBusy || pendingOrder !== null || holding;
+  const isLocked = dropBusy || holding;
   const hiddenSettledCount =
     sections.settled.length - Math.min(sections.settled.length, settledVisibleCount);
   return (
