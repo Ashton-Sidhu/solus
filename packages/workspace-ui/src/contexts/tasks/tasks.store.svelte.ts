@@ -24,6 +24,7 @@ import { taskHostId, issueSourcesStore } from './task-sources.store.svelte'
 import { issueSourceKey, type IssueSource } from '@solus/contracts/task-sources'
 
 const INVALIDATION_DEBOUNCE_MS = 100
+const HOST_READ_TIMEOUT_MS = 30_000
 const TASK_DELETE_CONCURRENCY = 8
 
 export function isAgentRunningStatus(status: SessionStatus | undefined): boolean {
@@ -39,6 +40,14 @@ function splitLinkTargetKey(key: string): [IssueLinkTarget['kind'], string, stri
   const last = key.lastIndexOf(':')
   const kind = key.slice(0, first) as IssueLinkTarget['kind']
   return [kind, key.slice(first + 1, last), key.slice(last + 1)]
+}
+
+function answerInTime<T>(answer: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('The host did not answer the issue list read in time.')), HOST_READ_TIMEOUT_MS)
+  })
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer))
 }
 
 export class IssuesStore {
@@ -107,9 +116,10 @@ export class IssuesStore {
   private assigneeCandidateLoads = new Map<string, Promise<IssueAssigneeCandidate[]>>()
   private invalidationTimer: ReturnType<typeof setTimeout> | null = null
   private pendingInvalidations = new Map<string, Set<string> | null>()
-  private wholeListGeneration = 0
-  private subscribedServerIds = new Set<string>()
-  private hostGeneration = 0
+  private readonly watchedEvents = new WeakSet<object>()
+  private readonly lastHostRead = new Map<string, Promise<void>>()
+  private readonly waitingHostReads = new Map<string, { taskIds: Set<string> | null; read: Promise<void> }>()
+  private readonly failedServerIds = new Set<string>()
   private readonly revisionByServerId = new Map<string, string>()
 
   constructor() {
@@ -118,10 +128,8 @@ export class IssuesStore {
       this.watchHost(serverId)
     }
     serverConnections.onConnectionCreated((connection) => {
-      if (this.subscribedServerIds.has(connection.serverId)) return
       this.watchHost(connection.serverId)
-      this.hostGeneration++
-      void this.load()
+      if (connection.link.readiness === 'ready') void this.reloadHost(connection.serverId)
     })
     serverConnections.onReadinessChange((serverId, readiness) => {
       if (readiness !== 'ready') {
@@ -134,8 +142,10 @@ export class IssuesStore {
   }
 
   private watchHost(serverId: string): void {
-    this.subscribedServerIds.add(serverId)
-    serverConnections.eventsFor(serverId).subscribe('issues.invalidated', (event) => {
+    const events = serverConnections.eventsFor(serverId)
+    if (this.watchedEvents.has(events)) return
+    this.watchedEvents.add(events)
+    events.subscribe('issues.invalidated', (event) => {
       const named = this.pendingInvalidations.get(serverId)
       if (!event.issueId) this.pendingInvalidations.set(serverId, null)
       else if (named) named.add(event.issueId)
@@ -146,7 +156,7 @@ export class IssuesStore {
         this.applyInvalidations()
       }, INVALIDATION_DEBOUNCE_MS)
     })
-    serverConnections.eventsFor(serverId).subscribe('session.statusChanged', (event) => {
+    events.subscribe('session.statusChanged', (event) => {
       const key = hostKey(serverId, event.sessionId)
       if (isAgentRunningStatus(event.status)) this.runningSessionKeys.add(key)
       else this.runningSessionKeys.delete(key)
@@ -157,8 +167,7 @@ export class IssuesStore {
     const pending = [...this.pendingInvalidations]
     this.pendingInvalidations.clear()
     const readsWholeList = pending.some(([, taskIds]) => !taskIds || taskIds.size > MAX_SIDEBAR_ISSUE_IDS)
-    if (readsWholeList) void this.load()
-    else for (const [serverId, taskIds] of pending) if (taskIds) void this.refreshTasks(serverId, [...taskIds])
+    for (const [serverId, taskIds] of pending) void this.reloadHost(serverId, taskIds)
     const changedIds = readsWholeList ? null : new Set(pending.flatMap(([, taskIds]) => [...taskIds ?? []]))
     for (const task of this.byId.values()) {
       if (task.isDetailWatched && (!changedIds || changedIds.has(task.id))) void task.loadDetails({ cached: true })
@@ -166,49 +175,51 @@ export class IssuesStore {
     for (const [serverId] of pending) void this.refreshLinkedTasks(serverId)
   }
 
-  private async reloadHost(serverId: string): Promise<void> {
-    if (this.loadPromise) {
-      this.hostGeneration++
-      return
-    }
-    if (!this.loaded || this.error) {
-      await this.load()
-      return
-    }
-    if (!hosts.hasCollaboration(serverId)) return
-    const generation = this.wholeListGeneration
-    const since = this.revisionByServerId.get(serverId)
-    let snapshot: IssueList
-    try {
-      const api = serverConnections.apiFor(serverId)
-      snapshot = await (since ? api.issuesList({ since }) : api.issuesList())
-    } catch (err) {
-      console.error('tasks sidebar host read failed', serverId, err)
-      return
-    }
-    if (generation !== this.wholeListGeneration) return
-    if (snapshot.changedTaskIds) {
-      this.applyTaskRows(serverId, snapshot.changedTaskIds, snapshot)
-    } else {
-      this.applyTaskRows(serverId, this.wholeAnswerTaskIds(serverId, snapshot), snapshot)
-    }
-    if (snapshot.revision) this.revisionByServerId.set(serverId, snapshot.revision)
-    else this.revisionByServerId.delete(serverId)
+  private canReadList(serverId: string): boolean {
+    return serverConnections.readinessFor(serverId).readiness === 'ready' && hosts.hasCollaboration(serverId)
   }
 
-  private async refreshTasks(serverId: string, taskIds: string[]): Promise<void> {
-    await (this.loadPromise ?? this.ensureLoaded())
-    const generation = this.wholeListGeneration
-    let snapshot: IssueList
-    try {
-      snapshot = await serverConnections.apiFor(serverId).issuesList({ issueIds: taskIds })
-    } catch (err) {
-      console.error('tasks sidebar narrowed read failed', serverId, err)
-      void this.load()
-      return
+  // One list read at a time for each host, so an older answer never replaces a newer one. A read that has not started takes in later requests.
+  private reloadHost(serverId: string, taskIds: ReadonlySet<string> | null = null): Promise<void> {
+    const waiting = this.waitingHostReads.get(serverId)
+    if (waiting) {
+      if (!taskIds) waiting.taskIds = null
+      else for (const taskId of taskIds) waiting.taskIds?.add(taskId)
+      return waiting.read
     }
-    if (generation !== this.wholeListGeneration) return
-    this.applyTaskRows(serverId, taskIds, snapshot)
+    const read: Promise<void> = (this.lastHostRead.get(serverId) ?? Promise.resolve()).then(() => {
+      this.waitingHostReads.delete(serverId)
+      return this.readHost(serverId, next.taskIds)
+    })
+    const next = { taskIds: taskIds && new Set(taskIds), read }
+    this.waitingHostReads.set(serverId, next)
+    this.lastHostRead.set(serverId, read)
+    return read
+  }
+
+  private async readHost(serverId: string, taskIds: Set<string> | null): Promise<void> {
+    if (!this.canReadList(serverId)) return
+    const issueIds = taskIds && taskIds.size <= MAX_SIDEBAR_ISSUE_IDS && !this.failedServerIds.has(serverId) ? [...taskIds] : null
+    const since = this.revisionByServerId.get(serverId)
+    try {
+      const api = serverConnections.apiFor(serverId)
+      const snapshot = await answerInTime(issueIds ? api.issuesList({ issueIds }) : since ? api.issuesList({ since }) : api.issuesList())
+      this.applyTaskRows(serverId, issueIds ?? snapshot.changedTaskIds ?? this.wholeAnswerTaskIds(serverId, snapshot), snapshot)
+      if (issueIds) return
+      if (snapshot.revision) this.revisionByServerId.set(serverId, snapshot.revision)
+      else this.revisionByServerId.delete(serverId)
+      this.failedServerIds.delete(serverId)
+      this.loaded = true
+      this.refreshedAt = Date.now()
+    } catch (err) {
+      console.error('tasks sidebar host read failed', serverId, err)
+      // A host that dropped is read again when it is ready.
+      if (!this.canReadList(serverId)) return
+      if (issueIds) return this.readHost(serverId, null)
+      this.failedServerIds.add(serverId)
+    }
+    const failedCount = this.failedServerIds.size
+    this.error = failedCount ? `Couldn't read issues from ${failedCount} host${failedCount === 1 ? '' : 's'}.` : null
   }
 
   private wholeAnswerTaskIds(serverId: string, snapshot: IssueList): string[] {
@@ -470,55 +481,17 @@ export class IssuesStore {
     if (this.loadPromise) return this.loadPromise
     this.loading = true
     this.error = null
-    this.wholeListGeneration++
+    this.failedServerIds.clear()
     const load = (async () => {
-      try {
-        while (true) {
-          const hostGeneration = this.hostGeneration
-          const serverIds = serverConnections.serverIds().filter(
-            (serverId) => serverConnections.readinessFor(serverId).readiness === 'ready' && hosts.hasCollaboration(serverId),
-          )
-          const snapshots = await Promise.all(
-            serverIds.map(async (serverId) => {
-              try {
-                const snapshot = await serverConnections.apiFor(serverId).issuesList()
-                this.applyHostSnapshot(serverId, snapshot)
-                this.loaded = true
-                this.refreshedAt = Date.now()
-                return { serverId }
-              } catch (err) {
-                console.error('tasks sidebar snapshot load failed', serverId, err)
-                return { serverId, error: err }
-              }
-            }),
-          )
-          this.loaded = true
-          if (hostGeneration !== this.hostGeneration) continue
-
-          const failed = snapshots.filter((entry) => 'error' in entry)
-          this.refreshedAt = Date.now()
-          this.error = failed.length
-            ? `Couldn't read issues from ${failed.length} host${failed.length === 1 ? '' : 's'}.`
-            : null
-          break
-        }
-      } catch (err) {
-        console.error('tasks sidebar snapshot load failed', err)
-        this.error = err instanceof Error ? err.message : String(err)
-        this.loaded = true
-      } finally {
-        this.loading = false
-        this.loadPromise = null
-      }
+      const serverIds = serverConnections.serverIds().filter((serverId) => this.canReadList(serverId))
+      await Promise.all(serverIds.map((serverId) => this.reloadHost(serverId)))
+      this.loaded = true
+      this.refreshedAt = Date.now()
+      this.loading = false
+      this.loadPromise = null
     })()
     this.loadPromise = load
     return load
-  }
-
-  private applyHostSnapshot(serverId: string, snapshot: IssueList): void {
-    this.applyTaskRows(serverId, this.wholeAnswerTaskIds(serverId, snapshot), snapshot)
-    if (snapshot.revision) this.revisionByServerId.set(serverId, snapshot.revision)
-    else this.revisionByServerId.delete(serverId)
   }
 
   async search(query: string, involvement?: TaskInvolvement): Promise<Issue[]> {
