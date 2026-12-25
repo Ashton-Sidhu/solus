@@ -15,8 +15,6 @@
   --color-ink-3: #7d7a6e;
 
   --color-brand: #d97757;
-  --color-brand-deep: #c15f2c;
-  --color-brand-soft: #f9e9e1;
   --color-brand-light: #fcf3ee;
 }
 
@@ -99,13 +97,6 @@
   }
   .btn-dark:hover { background: #3a3528; }
 
-  .btn-primary {
-    background: var(--color-brand);
-    color: #fff;
-    box-shadow: 0 1px 2px rgba(217, 119, 87, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  }
-  .btn-primary:hover { background: var(--color-brand-deep); }
-
   .btn-secondary {
     background: var(--color-surface);
     color: var(--color-ink);
@@ -123,15 +114,6 @@
     width: 100%;
     height: auto;
   }
-  .shot-frame {
-    overflow: hidden;
-    border-radius: 14px;
-    background: var(--color-bg);
-    box-shadow:
-      0 0 0 1px rgba(0, 0, 0, 0.04),
-      0 8px 32px rgba(0, 0, 0, 0.12),
-      0 2px 6px rgba(0, 0, 0, 0.06);
-  }
 }
 
 html.js .reveal {
@@ -141,9 +123,6 @@ html.js .reveal {
               transform 0.7s cubic-bezier(0.16, 1, 0.3, 1);
 }
 html.js .reveal.visible { opacity: 1; transform: translateY(0); }
-.reveal-d1 { transition-delay: 0.08s; }
-.reveal-d2 { transition-delay: 0.16s; }
-.reveal-d3 { transition-delay: 0.24s; }
 
 @keyframes popup-in {
   from { opacity: 0; transform: translateY(-6px); }
