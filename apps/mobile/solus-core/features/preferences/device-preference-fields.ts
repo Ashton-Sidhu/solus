@@ -40,7 +40,6 @@ export const androidNavigationStylePreference: DevicePreferenceField<'one-ui' | 
 export const baseFontSizePreference: DevicePreferenceField<number> = { key: 'baseFontSize', schema: z.number() }
 export const fontIdPreference: DevicePreferenceField<'system' | 'dm-sans'> = { key: 'fontId', schema: z.enum(['system', 'dm-sans']) }
 export const monoFontIdPreference: DevicePreferenceField<'system' | 'meslo'> = { key: 'monoFontId', schema: z.enum(['system', 'meslo']) }
-export const terminalFontSizePreference: DevicePreferenceField<number | null> = { key: 'terminalFontSize', schema: z.number().nullable() }
 export const codeFontSizePreference: DevicePreferenceField<number | null> = { key: 'codeFontSize', schema: z.number().nullable() }
 export const codeWordBreakPreference: DevicePreferenceField<boolean> = { key: 'codeWordBreak', schema: z.boolean() }
 export const mathRenderingEnabledPreference: DevicePreferenceField<boolean> = { key: 'mathRenderingEnabled', schema: z.boolean() }
@@ -81,12 +80,6 @@ export const microphonesPreference: DevicePreferenceField<readonly z.infer<typeo
     const parsed = microphoneEntry.safeParse(entry)
     return parsed.success ? [parsed.data] : []
   })),
-}
-
-export type ProjectGroupingMode = 'repository' | 'repository_path' | 'separate'
-export const projectGroupingModePreference: DevicePreferenceField<ProjectGroupingMode> = {
-  key: 'projectGroupingMode',
-  schema: z.enum(['repository', 'repository_path', 'separate']),
 }
 
 export type ToolCallVisibility = 'showAll' | 'hideSuccessful' | 'hideAll'

@@ -76,10 +76,6 @@ export function SolusSessionSettings() {
   const provider = settings.activeAgent;
   const savedModel = settings.defaultModels[provider];
   const run = newSessionModel(provider, settings);
-  const model = savedModel || run.preferredModel;
-  const effort = model && model !== run.preferredModel
-    ? settings.modelOptionsByProvider[provider]?.[model]?.reasoningEffort ?? run.reasoningEffort
-    : run.reasoningEffort;
   const definition = settingsDefinitions["sessions.default-model"];
   return (
     <SettingsScreen title="Sessions">
@@ -91,7 +87,7 @@ export function SolusSessionSettings() {
           <SettingsRow
             icon="bolt.circle"
             label={definition.label}
-            value={[PROVIDERS.find((agent) => agent.id === provider)?.label, modelLabel(provider, model), effortLabel(effort)].join(" · ")}
+            value={[PROVIDERS.find((agent) => agent.id === provider)?.label, modelLabel(provider, run.preferredModel), effortLabel(run.reasoningEffort)].join(" · ")}
             valuePosition="below"
             onPress={() => navigation.navigate("SettingsDefaultModel")}
           />

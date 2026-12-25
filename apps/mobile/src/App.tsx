@@ -190,7 +190,7 @@ disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.ho
 const SPLASH_WAIT_MS = 1_500;
 
 function SplashScreenCoordinator() {
-  const { isReady, themeMode, themeAppearance } = useAppearancePreferences();
+  const { themeMode, themeAppearance } = useAppearancePreferences();
   const shellCachesRead = useSolusShellCachesRead();
   const homeRowsPending = useLaunchSplashHomeRowsPending();
   const [waitEnded, setWaitEnded] = useState(false);
@@ -203,7 +203,6 @@ function SplashScreenCoordinator() {
 
   useEffect(() => {
     const canHide = splashCanHide({
-      preferencesReady: isReady,
       shellCachesRead,
       homeRowsPending: homeRowsPending || launchSplashHomeRowsPending(),
       waitEnded,
@@ -213,7 +212,7 @@ function SplashScreenCoordinator() {
     markStart(waitEnded ? "splash_hide_limit" : "splash_hide");
     SplashScreen.hide();
     setHidden(true);
-  }, [isReady, shellCachesRead, homeRowsPending, waitEnded, hidden]);
+  }, [shellCachesRead, homeRowsPending, waitEnded, hidden]);
 
   // iOS draws the splash with the window's appearance until the fade starts.
   const applyAppearance = Platform.OS !== "ios" || hidden;

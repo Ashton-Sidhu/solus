@@ -17,7 +17,6 @@ import {
   fontIdPreference,
   mathRenderingEnabledPreference,
   monoFontIdPreference,
-  terminalFontSizePreference,
   themeIdsPreference,
   themeModePreference,
 } from "@solus-mobile/features/preferences/device-preference-fields";
@@ -76,7 +75,6 @@ interface AppearancePreferencesContextValue {
     Record<MobileThemeAppearance, MobileThemeVariables>
   >;
   readonly systemColorPalettes: ReturnType<typeof readSystemColorPalettes>;
-  readonly isReady: boolean;
   readonly setThemeIdForAppearance: (
     appearance: MobileThemeAppearance,
     value: MobileThemeId,
@@ -90,7 +88,6 @@ interface AppearancePreferencesContextValue {
   readonly monoFontId: MobileMonoFontId;
   readonly monoFontFamily: string;
   readonly setMonoFontId: (value: MobileMonoFontId) => void;
-  readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
   readonly mathRenderingEnabled: boolean;
@@ -108,7 +105,6 @@ function readStoredAppearance() {
     baseFontSize: preferences.get(baseFontSizePreference),
     fontId: preferences.get(fontIdPreference),
     monoFontId: preferences.get(monoFontIdPreference),
-    terminalFontSize: preferences.get(terminalFontSizePreference),
     codeFontSize: preferences.get(codeFontSizePreference),
     codeWordBreak: preferences.get(codeWordBreakPreference),
     mathRenderingEnabled: preferences.get(mathRenderingEnabledPreference),
@@ -130,7 +126,6 @@ function storedAppearance(): StoredAppearance {
     shown.baseFontSize === next.baseFontSize &&
     shown.fontId === next.fontId &&
     shown.monoFontId === next.monoFontId &&
-    shown.terminalFontSize === next.terminalFontSize &&
     shown.codeFontSize === next.codeFontSize &&
     shown.codeWordBreak === next.codeWordBreak &&
     shown.mathRenderingEnabled === next.mathRenderingEnabled
@@ -211,7 +206,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const androidNavigationStyle = resolveAndroidNavigationStyle(
     storedPreferences.androidNavigationStyle,
     manufacturer,
-    process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
   const { themeMode } = storedPreferences;
   const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
@@ -225,10 +219,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const themeVariablesByAppearance = resolveThemeVariablesByAppearance(themeIds, palettes);
   const themeVariables = themeVariablesByAppearance[themeAppearance];
   const activeThemeName = getMobileUniwindThemeName(themeId, themeAppearance);
-  const { baseFontSize, codeFontSize, codeWordBreak, terminalFontSize } = preferences;
+  const { baseFontSize, codeFontSize, codeWordBreak } = preferences;
   const appearance = useMemo(
-    () => resolveAppearance({ baseFontSize, codeFontSize, codeWordBreak, terminalFontSize }),
-    [baseFontSize, codeFontSize, codeWordBreak, terminalFontSize],
+    () => resolveAppearance({ baseFontSize, codeFontSize, codeWordBreak }),
+    [baseFontSize, codeFontSize, codeWordBreak],
   );
   const setThemeIdForAppearance = (appearance: MobileThemeAppearance, value: MobileThemeId) => {
     const selected = storedThemeIds(solus.devicePreferences.get(themeIdsPreference));
@@ -256,10 +250,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const setMonoFontId = (value: MobileMonoFontId) =>
     solus.devicePreferences.set(monoFontIdPreference, value);
 
-  const setTerminalFontSize = (value: number | null) => {
-    solus.devicePreferences.set(terminalFontSizePreference, value);
-  };
-
   const setCodeFontSize = (value: number | null) => {
     solus.devicePreferences.set(codeFontSizePreference, value);
   };
@@ -286,7 +276,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       themeVariables,
       themeVariablesByAppearance,
       systemColorPalettes: palettes,
-      isReady: true,
       setThemeIdForAppearance,
       setThemeIdForBothAppearances,
       setThemeMode,
@@ -297,7 +286,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       monoFontId,
       monoFontFamily: MOBILE_MONO_FONT_FAMILIES[monoFontId],
       setMonoFontId,
-      setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
       mathRenderingEnabled,
@@ -323,7 +311,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setFontId,
       monoFontId,
       setMonoFontId,
-      setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
       mathRenderingEnabled,

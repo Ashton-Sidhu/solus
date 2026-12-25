@@ -38,8 +38,8 @@ export function useNativeReviewDiffBridge(input: {
   );
 
   const theme = useMemo(
-    () => createNativeReviewDiffTheme(scheme, themeId, appTheme),
-    [appTheme, scheme, themeId],
+    () => createNativeReviewDiffTheme(scheme, appTheme),
+    [appTheme, scheme],
   );
   const collapsedFileIdsSet = useMemo(() => new Set(collapsedFileIds), [collapsedFileIds]);
   const rowsJson = useMemo(() => JSON.stringify(data.rows), [data.rows]);

@@ -15,7 +15,7 @@ import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
 
 export function CodeAppearanceSection() {
   const gt = useGT();
-  const { isReady, appearance, setCodeFontSize, setCodeWordBreak } = useAppearancePreferences();
+  const { appearance, setCodeFontSize, setCodeWordBreak } = useAppearancePreferences();
   const custom = appearance.isCodeFontSizeCustom;
 
   const handleToggleCustom = (enabled: boolean) => {
@@ -30,7 +30,6 @@ export function CodeAppearanceSection() {
       />
       <AppearancePreviewSeparator />
       <SettingsSwitchRow
-        disabled={!isReady}
         icon="chevron.left.forwardslash.chevron.right"
         label={gt("Custom font size")}
         onValueChange={handleToggleCustom}
@@ -38,7 +37,6 @@ export function CodeAppearanceSection() {
       />
       {custom ? (
         <FontSizeSliderRow
-          disabled={!isReady}
           icon="textformat.size"
           label={gt("Font size")}
           max={MAX_CODE_FONT_SIZE}
@@ -50,7 +48,6 @@ export function CodeAppearanceSection() {
         />
       ) : null}
       <SettingsSwitchRow
-        disabled={!isReady}
         icon="text.word.spacing"
         label={gt("Word break")}
         onValueChange={setCodeWordBreak}

@@ -64,7 +64,6 @@ export function AddSkillScreen({ route }: StaticScreenProps<{ readonly hostId: s
   }
 
   useEffect(() => {
-    request.current++;
     if (!text || !hostId) return;
     setFound({ kind: "loading", progress: null });
     const timer = setTimeout(() => void search(), parseSkillSource(text) ? 600 : 350);

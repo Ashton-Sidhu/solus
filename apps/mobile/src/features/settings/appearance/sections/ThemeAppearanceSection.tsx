@@ -104,7 +104,6 @@ const PreviewOrb = memo(function PreviewOrb(props: {
   const textureId = `${idPrefix}-texture`;
   const skyId = `${idPrefix}-sky`;
   const spec = THEME_PREVIEW_RENDER_SPECS[props.appearance];
-  const actionColor = sky ? spec.baseTarget : colors.messageAction;
   const accentRadius = Math.hypot(
     Math.max(spec.accent.center[0], 1 - spec.accent.center[0]),
     Math.max(spec.accent.center[1], 1 - spec.accent.center[1]),
@@ -172,15 +171,15 @@ const PreviewOrb = memo(function PreviewOrb(props: {
           >
             <Stop
               offset="0%"
-              stopColor={actionColor}
+              stopColor={colors.messageAction}
               stopOpacity={spec.action.startOpacity}
             />
             <Stop
               offset={previewPercentage(spec.action.endOffset)}
-              stopColor={actionColor}
+              stopColor={colors.messageAction}
               stopOpacity={0}
             />
-            <Stop offset="100%" stopColor={actionColor} stopOpacity={0} />
+            <Stop offset="100%" stopColor={colors.messageAction} stopOpacity={0} />
           </RadialGradient>
         </Defs>
         <Circle cx="32" cy="32" fill={sky ? `url(#${skyId})` : mixThemePreviewBase(colors, props.appearance)} r="32" />
@@ -193,7 +192,6 @@ const PreviewOrb = memo(function PreviewOrb(props: {
 });
 
 function ThemeCard(props: {
-  readonly disabled: boolean;
   readonly darkSelected: boolean;
   readonly label: string;
   readonly lightSelected: boolean;
@@ -215,12 +213,11 @@ function ThemeCard(props: {
           : gt("{theme} dark theme", { theme: props.label })
       }
       accessibilityRole="button"
-      accessibilityState={{ disabled: props.disabled, selected }}
+      accessibilityState={{ selected }}
       className={cn(
         "size-[66px] items-center justify-center rounded-full border-[3px] active:scale-[0.94]",
         selected ? "border-primary" : "border-transparent",
       )}
-      disabled={props.disabled}
       onPress={() => props.onSelect(appearance)}
     >
       <PreviewOrb appearance={appearance} compact themeId={props.themeId} />
@@ -245,11 +242,9 @@ function ThemeCard(props: {
         accessibilityLabel={gt("{theme} theme", { theme: props.label })}
         accessibilityRole="button"
         accessibilityState={{
-          disabled: props.disabled,
           selected: props.lightSelected && props.darkSelected,
         }}
         className="absolute inset-0 rounded-[24px] active:bg-subtle"
-        disabled={props.disabled}
         onPress={props.onSelectBoth}
       />
       <View className="flex-row items-center justify-center gap-2 py-1" pointerEvents="box-none">
@@ -333,7 +328,6 @@ function ModePreview(props: { readonly mode: MobileThemeMode; readonly themeIds:
 }
 
 function ModeCard(props: {
-  readonly disabled: boolean;
   readonly label: string;
   readonly mode: MobileThemeMode;
   readonly onPress: () => void;
@@ -345,14 +339,13 @@ function ModeCard(props: {
     <Pressable
       accessibilityLabel={gt("{mode} appearance", { mode: props.label })}
       accessibilityRole="radio"
-      accessibilityState={{ checked: props.selected, disabled: props.disabled }}
+      accessibilityState={{ checked: props.selected }}
       className={cn(
         "min-w-0 flex-1 gap-2 rounded-[24px] p-2 active:scale-[0.97]",
         props.selected
           ? "border-2 border-primary bg-subtle"
           : "border border-border bg-grouped-card",
       )}
-      disabled={props.disabled}
       onPress={props.onPress}
     >
       <ModePreview mode={props.mode} themeIds={props.themeIds} />
@@ -377,7 +370,6 @@ export function ThemeAppearanceSection() {
   const gt = useGT();
   const m = useMessages();
   const {
-    isReady,
     setThemeIdForAppearance,
     setThemeIdForBothAppearances,
     setThemeMode,
@@ -393,7 +385,6 @@ export function ThemeAppearanceSection() {
         <View accessibilityRole="radiogroup" className="flex-row gap-2">
           {APPEARANCE_MODES.map((mode) => (
             <ModeCard
-              disabled={!isReady}
               key={mode.id}
               label={m(mode.label)}
               mode={mode.id}
@@ -412,7 +403,6 @@ export function ThemeAppearanceSection() {
             (theme) => theme.id !== "material-you" || systemColorsAvailable,
           ).map((theme) => (
             <ThemeCard
-              disabled={!isReady}
               key={theme.id}
               label={themeName(theme, m)}
               darkSelected={theme.id === themeIds.dark}

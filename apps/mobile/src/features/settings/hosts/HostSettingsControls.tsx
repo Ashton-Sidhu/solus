@@ -242,13 +242,6 @@ export function MaintenanceSettings() {
     </SettingsPage>
   );
 }
-export function LabsSettings() {
-  return (
-    <SettingsPage title="Labs">
-      <Note>No experimental settings are available on this version of Solus.</Note>
-    </SettingsPage>
-  );
-}
 export function WorktreeSettings() {
   const personal = useListened(solus.personal.changes, solus.personal.current);
   const settings = personal.worktreeBranchNaming;

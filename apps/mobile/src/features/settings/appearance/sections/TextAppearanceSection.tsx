@@ -49,7 +49,6 @@ const MONO_FONT_CHOICES: ReadonlyArray<FontChoice<MobileMonoFontId>> = [
 ];
 
 function FontMenuRow<Id extends string>(props: {
-  readonly disabled: boolean;
   readonly icon: "textformat" | "chevron.left.forwardslash.chevron.right";
   readonly label: string;
   readonly choices: ReadonlyArray<FontChoice<Id>>;
@@ -73,7 +72,6 @@ function FontMenuRow<Id extends string>(props: {
       }}
     >
       <SettingsRow
-        disabled={props.disabled}
         icon={props.icon}
         label={props.label}
         valuePosition="trailing"
@@ -86,7 +84,6 @@ function FontMenuRow<Id extends string>(props: {
 export function TextAppearanceSection() {
   const gt = useGT();
   const {
-    isReady,
     appearance,
     setBaseFontSize,
     fontId,
@@ -102,7 +99,6 @@ export function TextAppearanceSection() {
       <TextAppearancePreview fontSize={appearance.baseFontSize} />
       <AppearancePreviewSeparator />
       <FontSizeSliderRow
-        disabled={!isReady}
         icon="textformat.size"
         label={gt("Text size")}
         max={MAX_BASE_FONT_SIZE}
@@ -113,7 +109,6 @@ export function TextAppearanceSection() {
         valueLabel={gt("{size} pt", { size: appearance.baseFontSize })}
       />
       <FontMenuRow
-        disabled={!isReady}
         icon="textformat"
         label={gt("Font", { $context: "settings row for the app typeface" })}
         choices={FONT_CHOICES}
@@ -121,7 +116,6 @@ export function TextAppearanceSection() {
         onSelect={setFontId}
       />
       <FontMenuRow
-        disabled={!isReady}
         icon="chevron.left.forwardslash.chevron.right"
         label={gt("Monospace font", {
           $context: "settings row for the typeface of code, diffs, and the terminal",
@@ -131,7 +125,6 @@ export function TextAppearanceSection() {
         onSelect={setMonoFontId}
       />
       <SettingsSwitchRow
-        disabled={!isReady}
         icon="plusminus"
         label={gt("Render math")}
         value={mathRenderingEnabled}

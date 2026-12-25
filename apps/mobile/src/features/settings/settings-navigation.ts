@@ -9,11 +9,11 @@ import {
 
 type RootParams = ReactNavigation.RootParamList;
 
-const SETTINGS_MODAL_ROUTES = new Set(["SettingsLegal", "SettingsAuth", "SettingsWaitlist"]);
+const SETTINGS_MODAL_ROUTES = new Set(["SettingsLegal"]);
 
 export type SettingsRouteName = Exclude<
   Extract<keyof RootParams, `Settings${string}`>,
-  "SettingsLegal" | "SettingsAuth" | "SettingsWaitlist"
+  "SettingsLegal"
 >;
 
 export type SettingsPageName = Exclude<SettingsRouteName, "Settings">;

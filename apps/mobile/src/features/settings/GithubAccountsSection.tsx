@@ -7,7 +7,6 @@ import {
 } from "@solus/contracts/github-auth";
 import type { HostApi } from "@solus/client-core/host-api";
 import { useEffect, useState } from "react";
-import { Alert } from "react-native";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppTextInput } from "../../components/ui/AppText";
 import { Menu } from "../../components/ui/Menu";
@@ -118,9 +117,6 @@ export function GithubAccountsSection({ hostId }: { readonly hostId: string }) {
               label="Add rule"
               value={ruleTarget ? "Choose an account" : undefined}
               disabled={disabled || !ruleTarget}
-              onPress={() => {
-                if (!ruleTarget) Alert.alert("Enter an owner or an owner/name repository.");
-              }}
             />
           </Menu>
         </>

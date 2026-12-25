@@ -5,7 +5,7 @@ import type { ThreadFilesTreeScreen, ThreadFileScreen } from "./features/files/T
 import type { SourceControlSettings, GithubSettings, IssueTrackerSettings } from "./features/settings/SourceControlSettings";
 import type { DefaultModelPicker } from "./features/settings/DefaultModelPicker";
 import type { AutomationModelPicker } from "./features/settings/automations/AutomationModelPicker";
-import type { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
+import type { WorktreeSettings, MaintenanceSettings, ProjectSettings } from "./features/settings/hosts/HostSettingsControls";
 import type { NewScheduledSettings } from "./features/settings/automations/NewAutomation";
 import type { ScheduledSettings, EditScheduledSettings } from "./features/settings/automations/AutomationSettings";
 import type { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./features/settings/UsageVoiceSettings";
@@ -91,7 +91,6 @@ import {
   FullscreenThreadRouteScreen,
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
-import type { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
 import type { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import type { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
 import type { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
@@ -169,9 +168,6 @@ const LazyWorktreeSettings = lazyScreen<ComponentProps<typeof WorktreeSettings>>
 );
 const LazyVaultSettings = lazyScreen<ComponentProps<typeof VaultSettings>>(
   () => require("./features/settings/vault/VaultSettings").VaultSettings,
-);
-const LazyLabsSettings = lazyScreen<ComponentProps<typeof LabsSettings>>(
-  () => require("./features/settings/hosts/HostSettingsControls").LabsSettings,
 );
 const LazyMaintenanceSettings = lazyScreen<ComponentProps<typeof MaintenanceSettings>>(
   () => require("./features/settings/hosts/HostSettingsControls").MaintenanceSettings,
@@ -365,9 +361,6 @@ const LazyReviewSheet = lazyScreen<ComponentProps<typeof ReviewSheet>>(
 const LazyReviewCommentComposerSheet = lazyScreen<ComponentProps<typeof ReviewCommentComposerSheet>>(
   () => require("./features/review/ReviewCommentComposerSheet").ReviewCommentComposerSheet,
 );
-const LazyMcpAppFullscreenScreen = lazyScreen<ComponentProps<typeof McpAppFullscreenScreen>>(
-  () => require("./features/threads/McpAppFullscreenScreen").McpAppFullscreenScreen,
-);
 const LazyThreadWorkspaceSheet = lazyScreen<ComponentProps<typeof ThreadWorkspaceSheet>>(
   () => require("./features/threads/ThreadWorkspaceSheet").ThreadWorkspaceSheet,
 );
@@ -424,7 +417,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsWorktrees: msg("Worktrees"),
   SettingsVault: msg("Vault"),
-  SettingsLabs: msg("Labs"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
   SettingsAgentProfile: msg("Agent profile"),
   SettingsAddSkill: msg("Add a skill"),
@@ -459,7 +451,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   SettingsLegal: msg("Legal"),
-  Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
 };
 
@@ -514,11 +505,6 @@ const SETTINGS_SCREENS = {
   SettingsVault: createNativeStackScreen({
     screen: LazyVaultSettings,
     linking: "settings/vault",
-    options: settingsPage(),
-  }),
-  SettingsLabs: createNativeStackScreen({
-    screen: LazyLabsSettings,
-    linking: "settings/labs",
     options: settingsPage(),
   }),
   SettingsEnvironmentMaintenance: createNativeStackScreen({
@@ -658,16 +644,6 @@ const SETTINGS_SCREENS = {
     screen: LazyUsageSettings,
     linking: "settings/usage",
     options: settingsPage(),
-  }),
-  SettingsAuth: createNativeStackScreen({
-    screen: LazySolusAccount,
-    linking: "settings/auth",
-    options: { headerShown: false, presentation: "modal" },
-  }),
-  SettingsWaitlist: createNativeStackScreen({
-    screen: LazySolusAccount,
-    linking: "settings/waitlist",
-    options: { headerShown: false, presentation: "modal" },
   }),
 };
 
@@ -921,11 +897,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: LazyAddProjectNewRoute,
       options: pageRoute(),
     }),
-    NewTaskFiles: createNativeStackScreen({
-      linking: "new/draft/files",
-      screen: LazyThreadFilesTreeScreen,
-      options: pageRoute({ header: "solid" }),
-    }),
     NewTaskFile: createNativeStackScreen({
       linking: fileRouteLinking("new/draft/files"),
       screen: LazyThreadFileScreen,
@@ -983,11 +954,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: LazyThreadFileScreen,
       linking: fileRouteLinking(`${THREAD_LINKING_PREFIX}/files`),
       options: pageRoute(),
-    }),
-    ThreadMcpApp: createNativeStackScreen({
-      screen: LazyMcpAppFullscreenScreen,
-      linking: `${THREAD_LINKING_PREFIX}/apps/:itemId`,
-      options: { ...modalRoute({ header: "solid" }), gestureEnabled: false },
     }),
     ThreadAttachment: createNativeStackScreen({
       screen: LazyAttachmentFileScreen,
@@ -1060,11 +1026,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: LazySettingsLegalRouteScreen,
       linking: "settings/legal",
       options: modalRoute({ header: "solid" }),
-    }),
-    Connections: createNativeStackScreen({
-      screen: LazySolusHosts,
-      linking: "connections",
-      options: sheetRoute({ detent: 0.55, maxDetent: 0.7, android: "card" }),
     }),
     ConnectionsNew: createNativeStackScreen({
       screen: LazyConnectionsNewRouteScreen,
