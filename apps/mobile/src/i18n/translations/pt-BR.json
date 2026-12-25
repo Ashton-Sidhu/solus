@@ -681,7 +681,6 @@
   "44bbcfd33b751bd6": "Endereço",
   "42fd195574793f9e": "Código",
   "51b31345c7bed6f0": "Código de pareamento",
-  "e1cb1c8599e84e26": "Crie um código de pareamento em {environment}, em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui.",
   "7d6f419f8ab7f779": "Para máquinas na sua rede local ou tailnet. A máquina mantém as próprias credenciais dos provedores.",
   "36f32bd159bdc0d1": "Escanear QR code",
   "11fd02455d938901": "Escaneie o código de {command} ou das configurações de Conexões do desktop",
@@ -1586,7 +1585,6 @@
   "9c5e5750662724b7": "Tecla Return",
   "06cd6b2977eca575": "Vale para o editor de mensagens quando um teclado físico está conectado.",
   "7eed14b9c7fd7661": "Padrão do sistema",
-  "55a38a5aa88cfa1e": "Jurídico",
   "b2c0d69e1aba23e5": "Os celulares mostram as quatro primeiras seções ativadas; as barras laterais dos tablets Android mostram todas as seções ativadas. As seções restantes aparecem no topo de Configurações. As seções ocultas aparecem só aqui. Configurações sempre fica por último. Salvo neste dispositivo.",
   "eb3b9dc8bc17f339": "Ordem das abas",
   "4c99aa5e3ab08a3c": "Oculta",
@@ -2050,7 +2048,6 @@
   "ba2b33c3082441c4": "Esta citação deixa a mensagem longa demais para enviar. Encurte o rascunho ou selecione menos texto.",
   "188db618b91bf237": "Não foi possível exibir a conversa",
   "86ba20bb0ac0e5d0": "Envie um feedback para recusar esta solicitação",
-  "f496ce44f0581269": "Copiar link do prompt",
   "3e4f3c4c80d67626": "Pendente",
   "c88ed561ea1c8880": "Compactação do contexto",
   "a9d2bd84e87601e5": "Enviado pelo Solus",
@@ -2662,5 +2659,9 @@
   "ea366b83498f8308": "Continuado em {host}",
   "e8793c5e9e2722da": "Ficou aqui",
   "f87dd16e3e3fc6a5": "1 outro arquivo alterado fica aqui.",
-  "34723660ad963456": "{count} outros arquivos alterados ficam aqui."
+  "34723660ad963456": "{count} outros arquivos alterados ficam aqui.",
+  "c732096600da3d6f": "Crie um código de pareamento em {environment}, em Configurações → Compartilhamento e acesso ou com `solus pair`, e insira-o aqui.",
+  "19ed295bdbbd37e9": "Política de Privacidade",
+  "f3c979f1e51251d0": "Termos de Serviço",
+  "c752acb0b7088295": "Conectado"
 }

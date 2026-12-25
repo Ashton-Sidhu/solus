@@ -681,7 +681,6 @@
   "44bbcfd33b751bd6": "Adresse",
   "42fd195574793f9e": "Code",
   "51b31345c7bed6f0": "Kopplungscode",
-  "e1cb1c8599e84e26": "Erstelle auf {environment} einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein.",
   "7d6f419f8ab7f779": "Für Rechner in deinem lokalen Netzwerk oder Tailnet. Der Rechner behält seine eigenen Anbieter-Anmeldedaten.",
   "36f32bd159bdc0d1": "QR-Code scannen",
   "11fd02455d938901": "Scanne den Code von {command} oder aus den Verbindungseinstellungen am Desktop",
@@ -1588,7 +1587,6 @@
   "9c5e5750662724b7": "Eingabetaste",
   "06cd6b2977eca575": "Gilt für das Eingabefeld, wenn eine Hardware-Tastatur verbunden ist.",
   "7eed14b9c7fd7661": "Systemstandard",
-  "55a38a5aa88cfa1e": "Rechtliches",
   "b2c0d69e1aba23e5": "Smartphones zeigen die ersten vier aktivierten Bereiche; Android-Tablet-Leisten zeigen alle aktivierten Bereiche. Übrige Bereiche erscheinen oben in den Einstellungen. Ausgeblendete Bereiche erscheinen nur hier. Einstellungen bleibt immer zuletzt. Auf diesem Gerät gespeichert.",
   "eb3b9dc8bc17f339": "Tab-Reihenfolge",
   "4c99aa5e3ab08a3c": "Ausgeblendet",
@@ -2052,7 +2050,6 @@
   "ba2b33c3082441c4": "Durch dieses Zitat würde die Nachricht zu lang zum Senden. Kürze den Entwurf oder wähle weniger Text aus.",
   "188db618b91bf237": "Die Unterhaltung konnte nicht angezeigt werden",
   "86ba20bb0ac0e5d0": "Sende Feedback, um diese Anfrage abzulehnen",
-  "f496ce44f0581269": "Prompt-Link kopieren",
   "3e4f3c4c80d67626": "Ausstehend",
   "c88ed561ea1c8880": "Kontextkomprimierung",
   "a9d2bd84e87601e5": "Von Solus gesendet",
@@ -2664,5 +2661,9 @@
   "ea366b83498f8308": "Auf {host} fortgesetzt",
   "e8793c5e9e2722da": "Hier geblieben",
   "f87dd16e3e3fc6a5": "1 weitere geänderte Datei bleibt hier.",
-  "34723660ad963456": "{count} weitere geänderte Dateien bleiben hier."
+  "34723660ad963456": "{count} weitere geänderte Dateien bleiben hier.",
+  "c732096600da3d6f": "Erstelle auf {environment} einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `solus pair`, und gib ihn hier ein.",
+  "19ed295bdbbd37e9": "Datenschutzerklärung",
+  "f3c979f1e51251d0": "Nutzungsbedingungen",
+  "c752acb0b7088295": "Verbunden"
 }

@@ -681,7 +681,6 @@
   "44bbcfd33b751bd6": "Dirección",
   "42fd195574793f9e": "Código",
   "51b31345c7bed6f0": "Código de emparejamiento",
-  "e1cb1c8599e84e26": "Crea un código de emparejamiento en {environment}, en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí.",
   "7d6f419f8ab7f779": "Para máquinas de tu red local o tailnet. La máquina conserva sus propias credenciales de proveedores.",
   "36f32bd159bdc0d1": "Escanear código QR",
   "11fd02455d938901": "Escanea el código de {command} o de los ajustes de Conexiones del escritorio",
@@ -1586,7 +1585,6 @@
   "9c5e5750662724b7": "Tecla Retorno",
   "06cd6b2977eca575": "Se aplica al cuadro de mensaje cuando hay un teclado físico conectado.",
   "7eed14b9c7fd7661": "Del sistema",
-  "55a38a5aa88cfa1e": "Legal",
   "b2c0d69e1aba23e5": "Los teléfonos muestran las cuatro primeras secciones activadas; las barras de las tabletas Android muestran todas las activadas. Las secciones restantes aparecen arriba en Ajustes. Las secciones ocultas solo aparecen aquí. Ajustes siempre queda al final. Se guarda en este dispositivo.",
   "eb3b9dc8bc17f339": "Orden de las pestañas",
   "4c99aa5e3ab08a3c": "Oculta",
@@ -2050,7 +2048,6 @@
   "ba2b33c3082441c4": "Esta cita haría que el mensaje sea demasiado largo para enviarlo. Acorta el borrador o selecciona menos texto.",
   "188db618b91bf237": "No se pudo mostrar la conversación",
   "86ba20bb0ac0e5d0": "Envía comentarios para rechazar esta solicitud",
-  "f496ce44f0581269": "Copiar enlace del prompt",
   "3e4f3c4c80d67626": "Pendiente",
   "c88ed561ea1c8880": "Compactación del contexto",
   "a9d2bd84e87601e5": "Enviado por Solus",
@@ -2662,5 +2659,9 @@
   "ea366b83498f8308": "Continuado en {host}",
   "e8793c5e9e2722da": "Se quedó aquí",
   "f87dd16e3e3fc6a5": "1 archivo modificado más se queda aquí.",
-  "34723660ad963456": "{count} archivos modificados más se quedan aquí."
+  "34723660ad963456": "{count} archivos modificados más se quedan aquí.",
+  "c732096600da3d6f": "Crea un código de emparejamiento en {environment}, en sus Ajustes → Compartir y acceso o con `solus pair`, e introdúcelo aquí.",
+  "19ed295bdbbd37e9": "Política de privacidad",
+  "f3c979f1e51251d0": "Términos del servicio",
+  "c752acb0b7088295": "Conectado"
 }

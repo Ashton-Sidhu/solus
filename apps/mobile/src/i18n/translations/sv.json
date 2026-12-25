@@ -681,7 +681,6 @@
   "44bbcfd33b751bd6": "Adress",
   "42fd195574793f9e": "Kod",
   "51b31345c7bed6f0": "Parkopplingskod",
-  "e1cb1c8599e84e26": "Skapa en parkopplingskod på {environment}, i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här.",
   "7d6f419f8ab7f779": "För datorer i ditt lokala nätverk eller tailnet. Datorn behåller sina egna leverantörsuppgifter.",
   "36f32bd159bdc0d1": "Skanna QR-kod",
   "11fd02455d938901": "Skanna koden från {command} eller inställningen Anslutningar på skrivbordet",
@@ -1590,7 +1589,6 @@
   "9c5e5750662724b7": "Returtangent",
   "06cd6b2977eca575": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
   "7eed14b9c7fd7661": "Systemstandard",
-  "55a38a5aa88cfa1e": "Juridiskt",
   "b2c0d69e1aba23e5": "Telefoner visar de fyra första aktiverade avsnitten; Android-surfplattors sidolist visar alla aktiverade avsnitt. Återstående avsnitt visas överst i Inställningar. Dolda avsnitt visas bara här. Inställningar ligger alltid sist. Sparas på den här enheten.",
   "eb3b9dc8bc17f339": "Flikordning",
   "4c99aa5e3ab08a3c": "Dold",
@@ -2054,7 +2052,6 @@
   "ba2b33c3082441c4": "Citatet gör meddelandet för långt för att skickas. Korta ned utkastet eller markera mindre text.",
   "188db618b91bf237": "Konversationen kunde inte visas",
   "86ba20bb0ac0e5d0": "Skicka feedback för att avböja den här begäran",
-  "f496ce44f0581269": "Kopiera promptlänk",
   "3e4f3c4c80d67626": "Väntar",
   "c88ed561ea1c8880": "Kontextkomprimering",
   "a9d2bd84e87601e5": "Skickat av Solus",
@@ -2666,5 +2663,9 @@
   "ea366b83498f8308": "Fortsatte på {host}",
   "e8793c5e9e2722da": "Stannade här",
   "f87dd16e3e3fc6a5": "1 annan ändrad fil stannar här.",
-  "34723660ad963456": "{count} andra ändrade filer stannar här."
+  "34723660ad963456": "{count} andra ändrade filer stannar här.",
+  "c732096600da3d6f": "Skapa en parkopplingskod på {environment}, i dess Inställningar → Delning och åtkomst eller med `solus pair`, och ange den här.",
+  "19ed295bdbbd37e9": "Integritetspolicy",
+  "f3c979f1e51251d0": "Användarvillkor",
+  "c752acb0b7088295": "Ansluten"
 }
