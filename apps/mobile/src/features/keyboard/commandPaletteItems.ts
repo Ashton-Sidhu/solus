@@ -109,7 +109,6 @@ export function sessionSearchSubject(
   folderTitle: string | null,
   hostLabel: string | null,
 ): ThreadSearchSubject {
-  const openedAt = sessionOpens.get(session.key);
   return {
     id: session.sessionId,
     title: session.title,
@@ -118,7 +117,7 @@ export function sessionSearchSubject(
     environmentLabel: hostLabel,
     pullRequests: pullRequestTermsOf(session.pullRequests),
     activityAt: session.activityAt,
-    opens: openedAt === undefined ? null : { score: 1, picks: [], openedAt },
+    openedAt: sessionOpens.get(session.key) ?? null,
   };
 }
 

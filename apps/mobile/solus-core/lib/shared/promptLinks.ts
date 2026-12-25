@@ -103,21 +103,6 @@ export type PromptLinkError =
   | 'missing-prompt'
   | 'unreadable-repository'
 
-function englishPromptLinkError(error: PromptLinkError): string {
-  switch (error) {
-    case 'prompt-too-long':
-      return `This prompt is longer than ${PROMPT_LINK_MAX_PROMPT_LENGTH.toLocaleString('en-US')} characters, so Solus did not open it.`
-    case 'prompt-only-hidden':
-      return 'This prompt had only hidden characters, so it may be malicious. Solus did not open it.'
-    case 'unreadable-pull-request':
-      return 'This link names a pull request Solus cannot read.'
-    case 'missing-prompt':
-      return 'This link has no prompt.'
-    case 'unreadable-repository':
-      return 'This link names a repository Solus cannot read.'
-  }
-}
-
 function readPrompt(
   params: URLSearchParams,
   describe: (error: PromptLinkError) => string,
@@ -138,7 +123,7 @@ const optionalParam = (params: URLSearchParams, key: string) => params.get(key)?
 
 export function parseNewThreadLink(
   search: string,
-  describe: (error: PromptLinkError) => string = englishPromptLinkError,
+  describe: (error: PromptLinkError) => string,
 ): PromptLinkResult<NewThreadLink> {
   const params = new URLSearchParams(search)
   const prompt = readPrompt(params, describe)
@@ -171,7 +156,7 @@ export function parseNewThreadLink(
 
 export function parseThreadLinkPrompt(
   search: string,
-  describe: (error: PromptLinkError) => string = englishPromptLinkError,
+  describe: (error: PromptLinkError) => string,
 ): PromptLinkResult<LinkedPrompt | null> {
   return readPrompt(new URLSearchParams(search), describe)
 }

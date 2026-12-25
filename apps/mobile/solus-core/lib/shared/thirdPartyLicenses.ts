@@ -130,7 +130,6 @@ const BUNDLE_LABELS: Readonly<Record<string, string>> = {
   'device-tools': msg('Device tools'),
   ios: 'iOS',
   mobile: msg('Mobile'),
-  server: msg('Server'),
   web: msg('Web'),
 }
 

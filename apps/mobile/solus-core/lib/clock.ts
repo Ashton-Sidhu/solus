@@ -57,14 +57,6 @@ export const minuteTick: ClockStore<string> = makeTickStore(
   60_000,
 )
 
-const serverClockOffsets = new Map<string, number>()
-
-
-
-export function toServerClock(hostId: string, clientMs: number): number {
-  return clientMs + (serverClockOffsets.get(hostId) ?? 0)
-}
-
 export interface DeadlineStore extends ClockStore<boolean> {
   readonly refresh: () => void
 }

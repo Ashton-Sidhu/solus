@@ -10,7 +10,6 @@ export const SIDEBAR_ROW_ITEMS = [
   { id: 'projectName', label: msg('Project name') },
   { id: 'environment', label: msg('Environment') },
   { id: 'branch', label: msg('Branch and worktree') },
-  { id: 'terminals', label: msg('Running terminals') },
   { id: 'pullRequest', label: msg('Pull request') },
   { id: 'issues', label: msg('Linked issues') },
   {
@@ -64,21 +63,6 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
   readonly keep?: ReadonlyArray<SidebarRowCollapsibleLine>
 }
 
-const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
-  top: ['projectIcon', 'projectName', 'spacer', 'time'],
-  middle: ['title'],
-  bottom: [
-    'environment:wide',
-    'spacer',
-    'terminals',
-    'subagents',
-    'pullRequest',
-    'issues',
-    'agents',
-  ],
-  hidden: ['branch:wide'],
-}
-
 const ITEM_IDS = new Set<string>(SIDEBAR_ROW_ITEMS.map((item) => item.id))
 
 function parseToken(stored: string): Omit<SidebarRowToken, 'key'> | null {
@@ -91,18 +75,15 @@ function parseToken(stored: string): Omit<SidebarRowToken, 'key'> | null {
   }
 }
 
-export const MOBILE_DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
+const DEFAULT_STORED_LAYOUT: DefaultStoredLayout = {
   top: ['projectIcon', 'title:wrap', 'time'],
   middle: [],
   bottom: ['environment:wide', 'spacer', 'pullRequest', 'agents'],
-  hidden: ['projectName', 'branch:wide', 'terminals', 'subagents', 'issues'],
+  hidden: ['projectName', 'branch:wide', 'subagents', 'issues'],
   keep: ['middle', 'bottom'],
 }
 
-export function resolveSidebarRowLayout(
-  stored: StoredSidebarRowLayout,
-  defaults: DefaultStoredLayout = DEFAULT_STORED_LAYOUT,
-): SidebarRowLayout {
+export function resolveSidebarRowLayout(stored: StoredSidebarRowLayout): SidebarRowLayout {
   const placed = new Set<string>()
   let spacers = 0
   const layout: MutableLayout = {
@@ -125,18 +106,18 @@ export function resolveSidebarRowLayout(
     })
   }
   const hasStored = SIDEBAR_ROW_LINES.some((line) => (stored[line]?.length ?? 0) > 0)
-  const keep = hasStored ? stored.keep : defaults.keep
+  const keep = hasStored ? stored.keep : DEFAULT_STORED_LAYOUT.keep
   layout.keepLines = keep?.some((line) => line === 'middle' || line === 'bottom')
     ? ['middle', 'bottom']
     : []
   for (const line of SIDEBAR_ROW_LINES) {
-    for (const value of (hasStored ? stored[line] : defaults[line]) ?? []) {
+    for (const value of (hasStored ? stored[line] : DEFAULT_STORED_LAYOUT[line]) ?? []) {
       const token = parseToken(value)
       if (token) place(line, token)
     }
   }
   for (const line of SIDEBAR_ROW_LINES) {
-    for (const value of defaults[line]) {
+    for (const value of DEFAULT_STORED_LAYOUT[line]) {
       const token = parseToken(value)
       if (token && token.id !== 'spacer') place(line, token)
     }
@@ -156,23 +137,17 @@ function storedLines(layout: SidebarRowLayout): Record<SidebarRowLine | 'keep', 
   }
 }
 
-export function isDefaultSidebarRowLayout(
-  layout: SidebarRowLayout,
-  defaults: DefaultStoredLayout = DEFAULT_STORED_LAYOUT,
-) {
+export function isDefaultSidebarRowLayout(layout: SidebarRowLayout) {
   const stored = storedLines(layout)
-  const expected = storedLines(resolveSidebarRowLayout({}, defaults))
+  const expected = storedLines(resolveSidebarRowLayout({}))
   return (
     stored.keep.join() === expected.keep.join() &&
     SIDEBAR_ROW_LINES.every((line) => stored[line].join() === expected[line].join())
   )
 }
 
-export function storedSidebarRowLayout(
-  layout: SidebarRowLayout,
-  defaults: DefaultStoredLayout = DEFAULT_STORED_LAYOUT,
-): StoredSidebarRowLayout {
-  return isDefaultSidebarRowLayout(layout, defaults) ? {} : storedLines(layout)
+export function storedSidebarRowLayout(layout: SidebarRowLayout): StoredSidebarRowLayout {
+  return isDefaultSidebarRowLayout(layout) ? {} : storedLines(layout)
 }
 
 export function findSidebarRowToken(layout: SidebarRowLayout, key: string) {
@@ -254,13 +229,6 @@ export function insertSidebarRowSpacer(
     key,
   })
   return { layout: next, key }
-}
-
-export function withoutSidebarRowItem(
-  layout: SidebarRowLayout,
-  id: SidebarRowItemId,
-): SidebarRowLayout {
-  return moveSidebarRowToken(layout, id, 'hidden', Number.POSITIVE_INFINITY)
 }
 
 type SidebarRowVisibleLine = Exclude<SidebarRowLine, 'hidden'>

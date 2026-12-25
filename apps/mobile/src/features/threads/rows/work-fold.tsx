@@ -1,4 +1,3 @@
-import { toServerClock } from "@solus-mobile/lib/clock";
 import { formatDuration } from "@solus-mobile/lib/shared/orchestrationTimingCopy";
 import { useGT, useMessages } from "gt-react-native";
 import { Text as SystemText, View } from "react-native";
@@ -11,11 +10,10 @@ export function foldMinHeight(rowSizing: WorkRowSizing): number {
 }
 
 export function WorkFoldTimer(props: {
-  readonly hostId: string;
   readonly startedAtMs: number | null;
   readonly rowSizing: WorkRowSizing;
 }) {
-  const nowMs = toServerClock(props.hostId, useVisibleSecondClock(props.startedAtMs !== null));
+  const nowMs = useVisibleSecondClock(props.startedAtMs !== null);
   const gt = useGT();
   const messages = useMessages();
   const seconds =

@@ -17,9 +17,8 @@ interface TurnFoldProps {
 }
 
 function LiveTurnFold({ row, env }: TurnFoldProps) {
-  const scope = useFeedRowScope();
   const startedAtMs = row.startedAt || null;
-  return <WorkFoldTimer hostId={scope.hostId} startedAtMs={startedAtMs} rowSizing={env.rowSizing} />;
+  return <WorkFoldTimer startedAtMs={startedAtMs} rowSizing={env.rowSizing} />;
 }
 
 function SettledTurnFold({ row, env }: TurnFoldProps) {

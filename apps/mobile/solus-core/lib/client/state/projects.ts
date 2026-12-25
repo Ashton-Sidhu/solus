@@ -1,4 +1,4 @@
-import { isWindowsDrivePath, isUncPath, isWindowsAbsolutePath, isExplicitRelativePath, normalizeProjectPathForDispatch } from '../../shared/path'
+import { isWindowsDrivePath, isUncPath, isWindowsAbsolutePath, normalizeProjectPathForDispatch } from '../../shared/path'
 
 export const isWindowsPlatform = (platform: string): boolean => {
   return /^win(dows)?/i.test(platform)
@@ -83,35 +83,6 @@ export function isUnsupportedWindowsProjectPath(value: string, platform: string)
   return isWindowsAbsolutePath(value) && !isWindowsPlatform(platform)
 }
 
-export function resolveProjectPathForDispatch(value: string, cwd?: string | null): string {
-  const trimmedValue = value.trim()
-  if (!isExplicitRelativePath(trimmedValue) || !cwd) {
-    return normalizeProjectPathForDispatch(trimmedValue)
-  }
-
-  const absoluteBase = splitAbsolutePath(normalizeProjectPathForDispatch(cwd))
-  if (!absoluteBase) {
-    return normalizeProjectPathForDispatch(trimmedValue)
-  }
-
-  const nextSegments = [...absoluteBase.segments]
-  for (const segment of trimmedValue.split(/[\\/]+/)) {
-    if (segment.length === 0 || segment === '.') continue
-    if (segment === '..') {
-      nextSegments.pop()
-      continue
-    }
-    nextSegments.push(segment)
-  }
-
-  const joinedPath = nextSegments.join(absoluteBase.separator)
-  return normalizeProjectPathForDispatch(
-    joinedPath.length === 0 ? absoluteBase.root : `${absoluteBase.root}${joinedPath}`,
-  )
-}
-
-
-
 export function inferProjectTitleFromPath(value: string): string {
   const normalized = normalizeProjectPathForDispatch(value)
   const absolutePath = splitAbsolutePath(normalized)
@@ -158,12 +129,8 @@ export function getBrowseParentPath(currentPath: string): string | null {
     return `${absolutePath.root}${parentSegments}${absolutePath.separator}`
   }
 
-  const separator = preferredPathSeparator(currentPath)
   const lastSeparatorIndex = getLastPathSeparatorIndex(trimmed)
   if (lastSeparatorIndex < 0) return null
-  if (lastSeparatorIndex === 2 && /^[a-zA-Z]:/.test(trimmed)) {
-    return `${trimmed.slice(0, 2)}${separator}`
-  }
   return trimmed.slice(0, lastSeparatorIndex + 1)
 }
 

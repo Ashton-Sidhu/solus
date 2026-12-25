@@ -261,7 +261,6 @@ export function sessionSearchSubject(row: SessionRow): ThreadSearchSubject {
     environmentLabel: null,
     pullRequests: searchedPullRequests(row.pullRequests),
     activityAt: row.placement.lastActivityAt,
-    opens: null,
   };
   searchSubjects.set(row, subject);
   return subject;
@@ -275,7 +274,7 @@ export function rankSessionSearch(
   const query = foldSearchQuery(searchQuery);
   if (query.length === 0) return null;
   return rankSearchItems(rows, (row, options) =>
-    scoreThreadSearch(query, sessionSearchSubject(row), nowMs, { ...options, picks: false }),
+    scoreThreadSearch(query, sessionSearchSubject(row), nowMs, options),
   ).map(({ item }) => item);
 }
 

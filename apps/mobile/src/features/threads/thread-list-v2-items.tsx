@@ -581,7 +581,6 @@ export function ThreadRowStatus(props: {
             {value.goalLabel}
             {showsTime ? (
               <StateMarkDuration
-                environmentId={props.environmentId}
                 startedAt={value.startedAt}
                 leadingSpace={value.goalLabel !== null}
               />
@@ -835,8 +834,6 @@ export function threadRowItemNode(
       ) : null;
     case "spacer":
       return <View className="flex-1" />;
-    case "terminals":
-      return null;
   }
 }
 

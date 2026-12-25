@@ -184,13 +184,11 @@ export interface ThreadComposerProps {
 const FOLLOW_UP_ACTION_LABEL = {
   queue: msg("Queue", { $context: "verb, send after the current turn" }),
   steer: msg("Steer now"),
-  restart: msg("Restart turn"),
 } as const;
 
 const FOLLOW_UP_ACTION_SUBTITLE = {
   queue: msg("Run after the current turn"),
   steer: msg("Interrupt what the agent is doing"),
-  restart: msg("Start the turn over with this message"),
 } as const;
 
 function SendActionButton(props: {
@@ -346,8 +344,6 @@ export const ThreadComposer = memo(function ThreadComposer(props: ThreadComposer
       holdsOnlyText: draftAttachments.length === 0,
       sideChat: !props.redirectsApproval,
       usageLimits: usageLimitsOffered,
-      codexFeedback: false,
-      freshSession: false,
     }),
   );
   const sendPresentation = resolveComposerSendPresentation(

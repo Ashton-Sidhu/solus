@@ -680,7 +680,6 @@ export function AddProjectLocalFolderScreen(props: {
     const resolved = resolveAddProjectPath(
       {
         rawPath: pathInput,
-        currentProjectCwd: null,
         platform: host.platform,
       },
       m,
@@ -843,7 +842,6 @@ export function AddProjectDestinationScreen(props: {
     const resolved = resolveAddProjectPath(
       {
         rawPath: pathInput,
-        currentProjectCwd: null,
         platform: host.platform,
       },
       m,

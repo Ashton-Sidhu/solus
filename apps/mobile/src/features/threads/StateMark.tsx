@@ -1,4 +1,3 @@
-import { toServerClock } from "@solus-mobile/lib/clock";
 import { formatWorkingDurationLabel } from "@solus-mobile/lib/client/state/models";
 import { useMessages } from "gt-react-native";
 import { Platform, Text as RNText } from "react-native";
@@ -28,7 +27,6 @@ const TABULAR_DURATION_STYLE = {
 } as const;
 
 export function StateMarkDuration(props: {
-  readonly environmentId: string;
   readonly startedAt: string | null;
   readonly leadingSpace: boolean;
 }) {
@@ -40,10 +38,7 @@ export function StateMarkDuration(props: {
     <>
       {props.leadingSpace ? " " : null}
       <RNText style={TABULAR_DURATION_STYLE}>
-        {formatWorkingDurationLabel(
-          toServerClock(props.environmentId, nowMs) - startedAtMs,
-          messages,
-        )}
+        {formatWorkingDurationLabel(nowMs - startedAtMs, messages)}
       </RNText>
     </>
   );

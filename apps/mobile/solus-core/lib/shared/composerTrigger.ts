@@ -155,10 +155,6 @@ export function replaceTextRange(
   return { text: nextText, cursor: safeStart + replacement.length }
 }
 
-export function isClearComposerCommand(text: string): boolean {
-  return /^\/clear\s*$/i.test(text.trim())
-}
-
 export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/i.exec(text.trim())
   return match ? { prompt: match[1]?.trim() ?? '' } : null

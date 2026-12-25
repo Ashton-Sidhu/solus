@@ -1,12 +1,7 @@
 import { mFallback, msg } from 'gt-react-native'
-import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from '../contracts/chatAttachment'
 
 type MFunctionType = typeof mFallback
 
-
-export function clampFileAttachmentUploadBytes(advertisedMaxUploadBytes: number): number {
-  return Math.min(advertisedMaxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES)
-}
 
 export function formatAttachmentSize(
   sizeBytes: number,

@@ -488,12 +488,10 @@ export function messageSearchTokens(query: string): {
 
 const EXACT_PHRASE_GAP = 16
 
-function wordsTogether(words: ReadonlyArray<string>, exact: boolean): RegExp | null {
+function wordsTogether(words: ReadonlyArray<string>): RegExp | null {
   if (words.length < 2) return null
   const escaped = words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  return exact
-    ? new RegExp(escaped.join(`\\s{1,${EXACT_PHRASE_GAP}}`), 'giu')
-    : new RegExp(`(?<![\\p{L}\\p{N}])${escaped.join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu')
+  return new RegExp(escaped.join(`\\s{1,${EXACT_PHRASE_GAP}}`), 'giu')
 }
 
 const MESSAGE_WORD_START_LENGTH = 4
@@ -548,12 +546,7 @@ function makeInteriorHexHitCheck(text: string) {
 
 export function findSearchTokenRanges(text: string, query: string): SearchRange[] {
   const { long, words, exact } = messageSearchTokens(query)
-  const phrase = exact
-    ? wordsTogether(
-        words.map((word) => foldInPlace(word)),
-        true,
-      )
-    : null
+  const phrase = exact ? wordsTogether(words.map((word) => foldInPlace(word))) : null
   if (phrase) {
     const searched = foldInPlace(text)
     const ranges: SearchRange[] = []
@@ -618,13 +611,6 @@ export function splitSearchText(
     parts.push({ text: text.slice(cursor), highlighted: false, start: cursor })
   }
   return parts
-}
-
-const THREAD_SEARCH_PICK_MAX_LENGTH = 32
-
-function pickedQuery(query: string): string {
-  const cut = foldQueryWords(query).slice(0, THREAD_SEARCH_PICK_MAX_LENGTH)
-  return (/[\ud800-\udbff]$/.test(cut) ? cut.slice(0, -1) : cut).trim()
 }
 
 const PICK_PREFIX_MIN_LENGTH = 3
@@ -692,14 +678,11 @@ export function rankSearchGroups<
     .flatMap(({ group, ranked: items }, order) => {
       if (items.length === 0) return []
       const wordMatch = (match: M) => Math.min(matchClass(match.quality), 2)
-      const exactPickAt = (match: M) => (match.pickedExactly ? (match.pickedAt ?? 0) : 0)
       const wholeWord = (match: M) => Number(match.wholeWords ?? match.quality >= WHOLE_WORD)
       const sorted = [...items].sort(
         (left, right) =>
           wordMatch(right.match) - wordMatch(left.match) ||
-          exactPickAt(right.match) - exactPickAt(left.match) ||
           matchClass(right.match.quality) - matchClass(left.match.quality) ||
-          (right.match.pickedAt ?? 0) - (left.match.pickedAt ?? 0) ||
           wholeWord(right.match) - wholeWord(left.match) ||
           right.match.score - left.match.score,
       )
@@ -770,14 +753,6 @@ export function scoreSearchTerms(
 
 const WORKTREE_BRANCH_PREFIX = 'solus'
 
-interface ThreadOpenStats {
-  readonly openedAt: number
-  readonly score: number
-  readonly picks: ReadonlyArray<{ readonly query: string; readonly at: number }>
-}
-
-const MESSAGE_PREFIX = 0.8
-
 const DAY_MS = 24 * 60 * 60 * 1000
 const SEARCH_RECENCY_HALF_LIFE_MS = 14 * DAY_MS
 function decay(ageMs: number): number {
@@ -796,14 +771,14 @@ export interface ThreadSearchSubject {
     readonly references?: ReadonlyArray<string>
   }>
   readonly activityAt: number | null
-  readonly opens?: ThreadOpenStats | null
+  readonly openedAt?: number | null
 }
 
 const USE_BOOST_LIMIT = 2.5
 
 function threadUsageBoost(thread: ThreadSearchSubject, now: number): number {
   const recency = thread.activityAt === null ? 0 : decay(now - thread.activityAt)
-  const opens = thread.opens ? thread.opens.score * decay(now - thread.opens.openedAt) : 0
+  const opens = thread.openedAt ? decay(now - thread.openedAt) : 0
   return Math.min(USE_BOOST_LIMIT, 1 + recency + 0.5 * Math.log2(1 + opens))
 }
 
@@ -831,26 +806,6 @@ function matchReference(
     : null
 }
 
-const PICK_WINDOW_MS = 21 * DAY_MS
-
-function activePick(
-  thread: ThreadSearchSubject,
-  normalizedQuery: string,
-  now: number,
-): ThreadOpenStats['picks'][number] | undefined {
-  const query = pickedQuery(normalizedQuery)
-  const prefix = query.length >= PICK_PREFIX_MIN_LENGTH
-  let exact: ThreadOpenStats['picks'][number] | undefined
-  let latest: ThreadOpenStats['picks'][number] | undefined
-  for (const pick of thread.opens?.picks ?? []) {
-    if (now - pick.at > PICK_WINDOW_MS) continue
-    if (pick.query === query && (exact === undefined || pick.at > exact.at)) exact = pick
-    const matches = pick.query === query || (prefix && pick.query.startsWith(query))
-    if (matches && (latest === undefined || pick.at > latest.at)) latest = pick
-  }
-  return exact ?? latest
-}
-
 interface ThreadSearchMatch {
   readonly score: number
   readonly quality: number
@@ -858,8 +813,6 @@ interface ThreadSearchMatch {
   readonly strong: boolean
   readonly ranges: ReadonlyArray<SearchRange>
   readonly explain?: () => SearchMatchHint | undefined
-  readonly pickedAt?: number
-  readonly pickedExactly?: boolean
   readonly groupQuality: number
 }
 
@@ -960,10 +913,7 @@ export function scoreThreadSearch(
   normalizedQuery: string,
   thread: ThreadSearchSubject,
   now: number,
-  options?: {
-    readonly typos?: boolean
-    readonly picks?: boolean
-  },
+  options?: { readonly typos?: boolean },
 ): ThreadSearchMatch | null {
   const fields = threadSearchFields(thread)
   const fieldQuery = threadFieldQuery(normalizedQuery)
@@ -984,7 +934,6 @@ export function scoreThreadSearch(
         referenceMatch
           ? { field: 'reference', label: 'ID or link', text: normalizedQuery, ranges: [] }
           : (checkedHint ?? matchHint(fieldQuery, thread, typos))
-  const pick = options?.picks === false ? undefined : activePick(thread, normalizedQuery, now)
   return {
     score: match.quality * threadUsageBoost(thread, now),
     quality: match.quality,
@@ -992,18 +941,12 @@ export function scoreThreadSearch(
     groupQuality: Math.min(match.quality, WHOLE_NAME - 0.01),
     strong: match.strong,
     ranges: match.primaryRanges,
-    ...(explain ? { explain } : {}),
-    ...(pick ? { pickedAt: pick.at } : {}),
-    ...(pick?.query === pickedQuery(normalizedQuery) ? { pickedExactly: true } : {}),
+    explain,
   }
 }
 
 export function threadRecentUse(thread: ThreadSearchSubject): number {
-  return Math.max(thread.activityAt ?? 0, thread.opens?.openedAt ?? 0)
-}
-
-function messageMatchWeight(hits: number): number {
-  return 1 + Math.log2(1 + hits)
+  return Math.max(thread.activityAt ?? 0, thread.openedAt ?? 0)
 }
 
 const USER_MESSAGE_SOURCE_BOOST = 1.35
@@ -1011,8 +954,6 @@ const USER_MESSAGE_SOURCE_BOOST = 1.35
 export function rankMessageMatches<
   T extends {
     readonly source?: 'user' | 'assistant'
-    readonly quality?: number
-    readonly hits?: number
     readonly messageCreatedAt?: string | null
   },
 >(
@@ -1020,35 +961,23 @@ export function rankMessageMatches<
   subjectOf: (match: T) => ThreadSearchSubject | undefined,
   normalizedQuery: string,
   now: number,
-  options?: { readonly picks?: boolean; readonly withoutTitleMatches?: boolean },
 ): T[] {
   return matches
     .flatMap((match) => {
       const subject = subjectOf(match)
       if (!subject) return []
-      if (
-        options?.withoutTitleMatches &&
-        scoreThreadSearch(normalizedQuery, subject, now, { picks: false }) !== null
-      ) {
-        return []
-      }
-      const quality = match.quality ?? 1
+      if (scoreThreadSearch(normalizedQuery, subject, now) !== null) return []
       return [
         {
           match,
-          quality,
-          pickedAt:
-            options?.picks === false ? 0 : (activePick(subject, normalizedQuery, now)?.at ?? 0),
-          score: messageMatchWeight(match.hits ?? 1) * threadUsageBoost(subject, now) *
+          score:
+            threadUsageBoost(subject, now) *
             (match.source === 'user' ? USER_MESSAGE_SOURCE_BOOST : 1),
         },
       ]
     })
     .sort(
       (left, right) =>
-        Number(right.quality >= MESSAGE_PREFIX) - Number(left.quality >= MESSAGE_PREFIX) ||
-        right.pickedAt - left.pickedAt ||
-        right.quality - left.quality ||
         right.score - left.score ||
         (right.match.messageCreatedAt ?? '').localeCompare(left.match.messageCreatedAt ?? ''),
     )

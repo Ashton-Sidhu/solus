@@ -1,7 +1,7 @@
 import { safeProjectDirName } from '@solus/contracts/project-folder-name'
 import { mFallback, msg } from 'gt-react-native'
-import { ensureBrowseDirectoryPath, appendBrowsePathSegment, isUnsupportedWindowsProjectPath, resolveProjectPathForDispatch } from '../state/projects'
-import { isAbsolutePath, isExplicitRelativePath, isHostPath, isExplicitRelativePath as isExplicitRelativeProjectPath } from '../../shared/path'
+import { ensureBrowseDirectoryPath, appendBrowsePathSegment, isUnsupportedWindowsProjectPath } from '../state/projects'
+import { isAbsolutePath, isExplicitRelativePath, isHostPath, isExplicitRelativePath as isExplicitRelativeProjectPath, normalizeProjectPathForDispatch } from '../../shared/path'
 
 type MFunctionType = typeof mFallback
 
@@ -73,7 +73,6 @@ export function getCloneDestinationBrowsePath(input: {
 export function resolveAddProjectPath(
   input: {
     readonly rawPath: string
-    readonly currentProjectCwd?: string | null
     readonly platform: string
   },
   resolve: MFunctionType = mFallback,
@@ -88,13 +87,13 @@ export function resolveAddProjectPath(
       error: resolve(msg('Windows-style paths are only supported on Windows environments.')),
     }
   }
-  if (isExplicitRelativeProjectPath(rawPath) && !input.currentProjectCwd) {
+  if (isExplicitRelativeProjectPath(rawPath)) {
     return {
       ok: false,
       error: resolve(msg('Relative paths require an active project in this environment.')),
     }
   }
-  const path = resolveProjectPathForDispatch(rawPath, input.currentProjectCwd)
+  const path = normalizeProjectPathForDispatch(rawPath)
   return path.length === 0
     ? { ok: false, error: resolve(msg('Enter a project path.')) }
     : { ok: true, path }

@@ -87,7 +87,7 @@ export function buildArchivedSessionGroups(input: {
                 activityAt: record.lastActivityAt,
               },
               0,
-              { ...options, picks: false },
+              options,
             );
           }).map(({ item }) => item);
       if (matching.length === 0) continue;

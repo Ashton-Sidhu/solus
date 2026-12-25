@@ -15,7 +15,6 @@ export interface ReferenceAutolink {
 
 export interface GithubMediaUrl {
   readonly fetchUrl: string
-  readonly fileName: string
   readonly kind?: 'image' | 'video'
   readonly immutable?: true
 }
@@ -84,20 +83,8 @@ export function githubReferenceAutolinks(text: string, repositoryUrl: string): R
   return links
 }
 
-function mediaFileName(fetchUrl: string): string {
-  const segment = new URL(fetchUrl).pathname.split('/').pop() ?? ''
-  let decoded: string
-  try {
-    decoded = decodeURIComponent(segment)
-  } catch {
-    decoded = segment
-  }
-  const name = decoded.replace(/[\p{Cc}\\/]/gu, '')
-  return name.length > 0 ? name : 'github-media'
-}
-
 function media(fetchUrl: string, extra: Pick<GithubMediaUrl, 'kind' | 'immutable'> = {}): GithubMediaUrl {
-  return { fetchUrl, fileName: mediaFileName(fetchUrl), ...extra }
+  return { fetchUrl, ...extra }
 }
 
 function rawFile(fetchUrl: string): GithubMediaUrl {

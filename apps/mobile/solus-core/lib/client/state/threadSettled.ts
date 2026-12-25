@@ -11,7 +11,7 @@ export interface SnoozePreset {
   readonly snoozedUntil: string
 }
 
-type SnoozePresetDay = 'today' | 'tomorrow' | 'monday' | 'tuesday' | 'wednesday' | 'thursday' | 'friday' | 'saturday' | 'sunday'
+type SnoozePresetDay = 'today' | 'tomorrow' | 'monday'
 
 type SnoozePresetSetting =
   | { readonly kind: 'after'; readonly minutes: number }
@@ -25,55 +25,7 @@ const SNOOZE_PRESETS: ReadonlyArray<SnoozePresetSetting> = [
   { kind: 'at', day: 'monday', time: '09:00' },
 ]
 
-const WEEKDAY_INDEX = {
-  sunday: 0,
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6,
-} as const
-
-const WEEKDAY_LABELS = {
-  sunday: msg('Sunday'),
-  monday: msg('Monday'),
-  tuesday: msg('Tuesday'),
-  wednesday: msg('Wednesday'),
-  thursday: msg('Thursday'),
-  friday: msg('Friday'),
-  saturday: msg('Saturday'),
-} satisfies { readonly [day in keyof typeof WEEKDAY_INDEX]: string }
-
-const NEXT_WEEKDAY_LABELS = {
-  sunday: msg('Next Sunday'),
-  monday: msg('Next Monday'),
-  tuesday: msg('Next Tuesday'),
-  wednesday: msg('Next Wednesday'),
-  thursday: msg('Next Thursday'),
-  friday: msg('Next Friday'),
-  saturday: msg('Next Saturday'),
-} satisfies { readonly [day in keyof typeof WEEKDAY_INDEX]: string }
-
-function snoozeDurationLabel(minutes: number, resolve: MFunctionType): string {
-  if (minutes % (24 * 60) === 0) {
-    return resolve(
-      msg('{count, plural, one {In {count} day} other {In {count} days}}', {
-        count: minutes / (24 * 60),
-      }),
-    )
-  }
-  if (minutes % 60 === 0) {
-    return resolve(
-      msg('{count, plural, one {In {count} hour} other {In {count} hours}}', {
-        count: minutes / 60,
-      }),
-    )
-  }
-  return resolve(
-    msg('{count, plural, one {In {count} minute} other {In {count} minutes}}', { count: minutes }),
-  )
-}
+const MONDAY = 1
 
 function snoozePresetDaysAhead(
   setting: Extract<SnoozePresetSetting, { kind: 'at' }>,
@@ -81,7 +33,7 @@ function snoozePresetDaysAhead(
 ): number {
   if (setting.day === 'today') return 0
   if (setting.day === 'tomorrow') return 1
-  return (WEEKDAY_INDEX[setting.day] - now.getDay() + 7) % 7 || 7
+  return (MONDAY - now.getDay() + 7) % 7 || 7
 }
 
 function snoozePresetLabel(
@@ -89,19 +41,16 @@ function snoozePresetLabel(
   daysAhead: number,
   resolve: MFunctionType,
 ): string {
-  if (setting.kind === 'after') return snoozeDurationLabel(setting.minutes, resolve)
-  if (daysAhead === 0) {
-    const hour = Number(setting.time.slice(0, 2))
-    return hour < 12
-      ? resolve(msg('This morning'))
-      : hour < 17
-        ? resolve(msg('This afternoon'))
-        : resolve(msg('This evening'))
+  if (setting.kind === 'after') {
+    return resolve(
+      msg('{count, plural, one {In {count} hour} other {In {count} hours}}', {
+        count: setting.minutes / 60,
+      }),
+    )
   }
+  if (daysAhead === 0) return resolve(msg('This evening'))
   if (daysAhead === 1) return resolve(msg('Tomorrow'))
-  if (setting.day === 'monday') return resolve(msg('Next week'))
-  if (setting.day === 'today' || setting.day === 'tomorrow') return ''
-  return resolve(daysAhead === 7 ? NEXT_WEEKDAY_LABELS[setting.day] : WEEKDAY_LABELS[setting.day])
+  return resolve(msg('Next week'))
 }
 
 function snoozePresetId(setting: SnoozePresetSetting): string {

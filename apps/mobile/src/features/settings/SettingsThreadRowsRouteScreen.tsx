@@ -1,5 +1,4 @@
 import {
-  MOBILE_DEFAULT_STORED_LAYOUT,
   SIDEBAR_ROW_ITEMS,
   findSidebarRowToken,
   insertSidebarRowSpacer,
@@ -10,7 +9,6 @@ import {
   setSidebarRowTokenForm,
   sidebarRowItemForms,
   storedSidebarRowLayout,
-  withoutSidebarRowItem,
   type SidebarRowItemForm,
   type SidebarRowLayout,
   type SidebarRowToken,
@@ -229,19 +227,14 @@ export function SettingsThreadRowsRouteScreen() {
   const sample = useSampleContent();
   const [dragging, setDragging] = useState(false);
   const [formKey, setFormKey] = useState<string | null>(null);
-  const layout = resolveSidebarRowLayout(stored ?? {}, MOBILE_DEFAULT_STORED_LAYOUT);
-  const rowLayout = withoutSidebarRowItem(layout, "terminals");
+  const layout = resolveSidebarRowLayout(stored ?? {});
   const edit = (change: (current: SidebarRowLayout) => SidebarRowLayout) => {
     solus.devicePreferences.set(
       sessionRowLayoutPreference,
       storedSidebarRowLayout(
         change(
-          resolveSidebarRowLayout(
-            solus.devicePreferences.get(sessionRowLayoutPreference) ?? {},
-            MOBILE_DEFAULT_STORED_LAYOUT,
-          ),
+          resolveSidebarRowLayout(solus.devicePreferences.get(sessionRowLayoutPreference) ?? {}),
         ),
-        MOBILE_DEFAULT_STORED_LAYOUT,
       ),
     );
   };
@@ -280,7 +273,7 @@ export function SettingsThreadRowsRouteScreen() {
               >
                 <ThreadRowLines
                   content={content}
-                  layout={rowLayout}
+                  layout={layout}
                   status={
                     status ? (
                       <ThreadRowStatus
@@ -351,7 +344,7 @@ export function SettingsThreadRowsRouteScreen() {
             label={gt("Reset to default")}
             tone="text"
             fullWidth
-            disabled={isDefaultSidebarRowLayout(layout, MOBILE_DEFAULT_STORED_LAYOUT)}
+            disabled={isDefaultSidebarRowLayout(layout)}
             onPress={() => {
               solus.devicePreferences.set(sessionRowLayoutPreference, {});
             }}

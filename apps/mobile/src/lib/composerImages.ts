@@ -1,5 +1,4 @@
 import {
-  clampFileAttachmentUploadBytes,
   fileAttachmentTooLargeMessage,
 } from "@solus-mobile/lib/client/state/attachments";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
@@ -344,9 +343,7 @@ export async function pickComposerFiles(input: {
     return { files: [], error: null };
   }
 
-  const maxBytes = clampFileAttachmentUploadBytes(
-    input.maxBytes ?? PROVIDER_SEND_TURN_MAX_FILE_BYTES,
-  );
+  const maxBytes = input.maxBytes ?? PROVIDER_SEND_TURN_MAX_FILE_BYTES;
   const attachments: DraftComposerAttachment[] = [];
   let error: string | null = null;
   let exceededAttachmentLimit = false;
@@ -508,7 +505,7 @@ export async function pickComposerMedia(input: {
             mimeType: videoMimeType({ name, mimeType: mimeType ?? "" }) ?? fileMimeType ??
               (mimeType || file.type || "application/octet-stream"),
             sizeBytes: asset.fileSize ?? null,
-            maxBytes: clampFileAttachmentUploadBytes(input.maxVideoBytes),
+            maxBytes: input.maxVideoBytes,
           });
           return { attachment };
         } catch (cause) {
@@ -848,7 +845,7 @@ export async function convertPastedMediaToAttachments(input: {
             name,
             mimeType: detectedVideoMime,
             sizeBytes: file.size,
-            maxBytes: clampFileAttachmentUploadBytes(input.maxVideoBytes),
+            maxBytes: input.maxVideoBytes,
           });
           return { attachment };
         } catch (cause) {

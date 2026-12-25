@@ -545,7 +545,6 @@ export function CommandPalette(props: {
       (match) => subjectByKey.get(match.key),
       foldSearchQuery(query),
       now,
-      { withoutTitleMatches: true },
     ).map((match) => match.key);
   }, [items, now, query, search.matches]);
   const [shownOrder, setShownOrder] = useState<ShownOrder | null>(null);

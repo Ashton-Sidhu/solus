@@ -24,7 +24,7 @@ export const SendingFoldRow = memo(function SendingFoldRow(props: {
   return (
     <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
       {Number.isFinite(sentAtMs) ? (
-        <WorkFoldTimer hostId={scope.hostId} startedAtMs={sentAtMs} rowSizing={env.rowSizing} />
+        <WorkFoldTimer startedAtMs={sentAtMs} rowSizing={env.rowSizing} />
       ) : (
         <View
           className="min-h-11 min-w-0 flex-1 flex-row items-center"

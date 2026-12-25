@@ -1,7 +1,4 @@
-import {
-  alternateComposerDispatchAction,
-  type ActiveTurnComposerAction,
-} from "@solus-mobile/lib/client/state/composerDispatch";
+import type { ActiveTurnComposerAction } from "@solus-mobile/lib/client/state/composerDispatch";
 import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -24,7 +21,6 @@ export interface ComposerSendPresentation {
 const ACTION_LABEL: Record<ActiveTurnComposerAction, string> = {
   queue: msg("Queue", { $context: "verb, sends the message after the current turn" }),
   steer: msg("Steer", { $context: "verb, sends the message into the running turn" }),
-  restart: msg("Restart", { $context: "verb, restarts the turn with the message" }),
 };
 
 export function resolveComposerSendPresentation(
@@ -58,7 +54,7 @@ export function resolveComposerSendPresentation(
     };
   }
   const action: ActiveTurnComposerAction = input.canSteer ? input.followUpBehavior : "queue";
-  const alternate = alternateComposerDispatchAction(action);
+  const alternate = action === "queue" ? "steer" : "queue";
   return {
     label: resolve(ACTION_LABEL[action]),
     icon: action === "steer" ? "arrow.turn.left.up" : "list.number",
