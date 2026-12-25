@@ -38,13 +38,3 @@ export function detectPlatform(): DownloadPlatform {
 	if (name.includes("linux") || name.includes("x11") || name.includes("cros")) return "linux";
 	return "mac";
 }
-
-export function downloadApp(platform: DownloadPlatform = "mac") {
-	const link = document.createElement("a");
-	link.href = DOWNLOADS[platform].path;
-	const filename = DOWNLOADS[platform].filename;
-	if (filename) link.download = filename;
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-}

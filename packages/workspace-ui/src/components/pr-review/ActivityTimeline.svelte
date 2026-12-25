@@ -21,7 +21,6 @@
     PrCommentActivityItem,
     PrCommit,
     ReviewComment,
-    ReviewThread,
   } from "@solus/contracts/providers";
   import {
     formatTimeAgoFromTimestamp,

@@ -1,4 +1,4 @@
-import { hostPathBaseName, isAbsoluteHostPath, joinHostPath, trimTrailingSeparators } from "@solus/contracts/host-path";
+import { hostPathBaseName } from "@solus/contracts/host-path";
 
 export type MarkdownFileViewMode = "rendered" | "source";
 
@@ -39,14 +39,6 @@ export function persistMarkdownFileViewMode(mode: MarkdownFileViewMode): void {
 
 function pathWithoutQueryOrHash(path: string): string {
   return path.split(/[?#]/, 1)[0] ?? path;
-}
-
-export function markdownFileDirectory(filePath: string, cwd: string): string {
-  const cleanPath = trimTrailingSeparators(pathWithoutQueryOrHash(filePath));
-  const name = hostPathBaseName(cleanPath);
-  const directory = trimTrailingSeparators(cleanPath.slice(0, cleanPath.length - name.length));
-  if (isAbsoluteHostPath(cleanPath)) return directory || "/";
-  return directory ? joinHostPath(cwd, directory) : cwd;
 }
 
 export function workTitleForMarkdownFile(filePath: string, content: string): string {

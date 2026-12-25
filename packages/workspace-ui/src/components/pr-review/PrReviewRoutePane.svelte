@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { PrReviewTarget } from "@solus/contracts/providers";
   import { projectScopeOf } from "@solus/contracts/types";
   import { getWorkspaceContext } from "../../contexts";
   import type { RouteSurfaceProps } from "../ui/lib/pane-surface";

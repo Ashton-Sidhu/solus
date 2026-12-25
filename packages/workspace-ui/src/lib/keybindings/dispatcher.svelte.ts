@@ -47,16 +47,6 @@ export class KeybindingsContext {
     this.overrides = overrides
   }
 
-  activeScopes(): Scope[] {
-    const seen = new Set<Scope>()
-    const result: Scope[] = []
-    for (let i = this.scopeStack.length - 1; i >= 0; i--) {
-      const s = this.scopeStack[i].scope
-      if (!seen.has(s)) { seen.add(s); result.push(s) }
-    }
-    return result
-  }
-
   pushScope(scope: Scope, exclusive = false): () => void {
     const entry: ScopeEntry = { scope, exclusive }
     this.scopeStack.push(entry)

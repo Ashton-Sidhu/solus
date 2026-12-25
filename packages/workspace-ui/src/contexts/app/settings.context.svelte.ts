@@ -238,17 +238,4 @@ export class SettingsContext {
   }
 }
 
-export const spacing = {
-  contentWidth: 960,
-  containerRadius: 20,
-  containerPadding: 12,
-  tabHeight: 32,
-  inputMinHeight: 44,
-  inputMaxHeight: 160,
-  conversationMaxHeight: 380,
-  pillRadius: 9999,
-  circleSize: 36,
-  circleGap: 8,
-} as const
-
 export const [getSettingsContext, setSettingsContext] = createAppContext<SettingsContext>('settings')

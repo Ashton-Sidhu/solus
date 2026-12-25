@@ -1,6 +1,5 @@
 <script lang="ts">
   import { projectDirLabel } from "../../lib/paths";
-  import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import { untrack } from "svelte";
   import { Pin as PushPinIcon, Trash2 as TrashIcon } from "@lucide/svelte";
   import type { WorkspaceItem } from "./lib/workspace-items";

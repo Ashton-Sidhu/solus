@@ -179,13 +179,6 @@ export function ensureDirectoryPath(
   return `${trimmed}${separatorFor(platform)}`
 }
 
-export function canNavigateUp(
-  value: string,
-  platform: BrowsePathPlatform = 'posix',
-): boolean {
-  return hasTrailingSeparator(value, platform) && browseParentPath(value, platform) !== null
-}
-
 function isExplicitRelativePath(value: string, platform: BrowsePathPlatform): boolean {
   const canonical = canonicalizeSeparators(value, platform)
   const separator = separatorFor(platform)

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import {
     AppWindow as AppWindowIcon,
     Check as CheckIcon,

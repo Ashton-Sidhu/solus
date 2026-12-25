@@ -12,12 +12,6 @@ export interface WorkExportFormat {
   produce: () => Promise<FilePayload | null> | FilePayload | null;
 }
 
-export interface WorkCopyFormat {
-  id: string;
-  label: string;
-  copy: () => Promise<void>;
-}
-
 export type WorkExportRequest =
   | { fileName: string; payload: FilePayload }
   | { source: "host" };

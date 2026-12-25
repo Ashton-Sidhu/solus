@@ -96,10 +96,3 @@ export function parseCommentText(text: string): Block[] {
   }
   return blocks
 }
-
-export function plainText(text: string): string {
-  return parseCommentText(text)
-    .map((block) => (block.kind === 'quote' ? block.text : block.segments.map((segment) => segment.text).join('')))
-    .join(' ')
-    .trim()
-}

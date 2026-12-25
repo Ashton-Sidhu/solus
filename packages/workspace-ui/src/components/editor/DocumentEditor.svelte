@@ -50,7 +50,6 @@
   import { dictationInsertion } from "../input/lib/dictation-text";
 
   const imageContext = getMarkdownImageContext();
-  import { portal } from "../portal";
   import { installLiveTableResize } from "./lib/live-table-resize";
   import RawMarkdownEditor from "./RawMarkdownEditor.svelte";
   import WorkEmbedPicker from "./WorkEmbedPicker.svelte";

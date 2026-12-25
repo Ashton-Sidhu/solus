@@ -5,15 +5,6 @@ import type { HostApi } from "@solus/client-core/host-api";
 import { AGENT_AUTH_COMMANDS } from "@solus/contracts/agent-auth";
 import { agentAuthStore, seatProviderOf, seatsStore } from "../../contexts";
 import { hostPathBaseName } from "@solus/contracts/host-path";
-export { parseReviewCommand } from "@solus/contracts/review";
-
-export const REVIEW_SLASH_COMMANDS = [
-  "/review",
-  "/review:working-tree",
-  "/review-guide",
-  "/review:branch",
-  "/review:pr",
-] as const;
 
 export interface SlashCommand {
   command: string;

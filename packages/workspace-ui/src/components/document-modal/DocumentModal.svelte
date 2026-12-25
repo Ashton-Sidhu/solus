@@ -5,7 +5,6 @@
   import { Button } from "../ui/button";
   import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import DocumentShell from "../document-shell/DocumentShell.svelte";
-  import { uuid } from "@solus/contracts/uuid";
   import WorkHeaderActions from "../work/WorkHeaderActions.svelte";
   import type { WorkExportFormat, WorkExportRequest } from "../work/lib/work-export";
   import CommentLayer from "../comments/CommentLayer.svelte";

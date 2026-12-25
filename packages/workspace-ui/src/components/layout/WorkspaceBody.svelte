@@ -41,7 +41,6 @@
   import { frameChrome } from "./frame-chrome.store.svelte";
   import type {
     PaneEntry,
-    PaneId,
   } from "../../contexts/workspace/routing/location";
   import { activeSurface } from "../../contexts/workspace/routing/location";
   import { ROUTES, surfaceKey } from "../../contexts/workspace/routing/route-registry";

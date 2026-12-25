@@ -121,17 +121,6 @@ function cacheParsedPatch(patch: string, parsed: FileDiffMetadata | null): void 
   patchCacheSourceBytes += bytes
 }
 
-export function clearPatchMetadataCache(): void {
-  patchCache.clear()
-  patchCacheSourceBytes = 0
-}
-
-export interface PatchMetadataCacheStats { entries: number; sourceBytes: number }
-
-export function patchMetadataCacheStats(): PatchMetadataCacheStats {
-  return { entries: patchCache.size, sourceBytes: patchCacheSourceBytes }
-}
-
 export function parsePatchMetadata(patchStr: string): FileDiffMetadata | null {
   let parsed = patchCache.get(patchStr)
   if (parsed === undefined) {

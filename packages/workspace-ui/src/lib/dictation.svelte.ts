@@ -108,10 +108,6 @@ class Dictation {
     return this.#voice.partialTranscript
   }
 
-  setAutoRearm(fn: (() => boolean) | null): void {
-    this.#autoRearmFn = fn
-  }
-
   registerVadMinSpeechMs(el: DictationTarget, ms: number): void {
     if (ms > 0) this.#vadMinSpeechMsMap.set(el, ms)
     else this.#vadMinSpeechMsMap.delete(el)
@@ -137,10 +133,6 @@ class Dictation {
   startInto(el: DictationTarget): void {
     if ((this.#voice.state === 'recording' || this.#voice.starting) && this.mode === 'insert' && this.target === el) return
     this.#requestStart(el)
-  }
-
-  setMessageHandler(fn: ((transcript: string) => void) | null): void {
-    this.#onMessage = fn
   }
 
   claimMessageConsumer(

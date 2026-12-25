@@ -444,18 +444,6 @@ export function formatLedgerTime(timestamp: number): string {
   return new Date(timestamp).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-export function formatGeneratedDate(timestamp: number, now = new Date()): string {
-  if (!timestamp) return ''
-  const date = new Date(timestamp)
-  const sameYear = date.getFullYear() === now.getFullYear()
-  const options: Intl.DateTimeFormatOptions = {
-    month: 'short',
-    day: 'numeric',
-  }
-  if (!sameYear) options.year = 'numeric'
-  return date.toLocaleDateString(undefined, options)
-}
-
 export function formatGeneratedFull(timestamp: number): string {
   if (!timestamp) return ''
   return new Date(timestamp).toLocaleString(undefined, {
