@@ -345,7 +345,7 @@ type OpenTrace = ReturnType<typeof summarizeTrace> & { hot: Awaited<ReturnType<t
 async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSession | null): Promise<{ sample: OpenSample; trace?: OpenTrace }> {
   await page.goto(`${base}/health`)
   await page.evaluate((forgetFrameHeights) => {
-    for (const key of ['solus-open-tabs', 'solus-open-sidebar-tasks']) localStorage.removeItem(key)
+    localStorage.removeItem('solus-open-tabs')
     if (forgetFrameHeights) localStorage.removeItem('solus.artifact-heights')
   }, FORGET_FRAME_HEIGHTS)
   await page.goto(`${base}/?skip-onboarding`)
