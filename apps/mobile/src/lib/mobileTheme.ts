@@ -85,7 +85,7 @@ function oklabToSrgb(lightness: number, a: number, b: number) {
   return [linearToSrgb(red), linearToSrgb(green), linearToSrgb(blue)] as const;
 }
 
-export function themeColorToNativeColor(value: string): string {
+function themeColorToNativeColor(value: string): string {
   const match = OKLCH_PATTERN.exec(value);
   if (!match) return value;
 

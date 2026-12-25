@@ -97,7 +97,7 @@ function collectMentionTokens(text: string): ComposerInlineToken[] {
   return matches
 }
 
-export function composerMathRanges(
+function composerMathRanges(
   text: string,
   findMath: FindMathRanges = markdownMathRanges,
   mentions: ReadonlyArray<ComposerInlineToken> = collectMentionTokens(text),

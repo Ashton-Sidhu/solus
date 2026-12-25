@@ -45,7 +45,7 @@ export interface AppBarMenu {
   readonly items: ReadonlyArray<AppBarMenuItem>;
 }
 
-export interface AppBarConfirm {
+interface AppBarConfirm {
   readonly label: string;
   readonly onPress: () => void;
   readonly disabled?: boolean;

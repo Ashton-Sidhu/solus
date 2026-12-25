@@ -58,7 +58,7 @@ export interface ComposerDraftContent {
   readonly sourceShareId?: string;
 }
 
-export interface ComposerDraftWorkspaceSelection {
+interface ComposerDraftWorkspaceSelection {
   readonly mode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;

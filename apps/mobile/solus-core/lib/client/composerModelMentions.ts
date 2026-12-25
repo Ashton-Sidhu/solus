@@ -4,7 +4,7 @@
 
 
 
-export interface ComposerModelMentionOccurrence {
+interface ComposerModelMentionOccurrence {
   readonly instanceId: string
   readonly model: string
   readonly source: string
