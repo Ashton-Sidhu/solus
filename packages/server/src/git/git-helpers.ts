@@ -372,6 +372,31 @@ export async function isUnpublishedBranch(cwd: string, branch: string): Promise<
   return !!anyRemoteBranch && sameName === ''
 }
 
+export type UnpublishedCheck = (branch: string) => boolean
+
+/**
+ * Answers `isUnpublishedBranch` for every branch of a folder from one listing. A single branch is cheaper to ask
+ * alone in a repository with very many remote refs, because this reads all of them.
+ */
+export async function readUnpublishedCheck(cwd: string): Promise<UnpublishedCheck | null> {
+  const out = await runAsync('git', ['-c', 'safe.directory=*', 'for-each-ref', '--format=%(refname)%00%(upstream)', 'refs/heads', 'refs/remotes'], cwd).catch(() => null)
+  if (out === null) return null
+  const tracking = new Set<string>()
+  const remoteBranches = new Set<string>()
+  let hasRemoteRefs = false
+  for (const line of out.split('\n')) {
+    const [ref, upstream] = line.split('\0')
+    if (ref.startsWith('refs/heads/')) {
+      if (upstream.startsWith('refs/remotes/')) tracking.add(ref.slice('refs/heads/'.length))
+    } else if (ref.startsWith('refs/remotes/')) {
+      hasRemoteRefs = true
+      const branchAt = ref.indexOf('/', 'refs/remotes/'.length) + 1
+      if (branchAt) remoteBranches.add(ref.slice(branchAt))
+    }
+  }
+  return (branch) => hasRemoteRefs && !tracking.has(branch) && !remoteBranches.has(branch)
+}
+
 export async function resolvePushHead(cwd: string, branch: string): Promise<PullRequestHead | null> {
   return (await resolvePushDestination(cwd, branch))?.head ?? null
 }

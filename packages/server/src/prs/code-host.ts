@@ -5,7 +5,7 @@ import { NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { PrUnavailableReason, PullRequest, RepoRef } from '@solus/contracts/providers'
 import { isAbsolute } from 'node:path'
 import { PullRequestHead } from '@solus/contracts/repository-key'
-import { isUnpublishedBranch, resolvePrimaryRepoRef, resolvePushHead, resolveRepoRoot } from '../git/git-helpers'
+import { isUnpublishedBranch, resolvePrimaryRepoRef, resolvePushHead, resolveRepoRoot, type UnpublishedCheck } from '../git/git-helpers'
 import { providerForRepo } from '../providers/registry'
 import type { Provider } from '../providers/types'
 
@@ -47,9 +47,10 @@ export async function codeHostFor(projectScope: string): Promise<CodeHost | null
   return provider ? { repo, provider } : null
 }
 
-export async function pushHeadFor(host: CodeHost, scope: string, branch: string): Promise<PullRequestHead | null> {
+export async function pushHeadFor(host: CodeHost, scope: string, branch: string, folderCheck?: Promise<UnpublishedCheck | null>): Promise<PullRequestHead | null> {
   if (!isAbsolute(scope)) return new PullRequestHead(host.repo, branch)
-  if (await isUnpublishedBranch(scope, branch)) return null
+  const check = await folderCheck
+  if (check ? check(branch) : await isUnpublishedBranch(scope, branch)) return null
   return await resolvePushHead(scope, branch) ?? new PullRequestHead(host.repo, branch)
 }
 

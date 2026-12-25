@@ -17,6 +17,7 @@ import {
   sessionKnowsPullRequest,
 } from '../data/sessions/session-pull-requests'
 import { runAsync } from '../git/exec'
+import { readUnpublishedCheck, type UnpublishedCheck } from '../git/git-helpers'
 import { getDefaultBranchLocal } from '../git/worktree-manager'
 import { attachReviewAttention } from '../transport/handlers/review-attention'
 import { GitHubRateLimitedError } from '../providers/github/rate-limit'
@@ -123,7 +124,7 @@ export interface PrSyncDeps {
   sessionCheckout?: (sessionId: string) => string | null
   checkoutState?: (checkout: string) => Promise<string | null>
   defaultBranch?: (checkout: string) => Promise<string>
-  pushHead?: (host: CodeHost, scope: string, branch: string) => Promise<PullRequestHead | null>
+  pushHead?: (host: CodeHost, scope: string, branch: string, folderCheck?: Promise<UnpublishedCheck | null>) => Promise<PullRequestHead | null>
   pollsForInterest?: boolean
 }
 
@@ -699,11 +700,14 @@ export class PrSync {
     for (const [key, { until }] of this.pushHeads) {
       if (until <= this.now()) this.pushHeads.delete(key)
     }
+    const folderCheckFor = folderUnpublishedChecks()
     const headFor = (host: CodeHost, scope: string, branch: string, turnEnded: boolean): Promise<PullRequestHead | null> => {
       const key = `${scope}\0${branch}`
       const known = this.pushHeads.get(key)
       if (known && !turnEnded) return known.head
-      const head = this.pushHead(host, scope, branch).catch((): PullRequestHead | null => new PullRequestHead(host.repo, branch))
+      // A turn can push its branch after this scan listed the refs, so its branch is asked alone.
+      const check = turnEnded ? undefined : folderCheckFor(scope)
+      const head = this.pushHead(host, scope, branch, check).catch((): PullRequestHead | null => new PullRequestHead(host.repo, branch))
       this.pushHeads.set(key, { head, until: this.now() + PUSH_HEAD_MS })
       return head
     }
@@ -731,6 +735,16 @@ export class PrSync {
       }
     }
     return interests
+  }
+}
+
+function folderUnpublishedChecks(): (scope: string) => Promise<UnpublishedCheck | null> | undefined {
+  const checks = new Map<string, Promise<UnpublishedCheck | null>>()
+  return (scope) => {
+    if (!isAbsolute(scope)) return undefined
+    const check = checks.get(scope) ?? readUnpublishedCheck(scope)
+    checks.set(scope, check)
+    return check
   }
 }
 
