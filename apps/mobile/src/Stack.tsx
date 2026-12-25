@@ -109,7 +109,6 @@ import type { NewTaskRouteScreen } from "./features/threads/NewTaskRouteScreen";
 import type { SettingsNavigationRouteScreen } from "./features/settings/SettingsNavigationRouteScreen";
 import type { SettingsAppearanceRouteScreen } from "./features/settings/SettingsAppearanceRouteScreen";
 import type { SettingsThreadRowsRouteScreen } from "./features/settings/SettingsThreadRowsRouteScreen";
-import type { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsDiagnosticsRouteScreen";
 import type { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import type { SettingsLanguageRouteScreen } from "./features/settings/SettingsLanguageRouteScreen";
 import type { SettingsKeyboardRouteScreen } from "./features/settings/SettingsKeyboardRouteScreen";
@@ -248,9 +247,6 @@ const LazyDefaultModelPicker = lazyScreen<ComponentProps<typeof DefaultModelPick
 );
 const LazyAutomationModelPicker = lazyScreen<ComponentProps<typeof AutomationModelPicker>>(
   () => require("./features/settings/automations/AutomationModelPicker").AutomationModelPicker,
-);
-const LazySettingsDiagnosticsRouteScreen = lazyScreen<ComponentProps<typeof SettingsDiagnosticsRouteScreen>>(
-  () => require("./features/diagnostics/SettingsDiagnosticsRouteScreen").SettingsDiagnosticsRouteScreen,
 );
 const LazyUsageAccountSettings = lazyScreen<ComponentProps<typeof UsageAccountSettings>>(
   () => require("./features/settings/UsageVoiceSettings").UsageAccountSettings,
@@ -452,7 +448,6 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsScheduledTasks: msg("Scheduled tasks"),
   SettingsScheduledTaskNew: msg("New automation"),
   SettingsScheduledTaskEdit: msg("Edit scheduled task"),
-  SettingsDiagnostics: msg("Diagnostics"),
   SettingsUsageAccount: msg("Account"),
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
@@ -644,11 +639,6 @@ const SETTINGS_SCREENS = {
   SettingsScheduledTaskModel: createNativeStackScreen({
     screen: LazyAutomationModelPicker,
     options: THREAD_SETTINGS_ROUTE,
-  }),
-  SettingsDiagnostics: createNativeStackScreen({
-    screen: LazySettingsDiagnosticsRouteScreen,
-    linking: "settings/diagnostics",
-    options: settingsPage(),
   }),
   SettingsUsageAccount: createNativeStackScreen({
     screen: LazyUsageAccountSettings,

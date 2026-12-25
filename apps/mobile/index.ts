@@ -1,6 +1,5 @@
 import "./src/i18n/intl-polyfills";
 import "@solus-mobile/platform/polyfills";
-import "./src/features/observability/observe";
 import { registerRootComponent } from "expo";
 import "react-native-gesture-handler";
 import { featureFlags } from "react-native-screens";

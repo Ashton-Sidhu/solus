@@ -25,7 +25,6 @@ import { Button } from "../../../components/ui/Button";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SettingsSection } from "../components/SettingsSection";
 import { SettingsSwitchRow } from "../components/SettingsSwitchRow";
-import { beginForegroundHandoff } from "../../../lib/foreground-handoff";
 import { IMPORT_FILE_MAX_BYTES } from "./vault-settings";
 
 type Loaded =
@@ -89,15 +88,12 @@ export function VaultImportSheet(props: {
     setError(null);
     setDone(null);
     const { getDocumentAsync } = await import("expo-document-picker");
-    const endHandoff = beginForegroundHandoff();
     let picked: Awaited<ReturnType<typeof getDocumentAsync>>;
     try {
       picked = await getDocumentAsync({ multiple: false, copyToCacheDirectory: true });
     } catch (cause) {
       setError(errorMessage(cause));
       return;
-    } finally {
-      endHandoff();
     }
     const asset = picked.canceled ? undefined : picked.assets[0];
     if (!asset) return;

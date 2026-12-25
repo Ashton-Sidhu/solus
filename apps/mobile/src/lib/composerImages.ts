@@ -23,7 +23,6 @@ import { videoMimeType } from "@solus-mobile/lib/shared/video";
 import { fitComposerImageFile, readImageHeaderBytes, renderPhotoFile } from "./composerImageFit";
 import { readImageDimensions } from "@solus-mobile/lib/shared/imageDimensions";
 import { rememberDraftImage } from "./sentImageHandoff";
-import { beginForegroundHandoff } from "./foreground-handoff";
 import { openComposerMediaPicker, type ComposerMediaSource } from "./composerMediaLibrary";
 import { uuidv4 } from "./uuid";
 import { writeFileAtomically } from "./atomic-file";
@@ -327,7 +326,6 @@ export async function pickComposerFiles(input: {
   }
 
   const { getDocumentAsync } = await import("expo-document-picker");
-  const endHandoff = beginForegroundHandoff();
   let result: DocumentPickerResult;
   try {
     result = await getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
@@ -336,8 +334,6 @@ export async function pickComposerFiles(input: {
       files: [],
       error: errorDisplayMessage(cause, m) ?? m(msg("Could not open the file picker.")),
     };
-  } finally {
-    endHandoff();
   }
   if (result.canceled || input.acceptSelection?.() === false) {
     return { files: [], error: null };

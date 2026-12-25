@@ -3,7 +3,6 @@ import type { SharingOptions } from "expo-sharing";
 import { msg } from "gt-react-native";
 
 import { m } from "../i18n/messages";
-import { beginForegroundHandoff } from "./foreground-handoff";
 import { uuidv4 } from "./uuid";
 
 const ATTACHMENT_DOWNLOAD_DIRECTORY = "t3-attachment-downloads";
@@ -124,7 +123,6 @@ async function createCachedAttachmentFile(attachment: AttachmentFileMetadata) {
       try {
         const Sharing = await availableSharing(signal);
         if (Sharing === null || disposed) return;
-        const endHandoff = beginForegroundHandoff();
         try {
           const options: SharingOptions = {
             mimeType: attachment.mimeType.split(";", 1)[0]?.trim() || "application/octet-stream",
@@ -142,8 +140,6 @@ async function createCachedAttachmentFile(attachment: AttachmentFileMetadata) {
           if (!signal.aborted) {
             throw new Error(m(msg("Could not open the share sheet. Try again.")), { cause });
           }
-        } finally {
-          endHandoff();
         }
       } finally {
         sharing = false;
@@ -183,18 +179,13 @@ export async function openAttachmentInViewer(input: {
       await File.downloadFileAsync(input.uri, cached.file, { signal: input.signal });
     }
     if (input.signal.aborted) return;
-    const endHandoff = beginForegroundHandoff();
-    try {
-      await requireNativeModule<{ openFile(uri: string, mimeType: string): Promise<void> }>(
-        "T3NativeControls",
-      ).openFile(
-        cached.file.uri,
-        input.attachment.mimeType.split(";", 1)[0]?.trim() || "application/octet-stream",
-      );
-      cached.retainAfterHandoff();
-    } finally {
-      endHandoff();
-    }
+    await requireNativeModule<{ openFile(uri: string, mimeType: string): Promise<void> }>(
+      "T3NativeControls",
+    ).openFile(
+      cached.file.uri,
+      input.attachment.mimeType.split(";", 1)[0]?.trim() || "application/octet-stream",
+    );
+    cached.retainAfterHandoff();
   } finally {
     cached.preview.dispose();
   }

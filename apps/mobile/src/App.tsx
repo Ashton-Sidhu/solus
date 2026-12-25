@@ -91,7 +91,6 @@ import {
   linkToRootPath,
   rootNavigationRef,
 } from "./lib/rootNavigation";
-import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { appSignInLinkOf } from "@solus-mobile/features/settings/app-sign-in";
 import { AppSignInCoordinator } from "./features/settings/outside-apps/AppSignInSheet";
 
@@ -175,31 +174,6 @@ function handleNavigationReady(): void {
 
 declare const module: { readonly hot?: FoundationHotModule } | undefined;
 
-function installAfterFirstPaint(install: () => () => void): () => void {
-  let disposed = false;
-  let disposeInstalled: (() => void) | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let frame: number | undefined;
-  const run = () => {
-    if (disposed) return;
-    disposeInstalled = install();
-  };
-  if ("requestAnimationFrame" in globalThis) {
-    frame = requestAnimationFrame(() => {
-      frame = undefined;
-      timer = setTimeout(run, 0);
-    });
-  } else {
-    timer = setTimeout(run, 0);
-  }
-  return () => {
-    disposed = true;
-    if (frame !== undefined && "cancelAnimationFrame" in globalThis) cancelAnimationFrame(frame);
-    if (timer !== undefined) clearTimeout(timer);
-    disposeInstalled?.();
-  };
-}
-
 const appServiceDisposers = [
   startSolus((error) => hostsState.settleStartup(error)),
   installUiRuntimeMemoryWarningGc(),
@@ -207,7 +181,6 @@ const appServiceDisposers = [
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
-  installAfterFirstPaint(() => installAppUpdateChecks()),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {
   for (const dispose of appServiceDisposers) dispose();

@@ -45,7 +45,6 @@ export const terminalFontSizePreference: DevicePreferenceField<number | null> = 
 export const codeFontSizePreference: DevicePreferenceField<number | null> = { key: 'codeFontSize', schema: z.number().nullable() }
 export const codeWordBreakPreference: DevicePreferenceField<boolean> = { key: 'codeWordBreak', schema: z.boolean() }
 export const mathRenderingEnabledPreference: DevicePreferenceField<boolean> = { key: 'mathRenderingEnabled', schema: z.boolean() }
-export const crashReportsEnabledPreference: DevicePreferenceField<boolean> = { key: 'crashReportsEnabled', schema: z.boolean() }
 
 export const hostDisplayPreference: DevicePreferenceField<HostDisplay> = {
   key: 'hostDisplay',
