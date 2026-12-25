@@ -46,6 +46,7 @@ type PrRecord = { result: 'found'; pullRequest: PullRequest } | { result: 'missi
 
 interface TaskInterest {
   host: CodeHost
+  organizationId?: string
   scopes: Set<string>
   linked: Set<number>
   open: Set<number>
@@ -100,7 +101,7 @@ interface Observation {
 
 interface RepositoryRun {
   key: string
-  reader: RepositoryReader | null
+  organizationId?: string
   sync: RepositorySync
   wanted: Wanted
   heldBefore: Set<number>
@@ -111,19 +112,14 @@ interface RepositoryRun {
   listChanged: boolean
 }
 
-export interface RepositoryReader {
-  personKey: string
-  organizationId: string
-}
-
 export interface PrSyncDeps {
-  /** `reader` is whose credential read the change. Only their organization may hear it. */
-  publish: (change: PrSyncChange, reader: RepositoryReader | null) => void
+  publish: (change: PrSyncChange, organizationId?: string) => void
   isSessionBusy?: (sessionId: string) => boolean
   codeHost?: (projectScope: string) => Promise<CodeHost | null>
   now?: () => number
   liveCheckouts?: (now: number, ofLiveTasks: LiveTaskSessions) => Promise<LiveCheckout[]>
-  repositoryReader?: (repositoryKey: string) => RepositoryReader | null
+  /** Set by a server of many organizations. Each one then syncs a repository apart, as this person of its own, and learns only what they read. */
+  organizationReader?: (organizationId: string, repository: string) => string | null
   sessionCheckout?: (sessionId: string) => string | null
   checkoutState?: (checkout: string) => Promise<string | null>
   defaultBranch?: (checkout: string) => Promise<string>
@@ -247,7 +243,7 @@ export class PrSync {
     if (sync.needsReview && sync.needsReview.join() === numbers.join()) return
     for (const row of rows) sync.records.set(row.number, { result: 'found', pullRequest: row })
     sync.needsReview = numbers
-    this.deps.publish({ repo: repoKeyOf(sync.host.repo).toLowerCase(), pullRequests: rows, missing: [], checks: [], needsReview: numbers }, null)
+    this.deps.publish({ repo: repoKeyOf(sync.host.repo).toLowerCase(), pullRequests: rows, missing: [], checks: [], needsReview: numbers })
   }
 
   tick(): Promise<void> {
@@ -314,7 +310,7 @@ export class PrSync {
 
   private publishListChanged(repo: RepoRef): void {
     prIndex.invalidateListings(repo)
-    this.deps.publish({ repo: repoKeyOf(repo).toLowerCase(), pullRequests: [], missing: [], checks: [], listChanged: true }, null)
+    this.deps.publish({ repo: repoKeyOf(repo).toLowerCase(), pullRequests: [], missing: [], checks: [], listChanged: true })
   }
 
   dropClients(): void {
@@ -350,7 +346,7 @@ export class PrSync {
     seedIndex(host, pullRequest)
     const scopes = this.taskInterests.get(key)?.scopes ?? new Set([key])
     await recordPullRequestObservation(key, [...scopes], pullRequest.number, pullRequest)
-    this.deps.publish({ repo: key, pullRequests: [pullRequest], missing: [], checks: [] }, null)
+    this.deps.publish({ repo: key, pullRequests: [pullRequest], missing: [], checks: [] })
   }
 
   private syncFor(key: string, host: CodeHost): RepositorySync {
@@ -389,7 +385,7 @@ export class PrSync {
         .some(({ sessions }) => sessions.some(({ sessionId }) => endedTurns.has(sessionId)))
       if ((sync.nextAt > this.now() && !turnEnded) || (this.rateLimitedUntil.get(host.repo.host) ?? 0) > this.now()) continue
       runs.push({
-        key, reader: this.readerOf(key), sync, wanted: this.wantedIn(key, sync, endedTurns), heldBefore: new Set(sync.records.keys()),
+        key, organizationId: this.taskInterests.get(key)?.organizationId, sync, wanted: this.wantedIn(key, sync, endedTurns), heldBefore: new Set(sync.records.keys()),
         observations: new Map(), seen: new Set(), checks: [], stopped: false, listChanged: false,
       })
     }
@@ -426,14 +422,11 @@ export class PrSync {
     }
   }
 
-  private readerOf(key: string): RepositoryReader | null {
-    return this.deps.repositoryReader?.(key) ?? null
-  }
-
-  private readAsItsReader({ key, reader }: RepositoryRun, read: () => Promise<void>): Promise<void> {
+  private readAsItsReader({ key, organizationId, sync }: RepositoryRun, read: () => Promise<void>): Promise<void> {
     const scope = this.clientInterests.get(key)?.scope
     if (scope) return withActingScope(scope, read)
-    return reader ? withUserScope(reader.personKey, read) : withActingScope(HOST_SCOPE, read)
+    const reader = organizationId ? this.deps.organizationReader?.(organizationId, repoKeyOf(sync.host.repo)) : null
+    return reader ? withUserScope(reader, read) : withActingScope(HOST_SCOPE, read)
   }
 
   private wantedIn(key: string, sync: RepositorySync, endedTurns: Set<string>): Wanted {
@@ -490,18 +483,19 @@ export class PrSync {
   }
 
   private async finishRepository(run: RepositoryRun): Promise<void> {
-    const { key, sync, wanted, checks } = run
+    const { key, organizationId, sync, wanted, checks } = run
+    const repository = repoKeyOf(sync.host.repo).toLowerCase()
     const observations = [...run.observations.values()]
     const task = this.taskInterests.get(key)
     if (task) {
       for (const { number, pullRequest } of observations) {
-        if (task.linked.has(number)) await recordPullRequestObservation(key, [...task.scopes], number, pullRequest)
+        if (task.linked.has(number)) await recordPullRequestObservation(repository, [...task.scopes], number, pullRequest, organizationId)
       }
     }
     const published = wanted.clientsListening ? observations : observations.filter(({ isNews }) => isNews)
     if (published.length || checks.length || run.listChanged) {
       const change: PrSyncChange = {
-        repo: key,
+        repo: repository,
         pullRequests: published.flatMap(({ pullRequest }) => pullRequest ? [pullRequest] : []),
         missing: published.flatMap(({ number, pullRequest }) => pullRequest ? [] : [number]),
         checks,
@@ -510,7 +504,7 @@ export class PrSync {
         prIndex.invalidateListings(sync.host.repo)
         change.listChanged = true
       }
-      this.deps.publish(change, run.reader)
+      this.deps.publish(change, organizationId)
     }
     if (task) {
       await this.linkHeads(sync, task)
@@ -627,7 +621,7 @@ export class PrSync {
     }
     for (const [number, mergedAt] of merged) {
       for (const scope of task.scopes) {
-        await completeTasksForMergedPullRequest(ANY_ORGANIZATION, scope, number, {
+        await completeTasksForMergedPullRequest(task.organizationId ?? ANY_ORGANIZATION, scope, number, {
           mergedAt,
           isSessionBusy: this.isSessionBusy,
         })
@@ -664,11 +658,16 @@ export class PrSync {
       return hosts.get(scope) ?? null
     }
     const interests = new Map<string, TaskInterest>()
-    const interestFor = (host: CodeHost): TaskInterest => {
-      const key = repoKeyOf(host.repo).toLowerCase()
+    const organizationReader = this.deps.organizationReader
+    const keyOf = (host: CodeHost, organizationId?: string): string => {
+      const repository = repoKeyOf(host.repo).toLowerCase()
+      return organizationReader ? `${repository}\0${organizationId}` : repository
+    }
+    const interestFor = (host: CodeHost, organizationId?: string): TaskInterest => {
+      const key = keyOf(host, organizationId)
       let interest = interests.get(key)
       if (!interest) {
-        interest = { host, scopes: new Set([key]), linked: new Set(), open: new Set(), merged: new Map(), heads: new Map() }
+        interest = { host, organizationId: organizationReader && organizationId, scopes: new Set([repoKeyOf(host.repo).toLowerCase()]), linked: new Set(), open: new Set(), merged: new Map(), heads: new Map() }
         interests.set(key, interest)
       }
       return interest
@@ -676,14 +675,14 @@ export class PrSync {
 
     const ofLiveTasks = await liveTaskSessions()
     const links = [
-      ...await readPrLinkInterests(getDatabase(), ANY_ORGANIZATION),
+      ...await readPrLinkInterests(getDatabase(), ANY_ORGANIZATION, !!organizationReader),
       ...await sessionLinkInterests(ofLiveTasks.sessionIds),
     ]
     for (const link of links) {
       if (!link.isActive || link.state === 'missing') continue
       const host = await hostFor(link.projectScope)
       if (!host) continue
-      const interest = interestFor(host)
+      const interest = interestFor(host, link.organizationId)
       if (link.state !== 'merged') interest.open.add(link.number)
       else if (link.updatedAt) interest.merged.set(link.number, link.updatedAt)
     }
@@ -708,23 +707,28 @@ export class PrSync {
       this.pushHeads.set(key, { head, until: this.now() + PUSH_HEAD_MS })
       return head
     }
-    for (const { projectScope, branch, sessionId } of await this.liveCheckouts(this.now(), ofLiveTasks)) {
+    for (const { organizationId, projectScope, branch, sessionId } of await this.liveCheckouts(this.now(), ofLiveTasks)) {
       if (branch === await defaultBranchFor(projectScope)) continue
       const host = await hostFor(projectScope)
       if (!host) continue
       const head = await headFor(host, projectScope, branch, this.endedTurns.has(sessionId))
       if (!head) continue
-      const heads = interestFor(host).heads
+      const heads = interestFor(host, organizationId).heads
       const owners = heads.get(head.key) ?? { head, sessions: [] }
       owners.sessions.push({ sessionId, branch })
       heads.set(head.key, owners)
     }
     for (const link of links) {
       const host = await hostFor(link.projectScope)
-      const interest = host ? interests.get(repoKeyOf(host.repo).toLowerCase()) : undefined
+      const interest = host ? interests.get(keyOf(host, link.organizationId)) : undefined
       if (!interest) continue
       interest.scopes.add(link.projectScope)
       interest.linked.add(link.number)
+    }
+    if (organizationReader) {
+      for (const [key, { host, organizationId }] of interests) {
+        if (!organizationId || !organizationReader(organizationId, repoKeyOf(host.repo))) interests.delete(key)
+      }
     }
     return interests
   }

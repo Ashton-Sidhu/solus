@@ -94,6 +94,7 @@ const sessionOwnedPrRowSchema = z.object({
 type SessionOwnedPrRow = z.infer<typeof sessionOwnedPrRowSchema>
 
 const prLinkInterestRowSchema = z.object({
+  organization_id: z.string().optional(),
   target_scope: z.string(),
   target_key: z.string(),
   pr_state: pullRequestStateSchema.nullable(),
@@ -123,6 +124,7 @@ export interface PrLinkTarget {
 export type PrLinkState = 'open' | 'closed' | 'merged' | 'missing'
 
 export interface PrLinkInterest extends PrLinkTarget {
+  organizationId?: string
   isActive: boolean
   state: PrLinkState | null
   updatedAt: string | null
@@ -399,9 +401,10 @@ export async function readTasksLinkingTargets(
   })
 }
 
-export async function readPrLinkInterests(db: Db, scope: RecordScope): Promise<PrLinkInterest[]> {
+export async function readPrLinkInterests(db: Db, scope: RecordScope, byOrganization = false): Promise<PrLinkInterest[]> {
+  const organization = byOrganization ? sql`resource_links.organization_id, ` : sql``
   const rows = prLinkInterestRowSchema.array().parse(await db.all(sql`
-    SELECT resource_links.target_scope, resource_links.target_key, MAX(o.state) AS pr_state,
+    SELECT ${organization}resource_links.target_scope, resource_links.target_key, MAX(o.state) AS pr_state,
       MAX(o.updated_at) AS pr_updated_at,
       MAX(CASE WHEN issues.category = 'done' THEN 0 ELSE 1 END) AS active
     FROM ${resourceLinks}
@@ -409,14 +412,14 @@ export async function readPrLinkInterests(db: Db, scope: RecordScope): Promise<P
     ${OBSERVATION_JOIN}
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)}
       AND ${TASK_PR} AND resource_links.target_scope <> ''
-    GROUP BY resource_links.target_scope, resource_links.target_key
+    GROUP BY ${organization}resource_links.target_scope, resource_links.target_key
   `))
   const interests: PrLinkInterest[] = []
   for (const row of rows) {
     const number = Number(row.target_key)
     if (!Number.isSafeInteger(number) || number <= 0) continue
     interests.push({
-      projectScope: row.target_scope, number, isActive: row.active === 1,
+      organizationId: row.organization_id, projectScope: row.target_scope, number, isActive: row.active === 1,
       state: row.pr_state, updatedAt: row.pr_updated_at,
     })
   }
@@ -428,8 +431,9 @@ export async function recordPullRequestObservation(
   scopes: readonly string[],
   number: number,
   pullRequest: PullRequest | null,
+  organizationId?: string,
 ): Promise<void> {
-  const { sessionIds, tasks } = await recordObservation(database(), { repository, number, scopes, pullRequest })
+  const { sessionIds, tasks } = await recordObservation(database(), { repository, number, scopes, pullRequest, organizationId })
   for (const sessionId of sessionIds) emitSessionPullRequestsChanged(sessionId)
   for (const [taskId, organizationIds] of tasks) emitChanged(taskId, [...organizationIds])
 }
