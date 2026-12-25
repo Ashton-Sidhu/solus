@@ -452,8 +452,7 @@
       }
 
       return () => {
-        if (emitTimer) clearTimeout(emitTimer);
-        emitTimer = null;
+        flushPendingEmit();
         if (onDocDragStart)
           document.removeEventListener("dragstart", onDocDragStart);
         if (onDocDragEnd) document.removeEventListener("dragend", onDocDragEnd);
