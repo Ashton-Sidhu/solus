@@ -262,6 +262,10 @@ function branchOfHeadRef(headRef: string): string | null {
 const REPO_ROOT_CACHE_SIZE = 512
 const repoRootCache = new Map<string, string>()
 
+export function forgetRepoRoots(): void {
+  repoRootCache.clear()
+}
+
 export async function resolveRepoRoot(workTree: string): Promise<string | null> {
   const cached = repoRootCache.get(workTree)
   if (cached !== undefined) return cached

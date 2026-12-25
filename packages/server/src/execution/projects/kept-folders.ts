@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { keptFolderIdOf, type KeptFolder, type KeptFolderAddress } from '@solus/contracts/kept-folders'
 import type { Actor } from '../../admission/actor'
 import type { Principal } from '../../admission/principal'
-import { cloneKeptFolder, keepFolder, keptFolderAddressAt, loadKeptFolder, saveKeptFolder, type KeptFolderAccessOf } from '../../git/kept-folder-git'
+import { cloneKeptFolder, ensureOwnRepository, keepFolder, keptFolderAddressAt, loadKeptFolder, saveKeptFolder, type KeptFolderAccessOf } from '../../git/kept-folder-git'
 import { GitUnavailableError } from '../../git/git-availability'
 import { hostIdentity } from '../../host/host-identity'
 import { createLogger } from '../../logger'
@@ -57,6 +57,7 @@ export class KeptFolders {
 
   async keep(principal: Principal, organizationId: string, sharedProjectId: string, path: string): Promise<KeptFolder> {
     const reader = this.readerOf(principal, organizationId)
+    await ensureOwnRepository(path)
     const kept = await this.deps.sharedProjects.createKeptFolder(reader, sharedProjectId, basename(path), keepKeyOf(sharedProjectId, path))
     await keepFolder(path, { organizationId, keptFolderId: kept.id }, this.accessOf(reader, kept.id))
     log.info('kept_folder_kept', { organizationId, sharedProjectId, keptFolderId: kept.id })

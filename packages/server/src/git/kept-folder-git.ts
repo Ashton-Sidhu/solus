@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import {
@@ -9,8 +10,9 @@ import {
   type KeptFolderAccess,
   type KeptFolderAddress,
 } from '@solus/contracts/kept-folders'
+import { checkoutRootOf } from './checkout-root'
 import { runAsync } from './exec'
-import { forgetRepositoryKey } from './git-helpers'
+import { forgetRepoRoots, forgetRepositoryKey } from './git-helpers'
 
 export type KeptFolderAccessOf = (access: 'read' | 'write') => Promise<KeptFolderAccess>
 
@@ -40,8 +42,15 @@ export async function keptFolderAddressAt(path: string): Promise<KeptFolderAddre
   return url ? keptFolderAddressOfRemote(url) : null
 }
 
-async function isRepository(path: string): Promise<boolean> {
-  return git(path, ['rev-parse', '--git-dir']).then(() => true, () => false)
+/** Every command here acts on the whole repository, so a folder inside another repository needs its own. */
+export async function ensureOwnRepository(path: string): Promise<void> {
+  const root = checkoutRootOf(path)
+  if (root === realpathSync.native(path)) return
+  if (root && await git(path, ['ls-files', '--', '.'])) {
+    throw new Error(`This folder is part of the Git repository at ${root}. Add that folder to the project instead.`)
+  }
+  await git(path, ['init', '--quiet', '-b', KEPT_FOLDER_BRANCH])
+  forgetRepoRoots()
 }
 
 async function hasCommit(path: string): Promise<boolean> {
@@ -99,7 +108,7 @@ async function mergeFrom(path: string, ref: string): Promise<KeptFolderSyncResul
 }
 
 export async function keepFolder(path: string, address: KeptFolderAddress, accessOf: KeptFolderAccessOf): Promise<void> {
-  if (!await isRepository(path)) await git(path, ['init', '--quiet', '-b', KEPT_FOLDER_BRANCH])
+  await ensureOwnRepository(path)
   await writeKeptFolderExcludes(path)
   await commitAll(path, 'Keep in Solus')
   const held = await git(path, ['remote', 'get-url', KEPT_FOLDER_REMOTE]).catch(() => null)
@@ -111,7 +120,7 @@ export async function keepFolder(path: string, address: KeptFolderAddress, acces
 
 export async function cloneKeptFolder(path: string, address: KeptFolderAddress, accessOf: KeptFolderAccessOf): Promise<void> {
   await mkdir(path, { recursive: true })
-  if (!await isRepository(path)) await git(path, ['init', '--quiet', '-b', KEPT_FOLDER_BRANCH])
+  await ensureOwnRepository(path)
   await writeKeptFolderExcludes(path)
   if (!await git(path, ['remote', 'get-url', KEPT_FOLDER_REMOTE]).catch(() => null)) {
     await git(path, ['remote', 'add', KEPT_FOLDER_REMOTE, keptFolderRemoteUrl(address)])
@@ -152,7 +161,7 @@ export async function forgetKeptFolderRemote(path: string): Promise<void> {
 }
 
 export async function prepareFolderForPublish(path: string): Promise<void> {
-  if (!await isRepository(path)) await git(path, ['init', '--quiet', '-b', KEPT_FOLDER_BRANCH])
+  await ensureOwnRepository(path)
   await writeKeptFolderExcludes(path)
   if (!await hasCommit(path)) await commitAll(path, 'First commit')
 }
