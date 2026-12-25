@@ -10,16 +10,18 @@ test.describe('Keybindings editor', () => {
     await page.keyboard.press('ControlOrMeta+Comma')
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await settings.getByRole('button', { name: 'Keybindings', exact: true }).click()
-    const settingsSearch = settings.getByRole('textbox', { name: 'Search', exact: true })
+    const settingsSearch = settings.getByRole('textbox', { name: 'Search settings', exact: true })
     const shortcutSearch = settings.getByRole('textbox', { name: 'Search shortcuts', exact: true })
+    const toggleSidebar = settings.getByRole('button', { name: /^Change the shortcut for Toggle sidebar, now / })
+    const newSession = settings.getByRole('button', { name: /^Change the shortcut for New session, now / })
 
     await shortcutSearch.pressSequentially('t')
     await expect(shortcutSearch).toHaveValue('t')
     await shortcutSearch.pressSequentially('oggle sidebar')
     await expect(shortcutSearch).toHaveValue('toggle sidebar')
     await expect(settingsSearch).toHaveValue('')
-    await expect(settings.getByRole('button', { name: 'Rebind Toggle sidebar', exact: true })).toBeVisible()
-    await expect(settings.getByRole('button', { name: 'Rebind New session', exact: true })).toBeHidden()
+    await expect(toggleSidebar).toBeVisible()
+    await expect(newSession).toBeHidden()
 
     await shortcutSearch.press('Escape')
     await expect(shortcutSearch).toBeFocused()
@@ -27,18 +29,18 @@ test.describe('Keybindings editor', () => {
 
     await settingsSearch.fill('toggle sidebar')
     await expect(shortcutSearch).toHaveValue('')
-    await expect(settings.getByRole('button', { name: 'Rebind Toggle sidebar', exact: true })).toBeVisible()
-    await expect(settings.getByRole('button', { name: 'Rebind New session', exact: true })).toBeHidden()
+    await expect(toggleSidebar).toBeVisible()
+    await expect(newSession).toBeHidden()
 
     await shortcutSearch.fill('new session')
     await expect(settingsSearch).toHaveValue('toggle sidebar')
-    await expect(settings.getByRole('button', { name: 'Rebind New session', exact: true })).toBeVisible()
-    await expect(settings.getByRole('button', { name: 'Rebind Toggle sidebar', exact: true })).toBeHidden()
+    await expect(newSession).toBeVisible()
+    await expect(toggleSidebar).toBeHidden()
 
     await shortcutSearch.press('Escape')
     await expect(shortcutSearch).toHaveValue('')
     await expect(settingsSearch).toHaveValue('toggle sidebar')
-    await expect(settings.getByRole('button', { name: 'Rebind Toggle sidebar', exact: true })).toBeVisible()
+    await expect(toggleSidebar).toBeVisible()
   })
 
   test('rebinding and resetting the sidebar shortcut changes the live action and its labels', async ({ page }) => {
