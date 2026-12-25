@@ -110,7 +110,6 @@ export function isSolusApiId(id: string | null | undefined): boolean {
 }
 
 export const grantAccessSchema = z.enum(['owner', 'org-member'])
-export type GrantAccess = z.infer<typeof grantAccessSchema>
 
 export const organizationRoleSchema = z.enum(['owner', 'admin', 'member'])
 export type OrganizationRole = z.infer<typeof organizationRoleSchema>
@@ -126,7 +125,6 @@ export const tokenActorSchema = z.object({
   sub: z.string().min(1),
   host_id: z.string().min(1).optional(),
 })
-export type TokenActor = z.infer<typeof tokenActorSchema>
 
 export const organizationMembershipClaimSchema = z.object({
   id: z.string().min(1),
@@ -286,7 +284,6 @@ export type DirectoryResponse = z.infer<typeof directoryResponseSchema>
 export const enrollmentTicketRequestSchema = z.object({
   organizationId: z.string().min(1).optional(),
 })
-export type EnrollmentTicketRequest = z.infer<typeof enrollmentTicketRequestSchema>
 
 export const enrollmentTicketResponseSchema = z.object({
   ticket: z.string().min(1),
@@ -349,7 +346,6 @@ export type EnrollHostResponse = z.infer<typeof enrollHostResponseSchema>
 export const managedHostLifecycleResponseSchema = z.object({
   lifecycle: managedHostLifecycleSchema.nullable(),
 })
-export type ManagedHostLifecycleResponse = z.infer<typeof managedHostLifecycleResponseSchema>
 
 
 
@@ -403,7 +399,6 @@ export type ManagedHostSpecResponse = z.infer<typeof managedHostSpecResponseSche
 export const managedHostStartRequestSchema = z.object({
   idleTimeoutMinutes: managedHostIdleTimeoutSchema.optional(),
 }).strict()
-export type ManagedHostStartRequest = z.infer<typeof managedHostStartRequestSchema>
 
 export const managedHostSizeSchema = z.object({
   id: z.string().min(1),
@@ -427,7 +422,6 @@ export const HOST_CLOUD_LABEL_MAX_LENGTH = 120
 export const updateHostRequestSchema = z.object({
   label: z.string().trim().min(1).max(HOST_CLOUD_LABEL_MAX_LENGTH),
 }).strict()
-export type UpdateHostRequest = z.infer<typeof updateHostRequestSchema>
 
 export const updateHostResponseSchema = z.object({
   hostId: z.string().min(1),
@@ -669,8 +663,6 @@ export const MACHINE_ADDRESS_ENV = 'SOLUS_MACHINE_ADDRESS'
 export const HOST_ID_ENV = 'SOLUS_HOST_ID'
 
 
-export const DELEGATION_TOKEN_TTL_SECONDS = 8 * 60 * 60
-
 export const hostDelegationTokenRequestSchema = z.object({
   userId: z.string().min(1),
   organizationId: z.string().min(1).optional(),
@@ -679,7 +671,6 @@ export const hostDelegationTokenRequestSchema = z.object({
     'The Solus API, the account plane, or one host.',
   ),
 })
-export type HostDelegationTokenRequest = z.infer<typeof hostDelegationTokenRequestSchema>
 
 export const hostDelegationTokenResponseSchema = z.object({
   accessToken: z.string().min(1),
@@ -692,7 +683,6 @@ export const hostDelegationOrganizationSchema = z.object({
   name: z.string(),
   role: organizationRoleSchema,
 })
-export type HostDelegationOrganization = z.infer<typeof hostDelegationOrganizationSchema>
 
 export const hostDelegationSchema = z.object({
   userId: z.string().min(1),
@@ -761,10 +751,6 @@ export const uplinkStatusSchema = z.object({
 })
 export type UplinkStatus = z.infer<typeof uplinkStatusSchema>
 
-
-export interface UplinkEnrollmentTicket extends EnrollmentTicketResponse {
-  directoryUrl: string
-}
 
 export interface UplinkDirectory {
   directoryUrl: string
