@@ -621,7 +621,8 @@ export class SessionSidebarRows {
     const filter = this.scopedProject?.key ?? null
     const rows: DraftRow[] = []
     for (const draft of this.session.drafts.sessionDrafts.values()) {
-      if (draft.isEmpty || composing.has(draft.id) || !this.showsHost(runHost(draft.run))) continue
+      // `isEmpty` reads the prompt text. Skip the draft being typed first, or each key rebuilds the list.
+      if (composing.has(draft.id) || draft.isEmpty || !this.showsHost(runHost(draft.run))) continue
       const projectKey = environmentProjectKey(this.session.environment.environmentFor(draft.run), draft.run)
       const groupKey = runGroupKey(draft.run, projectKey)
       if (filter && projectKey !== '~' && groupKey !== filter) continue
