@@ -49,10 +49,6 @@ class CodeIntelStore {
     })
   }
 
-  statusFor(serverId: string, root: string): CodeIntelStatus | undefined {
-    return this.statusByRoot.get(statusKey(serverId, root))
-  }
-
   hostStatusFor(serverId: string): CodeIntelStatus | undefined {
     return this.statusByRoot.get(statusKey(serverId, ''))
   }
@@ -140,9 +136,6 @@ class CodeIntelStore {
   async reindex(serverId: string, api: HostApi, ctx: IpcContext, request: CodeIntelReindexRequest): Promise<void> {
     this.ensureWatching()
     const result = await api.codeIntelReindex(ctx, request)
-    if (result.ok && result.status.root) {
-      this.statusByRoot.set(statusKey(serverId, result.status.root), result.status)
-    }
     this.answers.clear()
     this.referencePages.clear()
   }

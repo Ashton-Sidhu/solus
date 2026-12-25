@@ -18,7 +18,6 @@ import { sessionDisplayName } from '../../../../lib/sessionUtils'
 import { attributionName } from '../../../presence/lib/actor-name'
 import { providerMark, type ProviderMarkId } from '../../../insights/lib/provider'
 import { CATEGORY_META, PRIORITY_META, PROVIDER_NAMES } from '../../lib/tasks-api'
-import { linkedPrTitle } from './task-prs'
 
 export const TASK_RAIL_FOLD_MAX = 72 * 16
 
@@ -165,7 +164,6 @@ const LINK_ICONS = new Map<IssueLinkKind, string>([
   ['work', 'M8.2 1.6H4.2a1.4 1.4 0 00-1.4 1.4v8a1.4 1.4 0 001.4 1.4h5.6a1.4 1.4 0 001.4-1.4V4.4zM8.2 1.6v2.8h3M5 7.4h4M5 9.8h2.6'],
   ['plan', 'M2.4 3.6l1.2 1.2 2-2M2.4 8.2l1.2 1.2 2-2M7.6 4h4M7.6 8.6h4'],
   ['automation', 'M7.6 1.8L3.6 7.6h3L6.2 12.2l4.2-6h-3z'],
-  ['pr', 'M4 4.4a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8M4 12.4a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8M10 4.4a1.4 1.4 0 100-2.8 1.4 1.4 0 000 2.8M4 4.4v5.2M10 4.4v1.9a2.4 2.4 0 01-2.4 2.4H5.6'],
 ])
 
 const ARTIFACT_ICON = 'M2.4 3.4a1.4 1.4 0 011.4-1.4h6.4a1.4 1.4 0 011.4 1.4v7.2a1.4 1.4 0 01-1.4 1.4H3.8a1.4 1.4 0 01-1.4-1.4zM2.4 5.4h9.2M4.4 3.9h.01M6 3.9h.01'
@@ -177,7 +175,6 @@ export function isArtifactLink(link: IssueLink): boolean {
 const LINK_KIND_LABELS = new Map<IssueLinkKind, { one: string; many: string }>([
   ['work', { one: 'Doc', many: 'Docs' }],
   ['plan', { one: 'Plan', many: 'Plans' }],
-  ['pr', { one: 'PR', many: 'PRs' }],
   ['automation', { one: 'Automation', many: 'Automations' }],
 ])
 
@@ -193,23 +190,18 @@ export interface LinkRow {
   icon: string
   label: string
   kindLabel: string
-  ref: string
   meta: string
   isArtifact: boolean
 }
 
-export function linkRow(link: IssueLink, livePrTitle?: string): LinkRow {
-  const ref = link.kind === 'pr' ? `#${link.targetKey}` : ''
+export function linkRow(link: IssueLink): LinkRow {
   const artifact = isArtifactLink(link)
   return {
     key: `${link.kind}:${link.targetScope}:${link.targetKey}`,
     link,
     icon: artifact ? ARTIFACT_ICON : LINK_ICONS.get(link.kind) ?? '',
-    label: link.kind === 'pr'
-      ? linkedPrTitle(link, ref, livePrTitle)
-      : link.liveTitle || link.title,
+    label: link.liveTitle || link.title,
     kindLabel: artifact ? 'Artifact' : LINK_KIND_LABELS.get(link.kind)?.one ?? link.kind,
-    ref,
     meta: artifact ? '' : link.liveStatus ?? '',
     isArtifact: artifact,
   }

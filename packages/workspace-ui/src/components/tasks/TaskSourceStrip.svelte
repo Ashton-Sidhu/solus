@@ -86,7 +86,7 @@
           <SourceLogo source={issueSourceProvider(row.source)} />
           <span class="truncate">{row.label}</span>
         </button>
-        {#if note && health !== "ok"}
+        {#if note}
           <button
             type="button"
             class="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-(--warning) hover:bg-[var(--wash-3)] focus-visible:outline-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area"

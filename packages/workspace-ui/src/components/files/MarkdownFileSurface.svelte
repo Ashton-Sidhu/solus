@@ -24,7 +24,6 @@
     mode: MarkdownFileViewMode;
     isReadOnly?: boolean;
     line?: number;
-    revealEpoch?: number;
     onSaveStateChange?: (state: FileSaveState) => void;
   }
 
@@ -40,7 +39,6 @@
     mode,
     isReadOnly = false,
     line,
-    revealEpoch = 0,
     onSaveStateChange,
   }: Props = $props();
 
@@ -198,7 +196,6 @@
         {displayPath}
         contents={renderedContents}
         {line}
-        {revealEpoch}
         {isDark}
         {isReadOnly}
         {onSaveStateChange}

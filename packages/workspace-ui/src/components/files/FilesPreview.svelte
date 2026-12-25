@@ -119,7 +119,6 @@
         filePath={selectedPath}
         displayPath={selectedPath}
         line={selectedLine}
-        {revealEpoch}
         positionKey={selectedPositionKey}
         contents={selectedContents}
         {isReadOnly}
@@ -143,7 +142,6 @@
             filePath={selectedPath}
             displayPath={selectedPath}
             line={selectedLine}
-            {revealEpoch}
             positionKey={selectedPositionKey}
             contents={selectedContents}
             {isReadOnly}

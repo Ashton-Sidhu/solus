@@ -864,7 +864,6 @@
         collapsible
         onCollapse={() => (treeCollapsed = true)}
         onExpand={() => (treeCollapsed = false)}
-        class="tree-pane"
       >
         <aside
           class="flex h-full min-h-48 w-full flex-col border-t border-(--solus-container-border) md:min-h-0 md:border-t-0 md:border-l"
@@ -928,9 +927,6 @@
 {/if}
 
 <style>
-  .tree-pane {
-    transition: flex-grow 180ms cubic-bezier(0.2, 0, 0, 1);
-  }
   .files-tree {
     --trees-bg-override: transparent;
     --trees-fg-override: var(--solus-text-secondary);
@@ -952,9 +948,6 @@
     --trees-scrollbar-gutter-override: 0.1875rem;
     --trees-search-bg-override: var(--solus-input-bg-soft);
     --trees-search-fg-override: var(--solus-text-primary);
-    --trees-status-added-override: var(--solus-status-complete);
-    --trees-status-modified-override: var(--solus-accent);
-    --trees-status-deleted-override: var(--solus-status-error);
   }
 </style>
 

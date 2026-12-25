@@ -307,7 +307,6 @@
     isDark: boolean;
     isReadOnly?: boolean;
     line?: number;
-    revealEpoch?: number;
     onSaveStateChange?: (state: FileSaveState) => void;
     onContentsChange?: (contents: string) => void;
     onContentsSaved?: (contents: string) => void;
@@ -326,7 +325,6 @@
     isDark,
     isReadOnly = false,
     line,
-    revealEpoch = 0,
     onSaveStateChange,
     onContentsChange,
     onContentsSaved,
@@ -630,7 +628,7 @@
   }
 
   function syncLinkedLineRequest() {
-    const nextKey = line ? `${filePath}:${line}:${revealEpoch}` : "";
+    const nextKey = line ? `${filePath}:${line}` : "";
     if (nextKey === linkedLineRequestKey) return;
     linkedLineRequestKey = nextKey;
     linkedLineDismissed = false;
@@ -887,11 +885,6 @@
     });
     untrack(() => syncContainerBackground());
     untrack(() => revealLinkedLine());
-  });
-
-  $effect(() => {
-    if (!fileInstance) return;
-    revealLinkedLine();
   });
 </script>
 

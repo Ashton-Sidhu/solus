@@ -396,7 +396,7 @@ export function createSidebarListMotion(
     }
   }
 
-  const read = (animate: boolean): Pass | null => {
+  const read = (): Pass | null => {
     if (disposed) return null
     const element = scroller()
     bindScroller(element)
@@ -412,7 +412,6 @@ export function createSidebarListMotion(
     const previousOrigin = { top: readOrigin.top - scrolledSinceRead, left: readOrigin.left }
     const band = visibleBand(element, origin)
     const shouldAnimate =
-      animate &&
       !parent.querySelector(':scope > [data-reorder-landing]') &&
       previous !== null &&
       !reducedMotion?.matches &&
@@ -463,15 +462,8 @@ export function createSidebarListMotion(
     return { apply, departures, arrivals }
   }
 
-  const motion: FrameList & { update(animate: boolean): void; scheduleUpdate(): void; dispose(): void } = {
-    read: () => read(true),
-    update(animate: boolean) {
-      if (!animate) {
-        read(false)?.apply(NO_GLIDES)
-        return
-      }
-      runPasses([motion])
-    },
+  const motion: FrameList & { scheduleUpdate(): void; dispose(): void } = {
+    read,
     scheduleUpdate() {
       if (!view || disposed || isFramePending) return
       isFramePending = true

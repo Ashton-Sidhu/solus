@@ -49,32 +49,22 @@ export function withoutTaskSource(config: TaskSourceConfig, sourceKey: string): 
 }
 
 
-export type SourceHealthTone = 'warning' | 'failure'
-
 export interface SourceHealthNote {
   label: string
-  tone: SourceHealthTone
   message: string
 }
 
 const HEALTH_NOTES = {
-  not_connected: { label: 'Not connected', tone: 'failure', message: 'Connect the provider to read this source.' },
-  reconnect: { label: 'Needs sign-in', tone: 'failure', message: 'The connection lacks a permission this source needs.' },
-  no_access: { label: 'No access', tone: 'failure', message: 'Your provider account cannot read this source.' },
-  error: { label: 'Read failed', tone: 'failure', message: 'The provider did not answer the last read.' },
+  not_connected: { label: 'Not connected', message: 'Connect the provider to read this source.' },
+  reconnect: { label: 'Needs sign-in', message: 'The connection lacks a permission this source needs.' },
+  no_access: { label: 'No access', message: 'Your provider account cannot read this source.' },
+  error: { label: 'Read failed', message: 'The provider did not answer the last read.' },
 } satisfies Record<Exclude<IssueSourceHealth, 'ok'>, SourceHealthNote>
 
-export function sourceHealthNote(state: Pick<IssueSourceState, 'health' | 'message' | 'truncated'>): SourceHealthNote | null {
+export function sourceHealthNote(state: Pick<IssueSourceState, 'health' | 'message'>): SourceHealthNote | null {
   if (state.health !== 'ok') {
     const note = HEALTH_NOTES[state.health]
     return state.message ? { ...note, message: state.message } : note
-  }
-  if (state.truncated) {
-    return {
-      label: 'Truncated',
-      tone: 'warning',
-      message: 'This source holds more issues than Solus read. Search reaches the rest.',
-    }
   }
   return null
 }

@@ -1,8 +1,7 @@
 import type { ProjectFolderScan, ProjectRoot } from '@solus/contracts/projects'
-import type { Place } from '@solus/contracts/types'
 import { projectsStore } from '../../../contexts/projects/projects.store.svelte'
 import type { ProjectHost } from '../../../contexts/projects/project-copies.svelte'
-import { heldElsewhereText, rootFor, rootHeldElsewhere, rootRefusal, rootRefusalText, type ProjectRootRefusal } from '@solus/client-core/projects'
+import { heldElsewhereText, rootHeldElsewhere, rootRefusal, rootRefusalText, type ProjectRootRefusal } from '@solus/client-core/projects'
 
 export class RootPickerState {
   private chosenServerId = $state<string | null>(null)
@@ -61,22 +60,12 @@ export class RootPickerState {
     return holder ? heldElsewhereText(root, holder) : null
   }
 
-  get choice(): Place | null {
-    const host = this.host
-    return this.scan && host && !this.refusal && !this.heldElsewhere ? { serverId: host.serverId, path: this.scan.path } : null
-  }
-
-  get chosenRoots(): ProjectRoot[] {
-    const host = this.host
-    return this.scan && this.choice && host?.hostId ? [rootFor(host.hostId, this.scan)] : []
-  }
-
   get problemText(): string | null {
     if (this.error) return this.error
     const refusal = this.refusal
     if (refusal) return rootRefusalText(refusal)
     if (this.heldElsewhere) return this.heldElsewhere
-    return this.choice ? null : 'The host could not read the folder.'
+    return this.scan && this.host ? null : 'The host could not read the folder.'
   }
 
   clear(): void {

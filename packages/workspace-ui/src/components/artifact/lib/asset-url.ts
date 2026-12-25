@@ -62,16 +62,10 @@ export class AssetUrlCache {
       )
       const mint = pending
       this.pendingMints.set(key, mint)
-      void mint.then(
-        () => this.forgetPendingMint(key, mint),
-        () => this.forgetPendingMint(key, mint),
-      )
+      const forget = () => this.pendingMints.delete(key)
+      void mint.then(forget, forget)
     }
     return this.remember(key, request.origin, await pending)
-  }
-
-  private forgetPendingMint(key: string, mint: Promise<AssetCreateUrlResult>): void {
-    if (this.pendingMints.get(key) === mint) this.pendingMints.delete(key)
   }
 
   async find(request: SignedAssetFindRequest): Promise<{ path: string; url: string } | null> {
@@ -89,11 +83,6 @@ export class AssetUrlCache {
     }
     this.entries.set(key, entry)
     return entry
-  }
-
-  clear(): void {
-    this.entries.clear()
-    this.pendingMints.clear()
   }
 }
 

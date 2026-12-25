@@ -14,25 +14,12 @@ import {
   toLocalInputValue,
 } from './automation-format'
 
-export function nextOccurrences(trigger: AutomationTrigger, count: number, from = new Date()): Date[] | null {
-  switch (trigger.type) {
-    case 'manual':
-      return []
-    case 'once': {
-      const at = Date.parse(trigger.runAt)
-      return Number.isFinite(at) && at > from.getTime() ? [new Date(at)] : []
-    }
-    case 'interval': {
-      const ms = Math.max(1, Math.floor(trigger.everyMinutes)) * 60_000
-      return Array.from({ length: count }, (_, i) => new Date(from.getTime() + (i + 1) * ms))
-    }
-    case 'cron': {
-      try {
-        return new Cron(trigger.expr).nextRuns(count, from)
-      } catch {
-        return null
-      }
-    }
+function isValidCron(expr: string): boolean {
+  try {
+    new Cron(expr).nextRuns(1)
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -76,7 +63,7 @@ export class ScheduleDraft {
   readonly cronInvalid = $derived(
     this.kind === 'cron' &&
       this.cronExpr.trim() !== '' &&
-      nextOccurrences({ type: 'cron', expr: this.cronExpr.trim() }, 1) === null,
+      !isValidCron(this.cronExpr.trim()),
   )
 
   build(): AutomationTrigger | { error: string } {
@@ -114,7 +101,7 @@ export class ScheduleDraft {
       case 'cron': {
         const expr = this.cronExpr.trim()
         if (!expr) return { error: 'Enter a cron expression.' }
-        if (nextOccurrences({ type: 'cron', expr }, 1) === null)
+        if (!isValidCron(expr))
           return { error: `Invalid cron expression: "${expr}".` }
         return { type: 'cron', expr }
       }

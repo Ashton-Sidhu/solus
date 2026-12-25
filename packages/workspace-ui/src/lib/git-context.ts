@@ -40,17 +40,8 @@ export function worktreeDisplayName(branch: string): string {
   return name || branch
 }
 
-export function formatBranchDisplayName(branch: string, targetBranch: string, isWorktree: boolean): string {
-  if (!isWorktree && branch === targetBranch) {
-    return capitalizeFirst(branch)
-  }
-
-  if (isWorktree) {
-    const worktreeBranch = removeSolusWorktreeSuffix(worktreeDisplayName(branch))
-    return formatFriendlyBranchName(worktreeBranch)
-  }
-
-  return formatFriendlyBranchName(branch)
+export function formatWorktreeDisplayName(branch: string): string {
+  return formatFriendlyBranchName(removeSolusWorktreeSuffix(worktreeDisplayName(branch)))
 }
 
 export function pickerBranches(branches: readonly BranchRef[], shownApart: ReadonlySet<string>): BranchRef[] {

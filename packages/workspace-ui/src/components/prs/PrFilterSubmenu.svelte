@@ -43,9 +43,7 @@
 <DropdownMenu.SubContent
   class="flex max-h-[min(28rem,calc(var(--bits-dropdown-menu-content-available-height,36rem)-1rem))] flex-col overflow-hidden p-2 {group.searchable
     ? 'w-80'
-    : group.key === 'labels'
-      ? 'w-80'
-      : 'w-72'}"
+    : 'w-72'}"
 >
   {#if group.searchable}
     <div
@@ -101,11 +99,6 @@
           <span class="grid size-5 shrink-0 place-items-center {option.toneClass ?? 'text-muted-foreground'}">
             {#if group.key === "author" && option.value}
               <PrAvatar name={option.label} url={option.avatarUrl} size="size-5 text-[9px]" />
-            {:else if option.color}
-              <span
-                class="size-2.5 rounded-full bg-[color-mix(in_oklch,var(--label-color)_85%,var(--background))] shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--foreground)_14%,transparent)]"
-                style="--label-color: {option.color}"
-              ></span>
             {:else if Icon}
               <Icon size={15} />
             {:else if option.value === ""}

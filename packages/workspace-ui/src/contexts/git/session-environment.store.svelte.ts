@@ -4,7 +4,7 @@ import type { SessionFolder } from '@solus/contracts/projects'
 import { sameHostPath } from '@solus/contracts/host-path'
 import { createAppContext } from '../app/create-app-context'
 import { parseBranchRefs, gitCheckoutFromState, sameGitCheckout, type GitCheckout, type GitProjectRefs, type GitState, type GitStateOptions, type IpcContext, type Place, type RunConfig, type RunLocation, type Session, type WorktreeEntry } from '@solus/contracts/types'
-import { formatBranchDisplayName } from '../../lib/git-context'
+import { formatWorktreeDisplayName } from '../../lib/git-context'
 import type { HostApi } from '@solus/client-core/host-api'
 import { hostKey } from '@solus/client-core/host-key'
 import { serverConnections } from '@solus/client-core/server-connections'
@@ -223,7 +223,7 @@ export class SessionEnvironmentStore {
       checkout,
       kind: isolated ? 'worktree' : 'branch',
       name: pending ? PENDING_WORKTREE_NAME : checkout.branch
-        ? formatBranchDisplayName(checkout.branch, checkout.targetBranch, isolated)
+        ? isolated ? formatWorktreeDisplayName(checkout.branch) : checkout.branch
         : 'Detached HEAD',
       branch: checkout.branch,
       targetBranch: checkout.targetBranch,

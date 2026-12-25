@@ -270,13 +270,6 @@
             >
           </span>
           <span class="flex min-w-0 flex-1 items-center gap-2">
-            {#if row.ref}
-              <span
-                class="shrink-0 tabular-nums text-muted-foreground opacity-60"
-              >
-                {row.ref}
-              </span>
-            {/if}
             <span class="min-w-0 truncate">{row.label}</span>
           </span>
           <span class="w-[92px] shrink-0 whitespace-nowrap text-muted-foreground opacity-70">

@@ -6,7 +6,6 @@ import {
 } from '../../ui/octicons'
 import type { PrStackMembership, PullRequest } from '@solus/contracts/providers'
 import type { PrGuideStatus, ReviewLensJob } from '@solus/contracts/review'
-import { z } from 'zod'
 import {
   absoluteTime,
   compactRelativeTime,
@@ -123,8 +122,6 @@ export const PR_STATUS_OPTIONS: { value: PrStatusKey; label: string }[] = [
 
 export const OPEN_PR_STATUS_KEYS: PrStatusKey[] = ['open', 'draft']
 
-const LEGACY_REVIEWER_LOGIN = z.string()
-
 export function prStatusOf(pr: PullRequest): PrStatusKey {
   if (pr.state === 'merged') return 'merged'
   if (pr.state === 'closed') return 'closed'
@@ -181,12 +178,6 @@ export function prRow(
 ): PrRowSpec {
   const base = pr.baseRef || pr.defaultBranch
   const conflictLabel = hasMergeConflicts(pr) ? base ? `Conflicts with ${base}` : 'Conflicts' : null
-  const reviewers = (pr.requestedReviewers ?? []).map((reviewer) => {
-    const legacyLogin = LEGACY_REVIEWER_LOGIN.safeParse(reviewer)
-    return legacyLogin.success
-      ? personFrom(legacyLogin.data)
-      : personFrom(reviewer.login, undefined, reviewer.avatarUrl)
-  })
   return {
     key,
     ident: `#${pr.number}`,
@@ -203,7 +194,7 @@ export function prRow(
     chips: [...guideChips(pr, ctx), ...lensChips(pr, ctx)],
     meta: '',
     churn: pr.additions + pr.deletions > 0 ? { additions: pr.additions, deletions: pr.deletions } : undefined,
-    people: [personFrom(pr.author, undefined, pr.authorAvatarUrl), ...reviewers],
+    people: [personFrom(pr.author, undefined, pr.authorAvatarUrl)],
     time: compactRelativeTime(pr.updatedAt, now),
     timeTitle: absoluteTime(pr.updatedAt),
   }
