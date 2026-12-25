@@ -9,7 +9,6 @@
     createDesktopAttachments,
   } from "./shell/desktop-attachments.svelte";
 
-  import { untrack } from "svelte";
   import { afterPaint } from "@solus/workspace-ui/lib/after-paint";
   import { Download as DownloadSimpleIcon } from "@lucide/svelte";
   import FatalErrorScene from "@solus/workspace-ui/components/servers/FatalErrorScene.svelte";
@@ -51,13 +50,12 @@
   const TOAST_HOTKEY = ["altKey", "shiftKey", "KeyT"];
   const skipOnboarding = skipsOnboarding(window.location.search, window);
 
-  type WorkspaceLayoutModule =
-    typeof import("@solus/workspace-ui/components/layout/WorkspaceLayout.svelte");
-  type WorkspaceLayoutComponent = WorkspaceLayoutModule["default"];
+  type WorkspaceLayoutComponent =
+    typeof import("@solus/workspace-ui/components/layout/WorkspaceLayout.svelte")["default"];
   interface Props {
-    initialWorkspaceLayout?: WorkspaceLayoutComponent;
+    initialWorkspaceLayout: WorkspaceLayoutComponent;
   }
-  let { initialWorkspaceLayout }: Props = $props();
+  let { initialWorkspaceLayout: WorkspaceLayout }: Props = $props();
 
   const windowCtx = new DesktopWindow();
   const core = createAppCore(windowCtx);
@@ -98,11 +96,6 @@
   serversStore.init();
 
   const sessionRename = $derived(session.ui.sessionRename);
-  let workspaceLayoutComponent = $state.raw<Promise<WorkspaceLayoutModule> | null>(
-    !untrack(() => initialWorkspaceLayout)
-      ? import("@solus/workspace-ui/components/layout/WorkspaceLayout.svelte")
-      : null,
-  );
 
   $effect(() => {
     if (sharesStore.dialog) ui.hasMountedShareDialog = true;
@@ -255,39 +248,12 @@
       style="position:fixed;inset:0;z-index:10010;pointer-events:none"
     ></div>
 
-    {#if initialWorkspaceLayout}
-      {@const WorkspaceLayout = initialWorkspaceLayout}
-      <div class="workspace-shell h-full w-full">
-        <WorkspaceLayout
-          onAttachFile={handleAttachFile}
-          onScreenshot={desktopHandlersAvailable && captureSupport.screenshot ? handleScreenshot : null}
-        />
-      </div>
-    {:else if workspaceLayoutComponent}
-      {#await workspaceLayoutComponent}
-        <div
-          class="workspace-shell grid h-full w-full place-items-center text-xs text-(--solus-text-tertiary)"
-          role="status"
-        >
-          Loading workspace…
-        </div>
-      {:then workspaceLayoutModule}
-        {@const WorkspaceLayout = workspaceLayoutModule.default}
-        <div class="workspace-shell h-full w-full">
-          <WorkspaceLayout
-            onAttachFile={handleAttachFile}
-            onScreenshot={desktopHandlersAvailable && captureSupport.screenshot ? handleScreenshot : null}
-          />
-        </div>
-      {:catch}
-        <div
-          class="workspace-shell grid h-full w-full place-items-center text-xs text-(--solus-status-error)"
-          role="alert"
-        >
-          Couldn’t load the workspace.
-        </div>
-      {/await}
-    {/if}
+    <div class="workspace-shell h-full w-full">
+      <WorkspaceLayout
+        onAttachFile={handleAttachFile}
+        onScreenshot={desktopHandlersAvailable && captureSupport.screenshot ? handleScreenshot : null}
+      />
+    </div>
 
     <LazyDialog
       open={openProjectStore.isBrowsing}
