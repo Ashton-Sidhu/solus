@@ -112,7 +112,6 @@
           {paneId}
           {active}
           spacious
-          showDestination={false}
           tabId={targetTabId}
           {isPrimary}
           readOnly={!!effectiveReadOnlyReason}

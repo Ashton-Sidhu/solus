@@ -57,15 +57,12 @@ export class GitActions {
   actionError = $state<string | null>(null)
   discarding = $state(false)
   syncing = $state(false)
-  synced = $state(false)
-  syncError = $state<string | null>(null)
   prUrl = $state<string | null>(null)
   canCancel = $state(false)
   cancelling = $state(false)
   private activeActionId: string | null = null
   private activeApi: HostApi | null = null
   private activeProgress: ReturnType<typeof toasts.progress> | null = null
-  private syncTimer: ReturnType<typeof setTimeout> | null = null
   private resultTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -263,26 +260,16 @@ export class GitActions {
     const target = this.target()
     if (this.syncing || !target?.gitContext) return
     this.syncing = true
-    this.synced = false
-    this.syncError = null
     const progress = toasts.progress('Syncing with remote…')
     try {
       const result = await this.api().gitSync(target.ctx)
       if (result.success) {
-        this.synced = true
         progress.success('Synced with remote')
-        if (this.syncTimer) clearTimeout(this.syncTimer)
-        this.syncTimer = setTimeout(() => {
-          this.synced = false
-          this.syncTimer = null
-        }, 1800)
       } else {
-        this.syncError = result.error || 'Sync failed'
-        progress.error("Couldn't sync with remote", { description: this.syncError })
+        progress.error("Couldn't sync with remote", { description: result.error || 'Sync failed' })
       }
     } catch (error) {
-      this.syncError = error instanceof Error ? error.message : String(error)
-      progress.error("Couldn't sync with remote", { description: this.syncError })
+      progress.error("Couldn't sync with remote", { description: error instanceof Error ? error.message : String(error) })
     } finally {
       if (target.cwd) {
         await this.environmentStore.refreshEnvironment(this.session, {

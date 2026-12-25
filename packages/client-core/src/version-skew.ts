@@ -1,7 +1,5 @@
-import { z } from 'zod'
 import packageJson from '../../../package.json'
 import { isOlderVersion } from '@solus/contracts/version'
-import { forwardCompatibleArray } from './forward-compat'
 import { HOST_BOOLEAN_CAPABILITY_KEYS, type HostBooleanCapability } from './host-capabilities'
 import type { HostCapabilities } from '@solus/contracts/types'
 
@@ -67,47 +65,4 @@ export function versionSkewNotice(
     ? `Update Solus on ${hostLabel} to use ${gated.join(', ')}.`
     : `Update Solus on ${hostLabel} to match this client.`
   return { direction, clientVersion, serverVersion, remediation }
-}
-
-
-
-const DISMISSALS_KEY = 'solus.versionSkewDismissals.v1'
-
-export function skewDismissalKey(hostId: string, clientVersion: string, serverVersion: string): string {
-  return `${hostId}:${clientVersion}:${serverVersion}`
-}
-
-const dismissalsSchema = forwardCompatibleArray(z.string())
-
-function readDismissals(): string[] {
-  try {
-    const raw = localStorage.getItem(DISMISSALS_KEY)
-    if (!raw) return []
-    const decoded = dismissalsSchema.safeParse(JSON.parse(raw))
-    if (decoded.success) return decoded.data
-  } catch {}
-  try {
-    localStorage.removeItem(DISMISSALS_KEY)
-  } catch {}
-  return []
-}
-
-export function isSkewDismissed(dismissalKey: string): boolean {
-  return readDismissals().includes(dismissalKey)
-}
-
-export function dismissSkew(dismissalKey: string): void {
-  const dismissals = readDismissals()
-  if (dismissals.includes(dismissalKey)) return
-  dismissals.push(dismissalKey)
-  try {
-    localStorage.setItem(DISMISSALS_KEY, JSON.stringify(dismissals))
-  } catch {}
-}
-
-export function forgetSkewDismissals(hostId: string): void {
-  const kept = readDismissals().filter((entry) => !entry.startsWith(`${hostId}:`))
-  try {
-    localStorage.setItem(DISMISSALS_KEY, JSON.stringify(kept))
-  } catch {}
 }

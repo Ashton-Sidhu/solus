@@ -542,12 +542,6 @@
   <DraftMark scene={sidebarSky.current} placement="rail" />
 {/snippet}
 
-{#snippet dragBar()}
-  <div class="drag-bar flex-shrink-0">
-    <div class="page-drag-strip" aria-hidden="true"></div>
-  </div>
-{/snippet}
-
 <div
   class="workspace-body flex flex-1 min-w-0 min-h-0"
   class:is-resizing={isResizingSecondary}
@@ -646,7 +640,6 @@
               class="workspace-column flex h-full min-h-0 min-w-0 flex-col"
               bind:clientWidth={workspaceColumnWidth}
             >
-              {@render dragBar()}
               <div
                 class="conversation-view flex min-h-0 min-w-0 flex-1"
                 {@attach (element) => draftMarkSpan.attachFrame(element)}
@@ -771,7 +764,7 @@
               maxSize={secondaryBounds.max}
               class={`secondary-pane-wrap relative ${
                 closing ? "secondary-pane-wrap--closing" : ""
-              } ${isResizingSecondary ? "is-resizing" : ""}`}
+              }`}
               style={closing ? `width:${secondaryClosingWidth}px` : undefined}
             >
               {#if companions.settled.has(pane.id) || IMMEDIATE_COMPANIONS.has(ref?.name ?? "")}
@@ -847,11 +840,6 @@
     left: 0;
     z-index: 40;
     width: min(20rem, calc(100% - 3rem)) !important;
-  }
-  .drag-bar {
-    height: auto;
-    flex-shrink: 0;
-    position: relative;
   }
   .primary-column,
   :global(.secondary-pane-wrap) {
@@ -978,8 +966,7 @@
   .input-dock:has(:global([data-composer-stash-drawer])) {
     contain: layout;
   }
-  .workspace-body.is-resizing,
-  .is-resizing {
+  .workspace-body.is-resizing {
     user-select: none;
     cursor: col-resize;
   }
@@ -1020,9 +1007,6 @@
     :global(.secondary-pane-wrap) {
       transition: none;
     }
-  }
-  .page-drag-strip {
-    height: 0;
   }
   .mode-hidden {
     display: none !important;

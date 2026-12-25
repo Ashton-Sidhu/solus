@@ -107,7 +107,6 @@
         {paneId}
         {active}
         {spacious}
-        showDestination={false}
         {isPrimary}
         draftId={draft.id}
         run={draft.run}

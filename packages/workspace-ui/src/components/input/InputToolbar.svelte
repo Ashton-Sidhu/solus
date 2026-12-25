@@ -13,7 +13,6 @@
   import RunOnPicker from "../servers/RunOnPicker.svelte";
   import { isRunOnHostLocked, shouldShowRunOnPicker } from "../servers/run-on";
   import SessionChip from "../pickers/SessionChip.svelte";
-  import StatusBarControls from "../layout/StatusBarControls.svelte";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
   import { unsupportedOnHost } from "@solus/client-core/host-capabilities";
   import { hostPolicy } from "@solus/client-core/host-policy";
@@ -25,7 +24,6 @@
   interface Props {
     active: boolean;
     spacious?: boolean;
-    showDestination?: boolean;
     tabId?: string;
     paneId?: string;
     isPrimary?: boolean;
@@ -45,7 +43,6 @@
   let {
     active,
     spacious = false,
-    showDestination = true,
     tabId,
     paneId,
     draftId,
@@ -177,13 +174,7 @@
     />
   {/if}
 
-  <div class="ml-auto flex min-w-0 items-center" inert={suggestsOnly}>
-    <StatusBarControls
-      {active}
-      {showDestination}
-      sourceId={tabId ?? draftId}
-      {isPrimary}
-      {trailingActions}
-    />
+  <div class="relative ml-auto flex min-w-0 items-center gap-2 text-workspace-chrome" inert={suggestsOnly}>
+    {@render trailingActions?.()}
   </div>
 </div>

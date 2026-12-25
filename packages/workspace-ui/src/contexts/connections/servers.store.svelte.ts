@@ -1,10 +1,6 @@
 import { GONE_HOST, hostReadinessCopy, isHostAvailable, type HostReadiness, type HostReadinessState } from '@solus/client-core/host-readiness'
 import type { HostDiagnostics } from '@solus/client-core/host-diagnostics'
 import {
-  dismissSkew,
-  forgetSkewDismissals,
-  isSkewDismissed,
-  skewDismissalKey,
   versionSkewNotice,
   type VersionSkewNotice,
 } from '@solus/client-core/version-skew'
@@ -319,7 +315,6 @@ class ServersStore {
     this.trackConnections(updateAutoDiscovery)
 
     hostCatalog.onForgotten((server) => {
-      forgetSkewDismissals(server.id)
       sendOutbox.forgetHost(server.id)
       sessionListOutbox.forgetHost(server.id)
       taskCommentDrafts.forgetHost(server.id)
@@ -510,15 +505,7 @@ class ServersStore {
   versionSkewNoticeFor(serverId: string): VersionSkewNotice | null {
     const capabilities = serverConnections.cachedCapabilitiesFor(serverId)
     const host = this.hostFor(serverId)
-    const notice = versionSkewNotice(host?.label ?? serverId, capabilities?.version, capabilities)
-    if (!notice) return null
-    const dismissalKey = skewDismissalKey(serverId, notice.clientVersion, notice.serverVersion)
-    return isSkewDismissed(dismissalKey) ? null : notice
-  }
-
-  dismissVersionSkewNotice(serverId: string): void {
-    const notice = this.versionSkewNoticeFor(serverId)
-    if (notice) dismissSkew(skewDismissalKey(serverId, notice.clientVersion, notice.serverVersion))
+    return versionSkewNotice(host?.label ?? serverId, capabilities?.version, capabilities)
   }
 
   async savePairedServer(server: KnownHost, fromHostId: string | null = null): Promise<KnownHost> {

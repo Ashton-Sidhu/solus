@@ -8,11 +8,9 @@ export const PROJECT_FAVICON_SELECTION_TTL_MS = 5 * 60_000
 const PROJECT_FAVICON_STORAGE_PREFIX = 'solus.project-favicon.v1:'
 
 interface FaviconStorage {
-  readonly length: number
   getItem(key: string): string | null
   setItem(key: string, value: string): void
   removeItem(key: string): void
-  key(index: number): string | null
 }
 
 export interface ProjectFaviconRequest {
@@ -74,18 +72,6 @@ export class ProjectFaviconResolver {
         this.pendingByProject.delete(projectKey)
       }
     }
-  }
-
-  clear(): void {
-    this.selectedPathByProject.clear()
-    this.pendingByProject.clear()
-    if (!this.storage) return
-    try {
-      for (let index = this.storage.length - 1; index >= 0; index--) {
-        const key = this.storage.key(index)
-        if (key?.startsWith(PROJECT_FAVICON_STORAGE_PREFIX)) this.storage.removeItem(key)
-      }
-    } catch {}
   }
 
   private async find(

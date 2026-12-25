@@ -115,7 +115,7 @@
     collapseWhenIdle?: boolean;
     readOnlyReason?: string | null;
     idlePlaceholder?: string;
-    leadingActions?: Snippet<[() => void, () => void]>;
+    leadingActions: Snippet<[() => void, () => void]>;
   }
   let {
     active,
@@ -659,7 +659,7 @@
 
 <div
   bind:this={composerRootEl}
-  class="flex flex-col w-full relative {leadingActions ? (spacious ? 'pl-1.5' : 'pl-2.5') : ''}"
+  class="flex flex-col w-full relative {spacious ? 'pl-1.5' : 'pl-2.5'}"
   style="contain:layout"
   oncompositionstart={() => composing = true}
   oncompositionend={() => composing = false}
@@ -792,51 +792,38 @@
     />
   {/if}
 
-  {#if leadingActions}
+  <div
+    class="relative flex w-full flex-col"
+    style:--composer-actions-width="{actionsWidth}px"
+    style:--composer-actions-height="{actionsHeight}px"
+  >
+    <div class="min-w-0 pr-1.5">
+      {@render editor()}
+    </div>
     <div
-      class="relative flex w-full flex-col"
-      style:--composer-actions-width="{actionsWidth}px"
-      style:--composer-actions-height="{actionsHeight}px"
+      data-composer-toolbar
+      class="grid -ml-2.5 {isCollapsed
+        ? 'invisible grid-rows-[0fr]'
+        : 'visible grid-rows-[1fr]'}"
+      inert={isCollapsed || meterFillsRow || waitingToSend}
     >
-      <div class="min-w-0 pr-1.5">
-        {@render editor()}
-      </div>
-      <div
-        data-composer-toolbar
-        class="grid -ml-2.5 {isCollapsed
-          ? 'invisible grid-rows-[0fr]'
-          : 'visible grid-rows-[1fr]'}"
-        inert={isCollapsed || meterFillsRow || waitingToSend}
-      >
-        <div class="min-h-0 overflow-hidden">
-          <div
-            class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height) {meterFillsRow ? 'invisible' : ''}"
-          >
-            {@render leadingActions(openCamera, () => vaultSecrets.openDialog(keyOwnerId))}
-          </div>
+      <div class="min-h-0 overflow-hidden">
+        <div
+          class="flex items-center pr-[calc(var(--composer-actions-width)_+_0.5rem)] min-h-(--composer-actions-height) {meterFillsRow ? 'invisible' : ''}"
+        >
+          {@render leadingActions(openCamera, () => vaultSecrets.openDialog(keyOwnerId))}
         </div>
       </div>
-      <div
-        data-composer-actions
-        bind:clientWidth={actionsWidth}
-        bind:clientHeight={actionsHeight}
-        class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2 {meterFillsRow ? 'left-0' : ''}"
-      >
-        {@render actionButtons()}
-      </div>
     </div>
-  {:else}
-    <div class="flex items-end w-full gap-2">
-      <div class="flex-1 min-w-0">
-        {@render editor()}
-      </div>
-      <div
-        class="flex shrink-0 items-center gap-1 pb-1.5 pointer-coarse:gap-2"
-      >
-        {@render actionButtons()}
-      </div>
+    <div
+      data-composer-actions
+      bind:clientWidth={actionsWidth}
+      bind:clientHeight={actionsHeight}
+      class="absolute bottom-0 right-0 flex shrink-0 items-center justify-end gap-1 pointer-coarse:gap-2 {meterFillsRow ? 'left-0' : ''}"
+    >
+      {@render actionButtons()}
     </div>
-  {/if}
+  </div>
 </div>
 
 {#snippet actionButtons()}

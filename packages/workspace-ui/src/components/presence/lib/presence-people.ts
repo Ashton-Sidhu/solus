@@ -11,7 +11,6 @@ export interface PresencePerson {
   deviceCount: number
   focus?: PresenceFocus
   activity?: SessionActivity
-  clientIds: string[]
 }
 
 type AnyParticipant = PresenceParticipant & Partial<Pick<SessionParticipant, 'isComposing'>> & Partial<Pick<HostParticipant, 'focus' | 'activity' | 'isEditing'>>
@@ -28,7 +27,6 @@ export function personOf(user: User): PresencePerson {
     isComposing: false,
     isEditing: false,
     deviceCount: 1,
-    clientIds: [],
   }
 }
 
@@ -40,7 +38,6 @@ export function peopleFrom(participants: readonly AnyParticipant[], options: Peo
     const existing = byUser.get(key)
     if (existing) {
       existing.deviceCount += 1
-      existing.clientIds.push(participant.clientId)
       if (participant.isComposing) existing.isComposing = true
       if (participant.isEditing) existing.isEditing = true
       continue
@@ -48,7 +45,6 @@ export function peopleFrom(participants: readonly AnyParticipant[], options: Peo
     const person = personOf(participant.user)
     person.isComposing = participant.isComposing === true
     person.isEditing = participant.isEditing === true
-    person.clientIds.push(participant.clientId)
     if (participant.focus) person.focus = participant.focus
     if (participant.activity) person.activity = participant.activity
     byUser.set(key, person)
@@ -56,20 +52,10 @@ export function peopleFrom(participants: readonly AnyParticipant[], options: Peo
   return [...byUser.values()]
 }
 
-export function peopleFocusedOn(people: readonly PresencePerson[], focus: PresenceFocus): PresencePerson[] {
-  return people.filter((person) => person.focus && sameFocus(person.focus, focus))
-}
-
 export function activeTurnAuthorOf(people: readonly PresencePerson[]): string | null {
   for (const person of people) {
     if (person.activity) return person.activity.activeTurn ? userKey(person.activity.activeTurn.author.id) : null
   }
-  return null
-}
-
-export function activityWords(activity: SessionActivity | undefined): string | null {
-  if (activity?.state === 'running') return 'agent running'
-  if (activity?.state === 'waiting') return 'waiting for input'
   return null
 }
 
