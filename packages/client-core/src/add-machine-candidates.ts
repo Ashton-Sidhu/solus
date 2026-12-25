@@ -27,7 +27,7 @@ export interface AddMachineCandidate {
   key: string
   label: string
   detail: string
-  way: AddMachineWay
+  way: Exclude<AddMachineWay, 'approve'>
   minted: boolean
   url?: string
   sshTarget?: string

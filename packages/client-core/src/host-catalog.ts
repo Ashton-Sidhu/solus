@@ -55,7 +55,6 @@ export class HostCatalog {
   private listRead: { source: HostListSource; generation: number; promise: Promise<void> } | null = null
   private directory: DirectoryAnswer | null = null
   private directoryStateValue: AnswerState = 'loading'
-  private directorySignedInValue: boolean | null = null
   private directoryRead: Promise<void> | null = null
   private readonly learned = new Map<string, LearnedFacts>()
   private deviceHostId: string | null = null
@@ -178,10 +177,6 @@ export class HostCatalog {
     return this.directoryStateValue
   }
 
-  directorySignedIn(): boolean | null {
-    return this.directorySignedInValue
-  }
-
   listSourceKey(): string | null {
     return this.source?.key ?? null
   }
@@ -283,7 +278,6 @@ export class HostCatalog {
     await this.load()
     const reader = this.options.directory?.() ?? null
     const directory = reader ? await (this.options.startupDirectory?.() ?? reader.listDirectory()).catch(() => null) : null
-    this.directorySignedInValue = !!directory
     if (!directory && reader && !reader.isSignedOut()) {
       if (this.directoryStateValue === 'loading') this.directoryStateValue = 'failed'
       this.rejoin()

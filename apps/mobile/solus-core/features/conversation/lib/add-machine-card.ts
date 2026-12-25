@@ -42,7 +42,6 @@ export function reachableMachines(known: readonly KnownMachine[], sessionHostId:
 export function wayLabel(candidate: Pick<AddMachineCandidate, 'way' | 'minted' | 'sshTarget'>): string {
   if (candidate.minted) return 'From this device'
   if (candidate.way === 'ssh') return 'SSH'
-  if (candidate.way === 'approve') return 'Needs approval'
   return candidate.sshTarget ? '' : 'Code if it asks'
 }
 

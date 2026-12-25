@@ -28,7 +28,6 @@
     hosts,
     serversStore,
   } from "@solus/workspace-ui/contexts";
-  import { toasts } from "@solus/workspace-ui/lib/toasts";
   import { browserStore } from "@solus/workspace-ui/contexts/browser/browser.store.svelte";
   import { followDeviceRequests } from "@solus/workspace-ui/contexts/devices/device-feature";
   import { revealBrowserSurface } from "@solus/workspace-ui/components/browser/lib/surface-reveal";
