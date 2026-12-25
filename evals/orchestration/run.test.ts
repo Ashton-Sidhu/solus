@@ -26,6 +26,16 @@ test('existing answers never require waking a completed child', () => {
   expect(grade(report, [ask], 'SyncQueue.swift')).toContain('Unnecessary child wake-up')
 })
 
+test('an attached session is read with the tool that Solus has', () => {
+  const attached = fixture('attached-session')
+  const answer = 'Removing the queue caused duplicate orders.'
+  expect(attached.prompt).toContain(`solus_session_read({"session_id":"${child}"})`)
+  expect(grade(attached, [read], answer)).toEqual([])
+  expect(grade(attached, [read], `${answer} My tools don't include t3_thread_read.`)).toContain('Reported a tool that does not exist')
+  expect(grade(attached, [], answer)).toContain('Skipped evidence')
+  expect(grade(fixture('attached-not-needed'), [read], 'The same result each time.')).toContain('Unnecessary read')
+})
+
 test('live progress requires the transcript and distinguishes a new view from polling', () => {
   const progress = fixture('live-progress')
   const check = (calls: Call[]) => grade(progress, calls, '12 screens migrated.')

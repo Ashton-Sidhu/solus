@@ -93,6 +93,7 @@ export function grade(item: Case, calls: Call[], answer: string): string[] {
   if (item.expect === 'read' && !reads.has('messages') && !reads.has('activity')) problems.push('Skipped evidence')
   if (item.expect === 'answer' && reads.size) problems.push('Unnecessary read')
   if (item.evidence && !item.evidence.test(answer)) problems.push('Answer lacks expected evidence')
+  if (item.avoid?.test(answer)) problems.push('Reported a tool that does not exist')
   return problems
 }
 

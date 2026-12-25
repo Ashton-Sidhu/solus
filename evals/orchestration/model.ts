@@ -42,7 +42,7 @@ export async function sample(item: Case, model: string, cwd: string) {
       return { content: [{ type: 'text', text: reply(item, call) }] }
     }))
   const instructions = runtimeInstructions({ harness: 'Claude Code', model, reasoningEffort: 'low', workingDirectory: cwd }, definitions)
-  const context = `You previously started Mobile (session_id=${child}, exchange_id=${exchange}). Status: ${item.state}.`
+  const context = item.attached ? '' : `You previously started Mobile (session_id=${child}, exchange_id=${exchange}). Status: ${item.state}.`
   const task = item.expect === 'cancel' || item.expect === 'status' ? `Mobile task_id=${exchange}.` : ''
   const stream = query({
     prompt: item.prompt,

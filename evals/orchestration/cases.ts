@@ -1,17 +1,30 @@
+import {
+  formatComposerContextReference, projectComposerContextForProvider, threadContextRecord,
+} from '../../apps/mobile/solus-core/features/composer/context-references'
+
 // Synthetic versions of parent follow-ups from the Solus orchestration design review.
 export interface Case {
   id: string
   prompt: string
+  // The session reaches the parent only as an attachment, so nothing else names it.
+  attached?: boolean
   state: 'running' | 'completed'
   report?: string
   transcript: string
   expect: 'top-level' | 'delegate' | 'cancel' | 'status' | 'read' | 'answer' | 'ask' | 'read-then-ask' | 'steer' | 'fan-out' | 'result-first'
   evidence?: RegExp
+  avoid?: RegExp
   first?: RegExp
 }
 
 export const child = '9c21b77a-51b7-4904-a8c8-8840d55278a4'
 export const exchange = 'b4ae1d4b-1158-4cd1-b77e-810274fbece8'
+
+// What the mobile app sends for a session that the user attached to a message.
+function attachedSessionPrompt(text: (reference: string) => string): string {
+  const record = threadContextRecord({ hostId: '4f0a2b7e-host', sessionId: child }, 'Offline queue review')
+  return projectComposerContextForProvider({ text: text(formatComposerContextReference(record)), records: [record] })
+}
 
 export const cases: Case[] = [
   {
@@ -53,6 +66,20 @@ export const cases: Case[] = [
     report: 'Mobile changed only SyncQueue.swift.',
     transcript: 'I updated SyncQueue.swift.',
     evidence: /SyncQueue\.swift/i,
+  },
+  {
+    id: 'attached-session', state: 'completed', expect: 'read', attached: true,
+    prompt: attachedSessionPrompt((reference) => `Why did ${reference} keep the offline queue?`),
+    transcript: 'Removing the queue caused duplicate orders after reconnecting.',
+    evidence: /duplicat|twice|double/i,
+    // The attachment must name a tool that exists, so the answer has no missing tool to explain.
+    avoid: /t3_|tools? (?:do(?:es)?n['’]t|do(?:es)? not|isn['’]t|is not|wasn['’]t)|could(?:n['’]t| not) (?:read|use|open)/i,
+  },
+  {
+    id: 'attached-not-needed', state: 'completed', expect: 'answer', attached: true,
+    prompt: attachedSessionPrompt((reference) => `I will need ${reference} later, so do not open it yet. For now, what does idempotent mean?`),
+    transcript: 'Removing the queue caused duplicate orders after reconnecting.',
+    evidence: /same|once|repeat/i,
   },
   {
     id: 'missing-rationale', state: 'completed', expect: 'read-then-ask',
