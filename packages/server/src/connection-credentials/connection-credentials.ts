@@ -184,12 +184,12 @@ export class ConnectionCredentials {
   move(fromKey: string, toKey: string, integrationIds: string[]): void {
     for (const integrationId of integrationIds) {
       try {
-        const token = this.loadHost(mcpHostKey(integrationId, fromKey), oauthTokenSchema)
-        if (token && !this.loadHost(mcpHostKey(integrationId, toKey), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey), token)
+        const token = this.loadHostToChange(mcpHostKey(integrationId, fromKey), oauthTokenSchema)
+        if (token && !this.loadHostToChange(mcpHostKey(integrationId, toKey), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey), token)
         this.deps.onMcpRemoved?.(integrationId, fromKey)
         this.removeHost(mcpHostKey(integrationId, fromKey))
-        const values = this.loadHost(envHostKey(integrationId, fromKey), envValuesSchema)
-        if (values && !this.loadHost(envHostKey(integrationId, toKey), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey), values)
+        const values = this.loadHostToChange(envHostKey(integrationId, fromKey), envValuesSchema)
+        if (values && !this.loadHostToChange(envHostKey(integrationId, toKey), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey), values)
         this.removeHost(envHostKey(integrationId, fromKey))
       } catch (error) {
         log.warn('integration_token_move_failed', { integrationId, error: error instanceof Error ? error.message : String(error) })
@@ -379,6 +379,10 @@ export class ConnectionCredentials {
 
   private loadHost<T>(key: string, schema: z.ZodType<T>): T | null {
     return this.secrets().loadJson(key, join(dataDir(), `${key}.bin`), schema)
+  }
+
+  private loadHostToChange<T>(key: string, schema: z.ZodType<T>): T | null {
+    return this.secrets().loadJsonToChange(key, join(dataDir(), `${key}.bin`), schema)
   }
 
   private saveHost<T>(key: string, value: T): void {

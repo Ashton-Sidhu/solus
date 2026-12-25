@@ -32,7 +32,7 @@ export function loadDelegation(deviceId: string): GithubDelegatedCredential | nu
 export function saveDelegation(deviceId: string, credential: GithubDelegatedCredential): void {
   const store = secretStore()
   if (!store.canSave()) throw new EncryptionUnavailableError()
-  const delegations = store.loadJson(
+  const delegations = store.loadJsonToChange(
     DELEGATIONS_KEY,
     delegationsFile(),
     delegationsSchema,
@@ -44,7 +44,7 @@ export function saveDelegation(deviceId: string, credential: GithubDelegatedCred
 export function clearDelegation(deviceId: string): void {
   try {
     const store = secretStore()
-    const delegations = store.loadJson(
+    const delegations = store.loadJsonToChange(
       DELEGATIONS_KEY,
       delegationsFile(),
       delegationsSchema,

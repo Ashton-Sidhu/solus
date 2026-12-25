@@ -224,8 +224,8 @@ export class UplinkLinkManager {
   }
 
   private adoptWebhookFacts(remote: HostLinkResponse): void {
-    const tokens = this.loadTokens()
-    if (remote.forwarderSecret && remote.forwarderSecret !== tokens?.forwarderSecret) {
+    if (remote.forwarderSecret && remote.forwarderSecret !== this.loadTokens()?.forwarderSecret) {
+      const tokens = secretStore().loadJsonToChange(TOKENS_KEY, tokensElectronPath(), tokensSchema)
       secretStore().saveJson(TOKENS_KEY, tokensElectronPath(), { ...tokens, forwarderSecret: remote.forwarderSecret })
     }
     if (this.persisted && remote.holdWebhooks !== undefined && remote.holdWebhooks !== this.persisted.holdWebhooks) {

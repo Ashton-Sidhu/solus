@@ -81,7 +81,7 @@ export async function resolveAppSecrets(appId: string, names: string[]): Promise
 
 export function writeAppSecret(appId: string, name: string, binding: AppSecretBinding | null): void {
   if (source) throw new Error('A deployment gets its secrets from its env vars. Set the secret in Solus.')
-  const secrets = readAppSecretBindings(appId)
+  const secrets = secretStore().loadJsonToChange(keyOf(appId), electronPath(appId), storedSecretsSchema) ?? {}
   if (binding === null) delete secrets[name]
   else secrets[name] = binding
   if (Object.keys(secrets).length === 0) secretStore().remove(keyOf(appId), electronPath(appId))

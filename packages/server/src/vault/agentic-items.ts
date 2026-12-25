@@ -33,7 +33,7 @@ function hostToken(code: string): Buffer {
   const id = 'av-owner-' + createHash('sha256').update(code).digest('hex').slice(0, 24)
   const file = join(dataDir(), id + '.bin')
   const schema = z.string().regex(/^[a-f0-9]{64}$/)
-  const stored = secretStore().loadJson(id, file, schema)
+  const stored = secretStore().loadJsonToChange(id, file, schema)
   if (stored) return Buffer.from(stored, 'hex')
   const token = randomBytes(32)
   secretStore().saveJson(id, file, token.toString('hex'))

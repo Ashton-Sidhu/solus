@@ -135,7 +135,11 @@ function remove(key: string): void {
 }
 
 export const hostIntegrationClients: IntegrationClients = {
-  client: (integrationId, issuer) => load(clientKey(integrationId, issuer), oauthClientSchema),
+  // A failed read throws. As "no client" it would register another one over this one, or renew a sign-in without its secret, which ends it.
+  client: (integrationId, issuer) => {
+    const key = clientKey(integrationId, issuer)
+    return secretStore().loadJsonToChange(key, join(dataDir(), `${key}.bin`), oauthClientSchema)
+  },
   saveClient: (integrationId, issuer, client) => {
     const previous = load(issuerKey(integrationId), z.string())
     if (previous && previous !== issuer) remove(clientKey(integrationId, previous))

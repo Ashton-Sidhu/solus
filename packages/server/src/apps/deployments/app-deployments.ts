@@ -238,7 +238,7 @@ export class AppDeployments implements AppLifecyclePart {
     const asked = appPublishRequestSchema.parse(input)
     const { app, push, secrets } = await this.apps.published(authority, asked.appId, versionNumber)
     const existing = await this.record(app.id)
-    const stored = existing ? this.secretsOf(app.id) : null
+    const stored = existing ? secretStore().loadJsonToChange(`app-deployment-${app.id}`, this.secretsPath(app.id), storedSecretsSchema) : null
     const request = publishChoices(asked, existing)
     const host = request.hostId === null ? null : await this.connectedHost(request)
     if (host) Object.assign(request, { hostId: host.id, hostLabel: host.label })

@@ -6,33 +6,77 @@ import { join } from 'path'
 import type { z } from 'zod'
 import { KEYRING_TEXT_MAX_BYTES, keyringAnswers, keyringNamed, keyringService, systemKeyringName, type Keyring, type KeyringName } from './keyring'
 import { dataDir } from './paths'
+import { replaceFile } from './replace-file'
 import { platformServices, type PlatformSafeStorage } from './services'
 
+/** A secret is saved but cannot be read now: the key store is locked or slow, or its file gave an error. */
+export class SecretUnreadableError extends Error {
+  constructor(cause: unknown) {
+    super('Solus could not read the secrets saved on this host, so it did not change them. Unlock the system keyring, then try again.', { cause })
+    this.name = 'SecretUnreadableError'
+  }
+}
+
 export interface SecretStore {
+  /** Null when nothing is saved, and also when the secret cannot be read now. */
   loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null
+  /**
+   * For a caller that saves the secret again with a part of it changed. It
+   * throws `SecretUnreadableError` when the secret cannot be read now, because
+   * a save after that would erase the other parts.
+   */
+  loadJsonToChange<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null
   saveJson<T>(key: string, electronPath: string, value: T): void
   remove(key: string, electronPath: string): void
   canSave(): boolean
 }
 
+function readSecretFile(path: string): Buffer | null {
+  try {
+    return readFileSync(path)
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+    throw new SecretUnreadableError(error)
+  }
+}
+
+function parseSecret<T>(text: string, schema: z.ZodType<T>): T | null {
+  try {
+    return schema.safeParse(JSON.parse(text)).data ?? null
+  } catch {
+    return null
+  }
+}
+
 class ElectronSecretStore implements SecretStore {
   constructor(private readonly safeStorage: PlatformSafeStorage) {}
 
-  loadJson<T>(_key: string, electronPath: string, schema: z.ZodType<T>): T | null {
-    if (!existsSync(electronPath)) return null
+  loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
     try {
-      const encrypted = readFileSync(electronPath)
-      const parsed = schema.safeParse(JSON.parse(this.safeStorage.decryptString(encrypted)))
-      return parsed.success ? parsed.data : null
+      return this.loadJsonToChange(key, electronPath, schema)
     } catch {
       return null
     }
   }
 
+  loadJsonToChange<T>(_key: string, electronPath: string, schema: z.ZodType<T>): T | null {
+    const encrypted = readSecretFile(electronPath)
+    if (!encrypted) return null
+    let text: string
+    try {
+      text = this.safeStorage.decryptString(encrypted)
+    } catch (error) {
+      if (!this.canSave()) throw new SecretUnreadableError(error)
+      // The key works, so no later read can open this file.
+      return null
+    }
+    return parseSecret(text, schema)
+  }
+
   saveJson<T>(_key: string, electronPath: string, value: T): void {
     if (!this.canSave()) throw new Error('Secure storage is unavailable.')
     const encrypted = this.safeStorage.encryptString(JSON.stringify(value))
-    writeFileSync(electronPath, encrypted, { mode: 0o600 })
+    replaceFile(electronPath, encrypted)
   }
 
   remove(_key: string, electronPath: string): void {
@@ -70,20 +114,20 @@ export class FileSecretStore implements SecretStore {
     mkdirSync(dir, { recursive: true, mode: 0o700 })
     chmodSync(dir, 0o700)
     if (isNew) this.restrictFolder?.(dir)
-    const path = this.pathOf(name)
-    writeFileSync(path, data, { mode: 0o600, flush: true })
-    chmodSync(path, 0o600)
+    replaceFile(this.pathOf(name), data)
   }
 
-  loadJson<T>(key: string, _electronPath: string, schema: z.ZodType<T>): T | null {
-    const path = this.fileFor(key)
-    if (!existsSync(path)) return null
+  loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
     try {
-      const parsed = schema.safeParse(JSON.parse(readFileSync(path, 'utf8')))
-      return parsed.success ? parsed.data : null
+      return this.loadJsonToChange(key, electronPath, schema)
     } catch {
       return null
     }
+  }
+
+  loadJsonToChange<T>(key: string, _electronPath: string, schema: z.ZodType<T>): T | null {
+    const stored = readSecretFile(this.fileFor(key))
+    return stored && parseSecret(stored.toString('utf8'), schema)
   }
 
   saveJson<T>(key: string, _electronPath: string, value: T): void {
@@ -139,24 +183,29 @@ export class KeyringSecretStore implements SecretStore {
   constructor(private readonly keyring: Keyring, private readonly files: FileSecretStore) {}
 
   loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
-    let text: string | null
     try {
-      text = this.textOf(key, this.keyring.read(key))
+      return this.loadJsonToChange(key, electronPath, schema)
     } catch {
-      text = null
+      return this.files.loadJson(key, electronPath, schema)
     }
-    if (text === null) return this.files.loadJson(key, electronPath, schema)
+  }
+
+  loadJsonToChange<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
+    const text = this.textOf(key, this.entryOf(key))
+    return text === null ? this.files.loadJsonToChange(key, electronPath, schema) : parseSecret(text, schema)
+  }
+
+  private entryOf(key: string): string | null {
     try {
-      const parsed = schema.safeParse(JSON.parse(text))
-      return parsed.success ? parsed.data : null
-    } catch {
-      return null
+      return this.keyring.read(key)
+    } catch (error) {
+      throw new SecretUnreadableError(error)
     }
   }
 
   saveJson<T>(key: string, electronPath: string, value: T): void {
     const text = JSON.stringify(value)
-    const held = this.keyring.read(key)
+    const held = this.entryOf(key)
     if (Buffer.byteLength(text) <= KEYRING_TEXT_MAX_BYTES) this.keyring.write(key, text)
     else this.saveSealed(key, text)
     this.removeSealedFile(key, held)
@@ -165,7 +214,14 @@ export class KeyringSecretStore implements SecretStore {
 
   private textOf(key: string, entry: string | null): string | null {
     const file = sealedFileOf(key, entry)
-    return file ? unseal(readFileSync(this.files.pathOf(file.name)), file.sealKey) : entry
+    if (!file) return entry
+    const sealed = readSecretFile(this.files.pathOf(file.name))
+    try {
+      return sealed && unseal(sealed, file.sealKey)
+    } catch {
+      // The cipher refuses a changed file always, so no later read can open it.
+      return null
+    }
   }
 
   private saveSealed(key: string, text: string): void {
@@ -181,7 +237,7 @@ export class KeyringSecretStore implements SecretStore {
   }
 
   remove(key: string, electronPath: string): void {
-    const held = this.keyring.read(key)
+    const held = this.entryOf(key)
     this.keyring.remove(key)
     this.removeSealedFile(key, held)
     this.files.remove(key, electronPath)

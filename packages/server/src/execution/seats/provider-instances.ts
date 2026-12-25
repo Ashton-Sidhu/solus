@@ -51,6 +51,12 @@ export class ProviderInstances {
     return stored ? withBuiltIns(stored) : defaults()
   }
 
+  private readToChange(personKey: string): StoredInstances {
+    const location = this.location(personKey)
+    const stored = this.deps.secrets.loadJsonToChange(location.key, location.path, storedSchema)
+    return stored ? withBuiltIns(stored) : defaults()
+  }
+
   private save(personKey: string, value: StoredInstances): void {
     if (!this.deps.secrets.canSave()) throw new Error('Secure storage is unavailable. Provider settings were not saved.')
     mkdirSync(this.deps.root, { recursive: true, mode: 0o700 })
@@ -77,7 +83,7 @@ export class ProviderInstances {
   }
 
   approveCodexTool(personKey: string, approval: CodexToolApproval): void {
-    const state = this.read(personKey)
+    const state = this.readToChange(personKey)
     if (!state.instances.some((instance) => instance.provider === 'codex' && instance.id === approval.instanceId)) {
       throw new Error('This Codex instance is no longer available.')
     }
@@ -92,7 +98,7 @@ export class ProviderInstances {
 
   write(personKey: string, input: ProviderInstancesWrite): ProviderInstancesSnapshot {
     const request = providerInstancesWriteSchema.parse(input)
-    const state = this.read(personKey)
+    const state = this.readToChange(personKey)
     if (state.revision !== request.expectedRevision) throw new Error('Provider settings changed on another client. Reload, then try again.')
     const change = request.change
     if (change.kind === 'save') {
@@ -165,7 +171,7 @@ export class ProviderInstances {
   }
 
   authenticationChanged(personKey: string, instanceId: string): void {
-    const state = this.read(personKey)
+    const state = this.readToChange(personKey)
     if (!state.instances.some((instance) => instance.id === instanceId)) return
     state.authEpochs[instanceId] = (state.authEpochs[instanceId] ?? 0) + 1
     state.revision++
@@ -173,7 +179,7 @@ export class ProviderInstances {
   }
 
   recordThreadHome(personKey: string, provider: InstanceProvider, threadId: string, instanceId: string, home: string): void {
-    const state = this.read(personKey)
+    const state = this.readToChange(personKey)
     if (!state.instances.some((instance) => instance.id === instanceId && instance.provider === provider)) throw new Error('This provider instance is unavailable.')
     const key = `${provider}:${threadId}`
     if (state.threadHomes[key]?.instanceId === instanceId && state.threadHomes[key]?.home === home) return
@@ -186,7 +192,7 @@ export class ProviderInstances {
   }
 
   forRun(personKey: string, provider: InstanceProvider, sessionId?: string, continuation = false, projectRoot?: string, bind = true) {
-    const state = this.read(personKey)
+    const state = this.readToChange(personKey)
     const bindingKey = sessionId ? `${provider}:${sessionId}` : null
     const project = providerProjectOverride(state.projects, projectRoot)
     const instanceId = bindingKey && state.bindings[bindingKey] || (continuation ? provider : project?.selected[provider] ?? state.selected[provider] ?? provider)

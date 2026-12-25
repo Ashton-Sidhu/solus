@@ -99,10 +99,16 @@ export class LibsecretKeyring implements Keyring {
 
   read(account: string): string | null {
     const result = spawnSync(this.command, ['lookup', 'service', this.service, 'account', checkedAccount(account)], { encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS })
-    // `lookup` exits 1 with no output when there is no such item.
-    if (result.status === 1 && !result.stdout && !result.stderr) return null
+    // `lookup` exits 1 with no output when there is no such item, and also when the person closes the unlock prompt.
+    if (result.status === 1 && !result.stdout && !result.stderr && !this.holds(account)) return null
     if (result.status !== 0) throw new Error('The Secret Service did not answer.')
     return decode(result.stdout)
+  }
+
+  /** `search` lists a locked item too. It exits 0 with no output when there is no such item. */
+  private holds(account: string): boolean {
+    const result = spawnSync(this.command, ['search', 'service', this.service, 'account', checkedAccount(account)], { encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS })
+    return result.status !== 0 || result.stdout !== ''
   }
 
   write(account: string, text: string): void {

@@ -102,7 +102,7 @@ export function saveHostConnection(
   const old = findHostRecord(listing.hostId)
   if (old?.forgotten && connection.kind === 'introduction') throw new Error(`${listing.label} was forgotten on this host.`)
   const { key, path } = credentialLocation(listing.hostId)
-  const credentials = secretStore().loadJson(key, path, credentialsSchema) ?? {}
+  const credentials = secretStore().loadJsonToChange(key, path, credentialsSchema) ?? {}
   credentials[connection.kind] = connection.token
   secretStore().saveJson(key, path, credentials)
   const record: HostRecord = old ?? { listing, forgotten: false }
@@ -124,14 +124,14 @@ export function saveHostConnection(
 export function removeHostConnection(hostId: string, kind: keyof HostCredentials): void {
   const record = findHostRecord(hostId)
   if (!record) return
+  clearHostCredential(hostId, kind)
   delete record[kind]
   saveHostRecord(record)
-  clearHostCredential(hostId, kind)
 }
 
 export function clearHostCredential(hostId: string, kind: keyof HostCredentials): void {
   const { key, path } = credentialLocation(hostId)
-  const credentials = secretStore().loadJson(key, path, credentialsSchema) ?? {}
+  const credentials = secretStore().loadJsonToChange(key, path, credentialsSchema) ?? {}
   delete credentials[kind]
   secretStore().saveJson(key, path, credentials)
 }
