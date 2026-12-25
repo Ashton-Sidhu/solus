@@ -277,7 +277,7 @@ function loadGuestApp(): Promise<typeof import('./GuestApp.svelte')> {
 
 async function openShareLink(link: GuestLink): Promise<void> {
   const state = webSession?.state()
-  const signedIn = webSession && state?.kind === 'signed-in' ? { account: webSession, name: state.identity.name || state.identity.email, userId: state.identity.sub } : null
+  const signedIn = webSession && state?.kind === 'signed-in' ? { account: webSession, name: state.identity.name || state.identity.email } : null
   const token = signedIn ? await signedIn.account.accessToken({ kind: 'api' }) : null
   const opening = shareLinkOpening(await resolveShareLink(location.origin, link.secret, token), link, location.origin)
   if (opening.kind !== 'member') {
@@ -288,11 +288,9 @@ async function openShareLink(link: GuestLink): Promise<void> {
   void bootFromCatalog({ firstServerId: null, runnerHostId: opening.runnerHostId, opensResource: true })
 }
 
-async function bootGuest(link: GuestLink, opening: GuestOpening, signedIn: { name: string; userId: string } | null): Promise<void> {
-  guestBoot.link = link
+async function bootGuest(link: GuestLink, opening: GuestOpening, signedIn: { name: string } | null): Promise<void> {
   guestBoot.displayName = loadGuestIdentity()?.displayName ?? ''
   guestBoot.signedInAs = signedIn?.name ?? null
-  guestBoot.accountUserId = signedIn?.userId ?? null
   if (opening.kind === 'failed') guestBoot.fail(opening.reason)
   else void loadGuestApp().catch(() => {})
   const [{ default: GuestLanding }] = await Promise.all([import('./routes/GuestLanding.svelte'), pageStyled])
@@ -352,9 +350,6 @@ async function connectGuest(link: GuestLink, opening: GuestOpening, displayName:
       guestBoot.fail('This link does not match the shared resource.')
       return
     }
-    guestBoot.serverId = GUEST_SERVER_ID
-    guestBoot.share = share
-    guestBoot.displayName = info.displayName ?? identity.displayName
     const { default: GuestApp } = await loadGuestApp()
     if (generation !== connectionGeneration) return
     onShellMounted()
@@ -369,7 +364,7 @@ async function connectGuest(link: GuestLink, opening: GuestOpening, displayName:
 function linkShare(info: ConnectionsServerInfo, link: GuestLink): GuestShare | null {
   const resource = info.share?.resource
   if (info.principal !== 'guest' || !info.share || !resource || !isGuestLinkResource(resource)) return null
-  return resource.kind === link.resource.kind && resource.id === link.resource.id ? { resource, role: info.share.role } : null
+  return resource.kind === link.resource.kind && resource.id === link.resource.id ? { resource } : null
 }
 
 async function startPage(): Promise<void> {

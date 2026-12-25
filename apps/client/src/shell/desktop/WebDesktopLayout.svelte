@@ -51,8 +51,4 @@
     padding-inline: 1.25rem;
   }
 
-  .workspace :global(.sidebar-header-desktop) {
-    padding-bottom: 0.625rem;
-  }
-
 </style>
