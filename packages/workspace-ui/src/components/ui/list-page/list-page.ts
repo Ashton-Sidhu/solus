@@ -87,7 +87,6 @@ export interface ListRowSource {
 }
 
 export interface ListRowPlace {
-  project: string | null
   host: string | null
 }
 
@@ -254,11 +253,6 @@ export function chipSkin(
 }
 
 export const LIST_GROUP_HEADER_HEIGHT = 36
-
-export interface SubPageTrailSegment {
-  label: string
-  onOpen?: () => void
-}
 
 export interface SubPageStepper {
   onPrevious: (() => void) | null

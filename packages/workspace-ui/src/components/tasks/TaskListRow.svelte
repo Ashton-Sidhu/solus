@@ -35,7 +35,7 @@
   }: Props = $props();
 
   const glyph = $derived(taskStatusGlyph(row.category));
-  const place = $derived([row.place?.project, row.place?.host].filter(Boolean).join(" · "));
+  const place = $derived(row.place?.host);
   function setCategory(next: IssueStatusCategory) {
     onRevealChange?.(false);
     if (next !== row.category) onSetCategory(next);

@@ -193,7 +193,7 @@ export class TasksPageView {
 
   #placeFor = (taskId: string): ListRowPlace | undefined => {
     if (!this.#showPlaceColumn) return undefined
-    return { project: null, host: this.#input.homeFor(taskId) }
+    return { host: this.#input.homeFor(taskId) }
   }
 
   readonly groups: ListGroupSpec<TaskRowSpec>[] = $derived.by(() =>

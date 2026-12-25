@@ -24,7 +24,4 @@ export const FILTER_CHIP_OFF =
 
 export const FILTER_CHIP_COUNT = 'text-xs tabular-nums opacity-60'
 
-export const FILTER_CHIP_ROW =
-  'contents @max-[30rem]/pane:flex @max-[30rem]/pane:min-w-0 @max-[30rem]/pane:items-center @max-[30rem]/pane:gap-[7px] @max-[30rem]/pane:overflow-x-auto @max-[30rem]/pane:[mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)] @max-[30rem]/pane:[scrollbar-width:none] @max-[30rem]/pane:[&::-webkit-scrollbar]:hidden'
-
 export const FILTER_SORT_CHIP = `${FILTER_CHIP} ${FILTER_CHIP_OFF} font-normal hover:bg-[var(--wash-2)] hover:text-foreground`

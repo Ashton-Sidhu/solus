@@ -39,7 +39,7 @@
     type ListGroupSpec,
     type ListProjectOption,
   } from "../ui/list-page";
-  import type { PrChecksState, PrSortMode } from "./lib/pr-utils";
+  import type { PrChecksState } from "./lib/pr-utils";
   import { arrangePrList } from "./lib/pr-list-arrange";
   import {
     prHostAnswered,
@@ -478,7 +478,6 @@
   function shownScope() {
     if (!pageScope.api || !pageScope.serverId) return null;
     const scope = store.get(pageScope.api, pageScope.serverId, pageScope.ctx());
-    pullRequests.view.activeProjectKey = scope.key;
     return scope;
   }
 
