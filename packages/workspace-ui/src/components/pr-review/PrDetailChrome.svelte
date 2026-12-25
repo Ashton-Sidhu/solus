@@ -9,7 +9,6 @@
   import { statusDotColor } from "./lib/pr-status";
   import { reviewLensStore } from "../review/review-lens.store.svelte";
   import { comboHint } from "../../lib/keybindings/manifest";
-  import FramePanelButton from "../layout/FramePanelButton.svelte";
 
   let {
     number,
@@ -172,11 +171,7 @@
   restoreLabel={`Restore panel (${comboHint("pane.maximize")})`}
   onClose={onExit}
   closeLabel="Back to list (Esc)"
->
-  {#snippet actions()}
-    <FramePanelButton variant="projectPanel" size="header" />
-  {/snippet}
-</SubPageCrumbLine>
+/>
 
 <div class="@container/band shrink-0 border-b border-[var(--hairline)]">
   <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-1.5">

@@ -8,8 +8,6 @@
   import { isRasterImage, mediaTypeFor } from "@solus/contracts/media-types";
   import { fileDrag } from "../../lib/file-drag";
   import { HostMediaUrl } from "../../lib/host-media-url.svelte";
-  import { exportFileName } from "../pickers/lib/export-file-name";
-  import { downloadPayload } from "../work/lib/work-export";
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
   import ArtifactRail, { type ArtifactVersions } from "./ArtifactRail.svelte";
   import SandboxFrame from "./SandboxFrame.svelte";
@@ -107,15 +105,6 @@
 
   let copiedImage = $state(false);
 
-  function downloadHtml() {
-    if (artifact.kind !== "html") return;
-    downloadPayload(
-      exportFileName(workRef?.title ?? "artifact", "html"),
-      "text/html",
-      { contents: artifact.html ?? "", encoding: "utf8" },
-    );
-  }
-
   async function copyImage() {
     if (!artifactUrl) return;
     try {
@@ -151,22 +140,13 @@
     >
       <span>{artifactError}</span>
       <div class="flex flex-wrap justify-center gap-2">
-        {#if artifact.kind === "html" || imageRequest}
+        {#if imageRequest}
           <button
             type="button"
             class="min-h-10 rounded-lg border border-(--solus-container-border) bg-(--solus-container-bg) px-3.5 text-sm font-medium text-(--solus-text-primary)"
             onclick={retryArtifact}
           >
             Try again
-          </button>
-        {/if}
-        {#if artifact.kind === "html"}
-          <button
-            type="button"
-            class="min-h-10 rounded-lg border border-(--solus-container-border) bg-(--solus-container-bg) px-3.5 text-sm font-medium text-(--solus-text-primary)"
-            onclick={downloadHtml}
-          >
-            Download HTML
           </button>
         {/if}
       </div>
@@ -227,7 +207,6 @@
       lazy={!fillAvailable}
       expandable={!fillAvailable && !workRef}
       header={workRef && showRail ? rail : undefined}
-      onError={() => (renderError = "This artifact could not be rendered.")}
     />
   {:else}
     <ContentSkeleton label="Loading artifact" preview />

@@ -134,26 +134,6 @@ export function sortPrs(items: PullRequest[], mode: PrSortMode): PullRequest[] {
   return items.toSorted((a, b) => comparePrs(a, b, mode))
 }
 
-export interface PrInboxFacts {
-  openCount: number
-  syncedLabel: string | null
-}
-
-export function prInboxFacts({
-  items,
-  listLoadedAt,
-  now = Date.now(),
-}: {
-  items: PullRequest[]
-  listLoadedAt: number
-  now?: number
-}): PrInboxFacts {
-  return {
-    openCount: items.reduce((count, pr) => count + (pr.state === 'open' ? 1 : 0), 0),
-    syncedLabel: listLoadedAt > 0 ? `Synced ${relativeTime(listLoadedAt, now)}` : null,
-  }
-}
-
 export function relativeTime(at: string | number, now = Date.now()): string {
   const ms = now - (Number.isFinite(at) ? Number(at) : new Date(String(at)).getTime())
   const sec = Math.floor(ms / 1000)

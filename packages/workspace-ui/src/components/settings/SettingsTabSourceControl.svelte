@@ -50,11 +50,6 @@
     searchQuery?: string;
   }
 
-  interface ModelOption extends TextGenerationModelSelection {
-    key: string;
-    label: string;
-  }
-
   let { serverId, api, projectCwd, searchQuery = "" }: Props = $props();
   const isVisible = (id: string) => settingVisible(searchQuery, sourceControlSettings, id);
   let customInstructionsElement = $state<ReturnType<typeof SavedTextField> | null>(null);
@@ -81,18 +76,6 @@
   const style = $derived(settings.sourceControlWriting ?? DEFAULT_SOURCE_CONTROL_WRITING);
   const writerModel = $derived(settings.sourceControlWriterModel);
   const error = $derived(settingsStore.errorFor(serverId));
-  const modelOptions = $derived.by((): ModelOption[] => {
-    if (!snapshot) return [];
-    return snapshot.agents
-      .filter((agent) => agent.available !== false)
-      .flatMap((agent) => agent.models.map((model) => ({
-        provider: agent.id,
-        model: model.id,
-        key: `${agent.id}:${model.id}`,
-        label: `${agent.label} · ${model.label}`,
-      })));
-  });
-
   $effect(() => {
     const targetServerId = serverId;
     const targetApi = api;
@@ -114,10 +97,6 @@
 
   function modelLabel(selection: TextGenerationModelSelection | null | undefined): string {
     if (!selection) return "Use text-generation model";
-    const option = modelOptions.find(
-      (candidate) => candidate.provider === selection.provider && candidate.model === selection.model,
-    );
-    if (option) return option.label;
     const agent = snapshot?.agents.find((candidate) => candidate.id === selection.provider);
     const model = agent?.models.find((candidate) => candidate.id === selection.model);
     return `${agent?.label ?? selection.provider} · ${model?.label ?? selection.model}`;

@@ -316,4 +316,4 @@ export class PrsStore {
   }
 }
 
-export { ProjectPrs, projectPrsKey, detached, type PrQuery } from './project-prs.svelte'
+export { ProjectPrs, projectPrsKey, detached } from './project-prs.svelte'

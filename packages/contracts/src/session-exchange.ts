@@ -57,6 +57,11 @@ export function questionRequestFrom(event: Extract<NormalizedEvent, { type: 'que
   if (event.cloudMachine) request.cloudMachine = event.cloudMachine
   if (event.continueHost) request.continueHost = event.continueHost
   if (event.productFeedback) request.productFeedback = event.productFeedback
+  if (event.message) request.message = event.message
+  if (event.url) request.url = event.url
+  if (event.serverName) request.serverName = event.serverName
+  if (event.canDecline) request.canDecline = event.canDecline
+  if (event.canCancel) request.canCancel = event.canCancel
   if (event.responseMode) request.responseMode = event.responseMode
   if (event.agentAnswerableForm) request.agentAnswerableForm = event.agentAnswerableForm
   return request
@@ -72,12 +77,6 @@ export function permissionRequestFrom(event: Extract<NormalizedEvent, { type: 'p
   }
   if (event.supportsFeedback) request.supportsFeedback = true
   return request
-}
-
-export function exchangeRequestText(request: ExchangeRequest): string {
-  if (request.kind === 'question') return request.question.questions[0]?.question ?? 'Waiting on your answer'
-  if (request.kind === 'permission') return `Wants to run ${request.permission.toolTitle}`
-  return request.plan.title
 }
 
 

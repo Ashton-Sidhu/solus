@@ -19,7 +19,6 @@
   import { exportFileName } from "../pickers/lib/export-file-name";
   import {
     downloadPayload,
-    type WorkCopyFormat,
     type WorkExportFormat,
     type WorkExportRequest,
   } from "./lib/work-export";
@@ -36,7 +35,6 @@
     currentContent?: string;
     getCurrentContent?: () => string;
     exportFormats?: WorkExportFormat[];
-    copyFormats?: WorkCopyFormat[];
     onExport?: (request: WorkExportRequest) => void;
     hostIsRemote?: boolean;
     onDelete?: () => void;
@@ -52,7 +50,6 @@
     currentContent = "",
     getCurrentContent,
     exportFormats = [],
-    copyFormats = [],
     onExport,
     hostIsRemote = false,
     onDelete,
@@ -98,7 +95,7 @@
   let historyOpen = $state(false);
   const inWorkPane = !!getWorkPaneContext();
   const workType = $derived(workId ? session.worksStore.get(workId)?.type ?? session.worksStore.savedWork(workId)?.type ?? "doc" : "doc");
-  const hasOutput = $derived(canSave || canExport || canDownload || copyFormats.length > 0);
+  const hasOutput = $derived(canSave || canExport || canDownload);
 
   const shareServerId = $derived(workId ? session.worksStore.hostFor(workId) ?? null : null);
   const shareResource = $derived(workId ? ({ kind: "work", id: workId } as const) : null);
@@ -228,24 +225,6 @@
           <DropdownMenu.Item data-testid="export-work" onSelect={() => onExport?.({ source: "host" })}>
             <FileOutputIcon size={14} /><span class="flex-1 text-left">Export…</span>
           </DropdownMenu.Item>
-        {/if}
-        {#if copyFormats.length > 0}
-          {#if copyFormats.length === 1}
-            <DropdownMenu.Item data-testid="copy-work-as" onSelect={() => void copyFormats[0].copy()}>
-              <CopyIcon size={14} /><span class="flex-1 text-left">Copy as {copyFormats[0].label}</span>
-            </DropdownMenu.Item>
-          {:else}
-            <DropdownMenu.Sub>
-              <DropdownMenu.SubTrigger data-testid="copy-work-as">
-                <CopyIcon size={14} /><span class="flex-1 text-left">Copy as</span>
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.SubContent class="w-auto min-w-40">
-                {#each copyFormats as format (format.id)}
-                  <DropdownMenu.Item onSelect={() => void format.copy()}>{format.label}</DropdownMenu.Item>
-                {/each}
-              </DropdownMenu.SubContent>
-            </DropdownMenu.Sub>
-          {/if}
         {/if}
         {#if canDownload}
           {@render formatGroup("download", "Download", exportFormats, download)}

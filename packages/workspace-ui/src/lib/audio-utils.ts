@@ -1,22 +1,3 @@
-export function resampleLinear(
-  input: Float32Array,
-  inRate: number,
-  outRate: number,
-): Float32Array {
-  if (inRate === outRate) return input
-  const ratio = inRate / outRate
-  const outLength = Math.max(1, Math.floor(input.length / ratio))
-  const output = new Float32Array(outLength)
-  for (let i = 0; i < outLength; i++) {
-    const pos = i * ratio,
-      i0 = Math.floor(pos),
-      i1 = Math.min(i0 + 1, input.length - 1),
-      t = pos - i0
-    output[i] = input[i0] * (1 - t) + input[i1] * t
-  }
-  return output
-}
-
 export class StreamingLinearResampler {
   private tail = new Float32Array()
   private position = 0

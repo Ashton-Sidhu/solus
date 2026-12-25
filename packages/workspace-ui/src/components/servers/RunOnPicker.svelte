@@ -52,22 +52,10 @@
     layerEl?: HTMLElement | null;
     paneId?: string;
     mode?: "run" | "continue";
-  } & (
-    | {
-        variant: "project";
-        projectHostId: string | null;
-        onSelectProjectHost: (server: ServerItem) => void;
-        run?: never;
-        onRun?: never;
-      }
-    | {
-        variant?: "chip" | "header" | "menu" | "scope";
-        projectHostId?: never;
-        onSelectProjectHost?: never;
-        run: RunConfig;
-        onRun: (next: RunConfig) => void;
-      }
-  );
+    variant: "header" | "menu" | "scope";
+    run: RunConfig;
+    onRun: (next: RunConfig) => void;
+  };
 
   let {
     run,
@@ -75,11 +63,9 @@
     onRun,
     onChooseFolder,
     onDismiss,
-    variant = "chip",
+    variant,
     settingsHostIds,
     onSelectSettingsHost,
-    projectHostId,
-    onSelectProjectHost,
     paneId,
     open = $bindable(false),
     anchor = null,
@@ -92,7 +78,7 @@
   const draft = $derived(run && variant !== "scope" ? workspace.drafts.sessionDrafts.get(requesterId) : undefined);
 
   const selectedHostId = $derived(
-    projectHostId ?? runHost(run) ?? LOCAL_SERVER_ID,
+    runHost(run) ?? LOCAL_SERVER_ID,
   );
   const selectedServer = $derived(serversStore.hostFor(selectedHostId));
   const selectedAffinity = $derived(serversStore.affinityFor(selectedHostId));
@@ -111,7 +97,7 @@
       : "Local",
   );
   const showPicker = $derived(
-    variant === "scope" || variant === "project" || isContinue || shouldShowRunOnPicker({
+    variant === "scope" || isContinue || shouldShowRunOnPicker({
       connectedRemoteIds: serversStore.connectedRemotes.map((host) => host.id),
       localHostId: hosts.device?.id ?? null,
       selectedHostId,
@@ -203,7 +189,7 @@
   function hostLabel(
     server: ServerItem | UnknownRemoteHost | null | undefined,
   ) {
-    if (variant === "scope" || variant === "project") return server?.label ?? "This host";
+    if (variant === "scope") return server?.label ?? "This host";
     if (!server || server.local) return stayLabel;
     if ("unknown" in server)
       return "Host removed — choose a machine";
@@ -212,11 +198,6 @@
 
   function chooseServer(server: ServerItem) {
     if (variant === "scope") { open = false; onSelectSettingsHost?.(server.id); return; }
-    if (variant === "project") {
-      open = false;
-      if (server.id !== projectHostId) onSelectProjectHost?.(server);
-      return;
-    }
     if (!run || !onRun) return;
     const action = actionFor(server);
     open = false;
@@ -330,7 +311,7 @@
               {/if}
               <span class="text-left whitespace-normal break-words">{hostLabel(selectedServer)}</span>
             </button>
-          {:else if variant === "header" || variant === "project"}
+          {:else}
             <TooltipUI.Root
               bind:open={getTriggerTooltipOpen, setTriggerTooltipOpen}
               disabled={open}
@@ -374,43 +355,7 @@
                 {/snippet}
               </TooltipUI.Trigger>
               <TooltipUI.Content
-                value={variant === "project" ? `Project host: ${hostLabel(selectedServer)}` : `${draft ? "Where the next session runs" : "Where the next turn runs"} — now: ${hostLabel(selectedServer)}${draft?.balance === "chosen" ? " · chosen by Auto balance" : draft?.balance === "unavailable" ? " · Auto balance unavailable, choose a host" : ""}`}
-              />
-            </TooltipUI.Root>
-          {:else}
-            <TooltipUI.Root
-              bind:open={getTriggerTooltipOpen, setTriggerTooltipOpen}
-              disabled={open}
-            >
-              <TooltipUI.Trigger>
-                {#snippet child({ props: tooltipProps })}
-                  <Button
-                    {...mergeProps(tooltipProps, props)}
-                    variant="ghost"
-                    aria-label={`Run new session on ${hostLabel(selectedServer)}`}
-                    class="relative size-7 rounded-full p-0 text-(--solus-text-tertiary) transition-[background-color,color,scale] hover:bg-[color-mix(in_srgb,var(--solus-accent)_7%,transparent)] hover:text-(--solus-text-primary) active:scale-[0.96] focus-visible:outline-none focus-visible:bg-(--solus-accent-light) focus-visible:text-(--solus-text-primary) focus-visible:ring-0 after:absolute after:left-1/2 after:top-1/2 after:size-10 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
-                  >
-                    {#if selectedAffinity}
-                      {@const HostIcon = selectedAffinity.icon}
-                      <HostIcon
-                        size={14}
-                        class="shrink-0 {selectedAffinity.className}"
-                      />
-                    {:else if selectedHostOs || selectedHostIsCloud}
-                      <HostOperatingSystemIcon
-                        os={selectedHostOs}
-                        cloud={selectedHostIsCloud}
-                        size={14}
-                        class="shrink-0"
-                      />
-                    {:else}
-                      <DesktopTowerIcon size={14} class="shrink-0 opacity-60" />
-                    {/if}
-                  </Button>
-                {/snippet}
-              </TooltipUI.Trigger>
-              <TooltipUI.Content
-                value={`Run new session on ${hostLabel(selectedServer)}`}
+                value={`${draft ? "Where the next session runs" : "Where the next turn runs"} — now: ${hostLabel(selectedServer)}${draft?.balance === "chosen" ? " · chosen by Auto balance" : draft?.balance === "unavailable" ? " · Auto balance unavailable, choose a host" : ""}`}
               />
             </TooltipUI.Root>
           {/if}
@@ -418,7 +363,7 @@
       </DropdownMenu.Trigger>
       <DropdownMenu.Content
         portalProps={{ to: layerEl ?? undefined }}
-        side={variant === "scope" || variant === "project" ? "bottom" : "top"}
+        side={variant === "scope" ? "bottom" : "top"}
         align="start"
         sideOffset={6}
         collisionPadding={8}

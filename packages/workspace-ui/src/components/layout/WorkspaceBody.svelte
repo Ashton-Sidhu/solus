@@ -208,15 +208,6 @@
   );
   const bandOffersNewSession = $derived(!leadingDraft);
   const draftMarkSpan = provideDraftMarkSpan();
-  let homeSessionMenu = $state<{
-    tabId: string;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  $effect(() => {
-    if (!showLeadingBand) homeSessionMenu = null;
-  });
   let secondaryPaneEl: HTMLDivElement | null = $state(null);
   let secondaryPane: ReturnType<typeof Resizable.Pane> | undefined = $state();
   let sidebarPane: ReturnType<typeof Resizable.Pane> | undefined = $state();
@@ -824,25 +815,11 @@
       class="no-drag absolute top-(--solus-sidebar-toggle-top) left-(--solus-sidebar-toggle-left) z-41 flex"
     >
       <FramePanelButton
-        variant="sidebar"
-        size="header"
         onDarkSky={hasLoadedSidebar && sidebarShowsList && isSidebarSkyDark}
       />
     </div>
   {/if}
 </div>
-
-{#if homeSessionMenu}
-  {@const menu = homeSessionMenu}
-  {#await import("../session/SessionContextMenu.svelte") then { default: SessionContextMenu }}
-    <SessionContextMenu
-      x={menu.x}
-      y={menu.y}
-      tabId={menu.tabId}
-      onClose={() => (homeSessionMenu = null)}
-    />
-  {/await}
-{/if}
 
 {#if active && router.at("settings")}
   <SettingsDialog />

@@ -30,12 +30,6 @@ export function projectPrsKey(serverId: string, ctx: IpcContext): string {
   return hostKey(serverId, worktreeProjectRoot(projectScopeOf(ctx.session)))
 }
 
-export interface PrQuery {
-  page?: number
-  cursor?: string
-  force?: boolean
-}
-
 export class ProjectPrs {
   items = $state<Contracts.PullRequest[]>([])
 
@@ -149,10 +143,6 @@ export class ProjectPrs {
     void this.get(step.number).loadDetail({ force: true }).catch(() => {})
   }
 
-  forget(number: number): void {
-    this.prs.delete(number)
-  }
-
   applyPullRequest(source: Contracts.PullRequest): PullRequest {
     this.revision++
     this.mirrors.list.invalidatePending()
@@ -190,29 +180,6 @@ export class ProjectPrs {
     if (shown) this.items.unshift(pr)
   }
 
-
-  async loadMore(): Promise<void> {
-    if (!this.hasMore || this.loadingMore || !this.nextCursor) return
-    const filter = structuredClone($state.snapshot(this.filter))
-    const page = this.nextPage
-    const cursor = this.nextCursor
-    const startedAt = this.listKey(filter)
-
-    this.loading = true
-    this.loadingMore = true
-    try {
-      const result = await this.query(filter, { page, cursor })
-      if (!this.mirrors.list.holds(this.listKey(filter, page), result)) return
-      if (this.listKey(this.filter) !== startedAt || this.nextPage !== page) return
-
-      this.acceptPage(result, true)
-    } catch (error) {
-      this.error = prSurfaceError(error)
-    } finally {
-      this.loading = false
-      this.loadingMore = false
-    }
-  }
 
   beginMore(): PrProjectCursor | null {
     if (!this.hasMore || this.loadingMore || !this.nextCursor) return null
@@ -305,12 +272,11 @@ export class ProjectPrs {
     this.nextCursor = result.cursor ?? null
   }
 
-  async query(filter: PrFilter, opts: PrQuery = {}): Promise<PrListPage> {
+  async query(filter: PrFilter): Promise<PrListPage> {
     const ctx = detached(this.ctx)
     const safeFilter = structuredClone(filter)
-    const page = opts.page ?? 1
-    const key = this.listKey(safeFilter, page)
-    const result = await this.mirrors.list.read(key, !!opts.force, () => this.api.prList(ctx, safeFilter, page, opts.cursor))
+    const key = this.listKey(safeFilter, 1)
+    const result = await this.mirrors.list.read(key, false, () => this.api.prList(ctx, safeFilter, 1))
     if (this.mirrors.list.holds(key, result)) this.absorbListed(result)
     return result
   }

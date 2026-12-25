@@ -70,28 +70,6 @@ export class PlanStore {
       .sort((a, b) => a.timestamp - b.timestamp)
   }
 
-  descriptorFor(planId: string): PlanDescriptor | null {
-    const plan = this.plans[planId]
-    const serverId = this.hostByPlanId.get(planId)
-    if (!plan || !serverId) return null
-    return {
-      serverId,
-      planToolUseId: plan.planToolUseId,
-      sessionId: plan.sessionId,
-      projectPath: plan.projectPath,
-      cwd: plan.cwd,
-      timestamp: plan.timestamp,
-      title: plan.title,
-      excerpt: '',
-      status: plan.status,
-      commentCount: plan.comments.length,
-      bookmarked: plan.bookmarked,
-      bookmarkedAt: plan.bookmarkedAt,
-      revisions: [],
-    }
-  }
-
-
   upsertFromStream(opts: {
     serverId: string
     sessionId: string
@@ -327,33 +305,6 @@ export class PlanStore {
     }
   }
 
-  async toggleBookmarkDescriptor(descriptor: PlanDescriptor): Promise<void> {
-    const planId = planKey(descriptor.sessionId, descriptor.planToolUseId)
-    if (descriptor.serverId) this.rememberPlanHost(planId, descriptor.serverId)
-    const nowBookmarked = !descriptor.bookmarked
-    descriptor.bookmarked = nowBookmarked
-    descriptor.bookmarkedAt = nowBookmarked ? Date.now() : undefined
-    const plan = this.plans[planId]
-    if (plan) {
-      plan.bookmarked = descriptor.bookmarked
-      plan.bookmarkedAt = descriptor.bookmarkedAt
-    }
-    const annotations = await this.apiForPlan(planId, descriptor.serverId).toggleBookmarkPlan(
-      descriptor.sessionId,
-      descriptor.projectPath,
-      descriptor.cwd,
-      descriptor.planToolUseId,
-      descriptor.title,
-    )
-    descriptor.bookmarked = annotations.bookmarked
-    descriptor.bookmarkedAt = annotations.bookmarkedAt
-    if (plan) {
-      plan.bookmarked = annotations.bookmarked
-      plan.bookmarkedAt = annotations.bookmarkedAt
-    }
-  }
-
-
   openPreview(planId: string): void {
     this.previewPlanId = planId
     void this.hydrateAnnotations(planId)
@@ -499,7 +450,6 @@ export class PlanStore {
     allProjects: boolean,
     ctx?: IpcContext,
     cached?: PlanDescriptor[],
-    force = false,
   ): Promise<PlanDescriptor[]> {
     this.setDescriptorLoading(key, true)
     try {
@@ -508,7 +458,7 @@ export class PlanStore {
         const loaded = await this.loadDescriptorUnion(projectPath, allProjects, ctx)
         failedServerIds = loaded.failedServerIds
         return loaded.descriptors
-      }, { force })
+      })
       const merged = this.mergeWithCached(fresh, cached, failedServerIds)
       this._descriptorCache.set(key, merged)
       if (this.cachedDescriptorKey === key) this.cachedDescriptors = merged
@@ -517,51 +467,6 @@ export class PlanStore {
       this.setDescriptorLoading(key, false)
     }
   }
-
-  preloadDescriptors(projectPath: string, ctx?: IpcContext): void {
-    const key = this.descriptorCacheKey(projectPath, false)
-    this.resetVisibleDescriptorsForKey(key)
-    const cached = this._descriptorCache.getEntry(key, { allowStale: true })
-    if (cached && !cached.isStale) {
-      this.setVisibleDescriptorsForKey(key, this.syncCachedDescriptors(cached.value))
-      return
-    }
-    if (cached) this.setVisibleDescriptorsForKey(key, this.syncCachedDescriptors(cached.value))
-    if (this._descriptorLoads.has(key)) return
-    this.setDescriptorLoading(key, true)
-    let failedServerIds = new Set<string>()
-    this._descriptorCache.getOrLoad(key, async () => {
-      const loaded = await this.loadDescriptorUnion(projectPath, false, ctx)
-      failedServerIds = loaded.failedServerIds
-      return loaded.descriptors
-    }).then((fresh) => {
-      const merged = this.mergeWithCached(fresh, cached?.value, failedServerIds)
-      this._descriptorCache.set(key, merged)
-      if (this.cachedDescriptorKey === key) this.cachedDescriptors = merged
-    }).catch(() => {}).finally(() => {
-      this.setDescriptorLoading(key, false)
-    })
-  }
-
-  preloadAllDescriptors(ctx?: IpcContext): void {
-    const key = this.descriptorCacheKey(undefined, true)
-    this.resetVisibleDescriptorsForKey(key)
-    const cached = this._descriptorCache.getEntry(key, { allowStale: true })
-    if (cached) {
-      this.setVisibleDescriptorsForKey(key, this.syncCachedDescriptors(cached.value))
-      if (!cached.isStale) return
-    }
-    if (this._descriptorLoads.has(key)) return
-    void this.refreshDescriptors(key, undefined, true, ctx, cached?.value).catch(() => {})
-  }
-
-  refreshAllDescriptors(ctx?: IpcContext): Promise<PlanDescriptor[]> {
-    const key = this.descriptorCacheKey(undefined, true)
-    this.resetVisibleDescriptorsForKey(key)
-    const cached = this._descriptorCache.getEntry(key, { allowStale: true })?.value
-    return this.refreshDescriptors(key, undefined, true, ctx, cached, true)
-  }
-
 
   private rememberAnnotationsReadAt(planId: string, ann: PlanAnnotations | null): void {
     this._annotationsReadAt.set(planId, ann?.updatedAt ?? 0)

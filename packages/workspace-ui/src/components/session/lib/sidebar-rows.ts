@@ -1,8 +1,8 @@
 import { formatElapsed } from '@solus/client-core/elapsed-time'
 import { latestPrObservation } from '../../../contexts/prs/linked-pr'
 import { parseGitHubPullRequestUrl, type PullRequest } from '@solus/contracts/providers'
-import type { AgentId, Session } from '@solus/contracts/types'
-import type { Issue, IssuePrSnapshot, IssueSessionLink } from '@solus/contracts/task-types'
+import type { AgentId } from '@solus/contracts/types'
+import type { Issue, IssuePrSnapshot } from '@solus/contracts/task-types'
 import type { IssueStatusCategory } from '@solus/contracts/task-sources'
 import { taskRef } from '../../tasks/lib/tasks-api'
 import type { DotMarkName } from '@solus/client-core/dot-marks'
@@ -27,19 +27,6 @@ export const STATUS_RANK = {
   idle: 6,
   done: 7,
 } satisfies Record<SidebarStatus, number>
-
-export const ATTENTION_RANK = {
-  awaiting: 6,
-  action: 6,
-  approval: 6,
-  awaiting_plan: 6,
-  limited: 5,
-  error: 4,
-  starting: 3,
-  running: 3,
-  unread: 2,
-  background: 1,
-} satisfies Record<NonNullable<AttentionState>, number>
 
 export function hasStatusMark(status: SidebarStatus): boolean {
   return status !== 'starting' && status !== 'running' && status !== 'idle' && status !== 'done'
@@ -66,15 +53,6 @@ export function shouldEmphasizeTitle(
 ): boolean {
   if (status === 'error') return unread
   return isCurrent || (hasStatusMark(status) && status !== 'background')
-}
-
-export function shouldLeadTitle(
-  status: SidebarStatus,
-  unread: boolean,
-  isCurrent: boolean,
-): boolean {
-  if (status === 'error') return unread
-  return unread || shouldEmphasizeTitle(status, unread, isCurrent)
 }
 
 export function showsUnreadIndicator(status: SidebarStatus, unread: boolean): boolean {
@@ -315,19 +293,6 @@ export function sessionRowLifecycle(
   })
 }
 
-export function isCompletedTaskSession(
-  session: Pick<Session, 'id'>,
-  tasks: TaskBySessionLookup,
-): boolean {
-  const working = tasks.tasksForSession(session.id).filter((task) =>
-    task.sessions.some((link) => link.sessionId === session.id && link.role !== 'referenced'))
-  return working.length > 0 && working.every((task) => task.category === 'done')
-}
-
-export interface TaskBySessionLookup {
-  tasksForSession(sessionId: string | null | undefined): readonly (Pick<Issue, 'category'> & { sessions: readonly Pick<IssueSessionLink, 'sessionId' | 'role'>[] })[]
-}
-
 export function reconcileSidebarSessions(
   previousById: Map<string, SidebarSession>,
   nextTasks: SidebarSession[],
@@ -492,17 +457,6 @@ export function dedupePrChoices(choices: readonly PrChoice[]): PrChoice[] {
   return found
 }
 
-export function samePullRequest(left: string | null | undefined, right: string | null | undefined): boolean {
-  if (!left || !right) return false
-  const parsedLeft = parseGitHubPullRequestUrl(left)
-  const parsedRight = parseGitHubPullRequestUrl(right)
-  return !!parsedLeft && !!parsedRight
-    && parsedLeft.baseRepo.host === parsedRight.baseRepo.host
-    && parsedLeft.baseRepo.owner === parsedRight.baseRepo.owner
-    && parsedLeft.baseRepo.repo === parsedRight.baseRepo.repo
-    && parsedLeft.number === parsedRight.number
-}
-
 export function prChipState(pr: Pick<PullRequest, 'state' | 'draft'> & { needsMyReview?: boolean }): PrChipState {
   if (pr.state === 'merged') return 'merged'
   if (pr.state === 'closed') return 'closed'
@@ -531,41 +485,4 @@ export function prChipForChoices(choices: readonly PrChoice[]): PrChip | null {
               ? 'merged'
               : 'closed'
   return { number: choices[states.indexOf(state)]!.number, count: choices.length, state }
-}
-
-export function pullRequestForBranches(
-  branchNames: readonly (string | null)[],
-  prs: readonly PullRequest[],
-  recordedNumber: number | null = null,
-): PullRequest | undefined {
-  if (recordedNumber) return prs.find((item) => item.number === recordedNumber)
-  for (const branchName of branchNames) {
-    if (!branchName) continue
-    const pr = prs.find((item) => item.headRef === branchName)
-    if (pr) return pr
-  }
-  return undefined
-}
-
-export function prChipFor(
-  branchName: string | null,
-  prs: readonly PullRequest[],
-  recordedNumber: number | null = null,
-): PrChip | null {
-  const pr = recordedNumber
-    ? prs.find((item) => item.number === recordedNumber)
-    : branchName
-      ? prs.find((item) => item.headRef === branchName)
-      : undefined
-  if (!pr) return null
-  return { number: pr.number, count: 1, state: prChipState(pr) }
-}
-
-export function prChipForBranches(
-  branchNames: readonly (string | null)[],
-  prs: readonly PullRequest[],
-  recordedNumber: number | null = null,
-): PrChip | null {
-  const pr = pullRequestForBranches(branchNames, prs, recordedNumber)
-  return prChipFor(pr?.headRef ?? null, pr ? [pr] : [], recordedNumber)
 }

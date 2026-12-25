@@ -2,7 +2,7 @@
   import { Skeleton } from "../ui/skeleton";
 
   interface Props {
-    variant?: "diff" | "preview" | "map";
+    variant?: "diff" | "map";
     stacked?: boolean;
   }
 
@@ -38,27 +38,6 @@
       </div>
     </div>
   </div>
-{:else if variant === "preview"}
-  <div class="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden p-2">
-    <div class="diff-skel-slot" style="background:transparent">
-      <div
-        class="flex items-center gap-2 px-3 border-b border-(--solus-file-slot-divider)"
-        style="height:2rem"
-      >
-        <Skeleton class="h-[0.625rem] w-[7.5rem] shrink-0 rounded-[0.1875rem]" />
-        <span class="flex-1"></span>
-        <Skeleton class="h-[0.625rem] w-8 shrink-0 rounded-[0.1875rem]" />
-      </div>
-      <div class="flex flex-col gap-1 px-3 py-2.5">
-        {#each Array(8) as _, j (j)}
-          <div class="flex items-center gap-2">
-            <Skeleton class="h-[0.625rem] w-[1.125rem] shrink-0 rounded-[0.1875rem]" />
-            <Skeleton class="h-[0.625rem] shrink-0 rounded-[0.1875rem]" style="width:{35 + ((j * 13) % 55)}%" />
-          </div>
-        {/each}
-      </div>
-    </div>
-  </div>
 {:else if isPhone}
   <div class="flex min-h-0 flex-1 flex-col px-4 pt-4">
     <div class="overflow-hidden rounded-2xl bg-(--card) shadow-[shadow:var(--elev-ring)]">
@@ -81,7 +60,7 @@
   <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <div class="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 overflow-hidden p-2">
       {#each Array(3) as _, i (i)}
-        <div class="diff-skel-slot" style="background:transparent">
+        <div>
           <div
             class="flex items-center gap-2 border-b border-(--solus-file-slot-divider) px-3"
             style="height:2rem"

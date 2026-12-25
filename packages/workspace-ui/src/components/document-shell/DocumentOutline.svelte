@@ -4,7 +4,7 @@
   import { revealActiveOutlineRow } from "./lib/outline-scroll"
   import { fade } from "svelte/transition";
   import { sectionNumbers, type PlanHeading } from "./headings";
-  import { OUTLINE_DWELL_MS, outlineTickRanges, afterDwell, holdsWithoutDwell, isOutlineVisible, type OutlineReason } from "./lib/outline";
+  import { outlineTickRanges } from "./lib/outline";
   import { OUTLINE_LONG_MIN, outlineRows } from "./lib/outline-filter";
   import { formatComboText } from "../../lib/keybindings/match";
 
@@ -70,8 +70,9 @@
     void tick().then(() => filterEl?.focus())
   })
 
-  let reasons = $state<Set<OutlineReason>>(new Set<OutlineReason>(['top']))
-  const open = $derived(standalone || isOutlineVisible(reasons, atTop, canRevealPanel))
+  let hovered = $state(false)
+  let focused = $state(false)
+  const open = $derived(standalone || (canRevealPanel && (atTop || pinned || jumping || hovered || focused)))
 
   let railEl = $state<HTMLElement>()
   let itemsEl = $state<HTMLDivElement>()
@@ -83,7 +84,7 @@
     void tick().then(() => {
       if (cancelled) return
       untrack(() => {
-        if (reasons.has("focus") || reasons.has("hover")) return
+        if (focused || hovered) return
         revealActiveOutlineRow(itemsEl)
       })
     })
@@ -100,33 +101,6 @@
       top: bounds.top + bounds.height / 2 - railEl.getBoundingClientRect().top,
     }
   }
-
-  function hold(reason: OutlineReason, held: boolean) {
-    if (reasons.has(reason) === held) return
-    const next = new Set(reasons)
-    if (held) next.add(reason)
-    else next.delete(reason)
-    reasons = next
-  }
-
-  $effect(() => {
-    const held = pinned
-    untrack(() => hold('pinned', held))
-  })
-  $effect(() => {
-    const held = jumping
-    untrack(() => hold('jump', held))
-  })
-  $effect(() => {
-    const held = atTop
-    untrack(() => hold('top', held))
-  })
-
-  $effect(() => {
-    if (!open || holdsWithoutDwell(reasons) || reasons.has('hover')) return
-    const timer = setTimeout(() => (reasons = afterDwell(reasons)), OUTLINE_DWELL_MS)
-    return () => clearTimeout(timer)
-  })
 </script>
 
 {#snippet tickMarks(index: number)}
@@ -143,10 +117,10 @@
     class:doc-outline--standalone={standalone}
     class:doc-outline--long={isLong}
     aria-label="On this page"
-    onpointerover={() => hold('hover', true)}
-    onpointerleave={() => hold('hover', false)}
-    onfocusin={() => hold('focus', true)}
-    onfocusout={() => hold('focus', false)}
+    onpointerover={() => (hovered = true)}
+    onpointerleave={() => (hovered = false)}
+    onfocusin={() => (focused = true)}
+    onfocusout={() => (focused = false)}
   >
     {#if !standalone}
     <div

@@ -8,7 +8,6 @@ import {
     CircleX as XCircleIcon,
     Clock as ClockIcon,
   } from "@lucide/svelte";
-  import type { AttentionKind } from '@solus/contracts/attention-types'
   import type { AgentActivity } from '@solus/contracts/agent-activity'
   import { DOT_MARK_FOR_ACTIVITY, type DotMarkName } from '@solus/client-core/dot-marks'
   import type { HostReadiness } from '@solus/client-core/host-readiness'
@@ -149,19 +148,6 @@ export function attentionLabel(state: AttentionState, limitResetsAt?: number | n
   return ''
 }
 
-export function attentionStateForKind(kind: AttentionKind): AttentionState {
-  switch (kind) {
-    case 'needs_approval':
-      return 'approval'
-    case 'question':
-      return 'awaiting'
-    case 'failed':
-      return 'error'
-    case 'finished':
-      return 'unread'
-  }
-}
-
 export function liveDotMark(state: AttentionState, live: LiveMarkFacts = {}): DotMarkName | null {
   if (!isLiveAttention(state)) return null
   if (live.isHostOffline) return 'offline'
@@ -241,33 +227,11 @@ export function branchKeyFor(sess: Session | undefined): string {
   return `${root}::${branch}${worktreeSuffix}`
 }
 
-export function getStatusLabel(status: SessionStatus): string | null {
-  if (status === 'awaiting_input') return 'Waiting'
-  if (status === 'awaiting_plan') return 'Plan review'
-  if (status === 'rate_limited') return 'Rate limited'
-  if (status === 'connecting') return 'Connecting'
-  if (status === 'running') return 'Running'
-  if (status === 'failed' || status === 'dead') return 'Error'
-  if (status === 'completed') return 'Completed'
-  if (status === 'background') return 'Background task'
-  if (status === 'interrupted') return 'Stopped'
-  return null
-}
-
 export type StatusGroupKey = 'waiting' | 'rate-limited' | 'running' | 'completed' | 'error' | 'idle'
 
 export const STATUS_GROUP_ORDER: StatusGroupKey[] = [
   'waiting', 'rate-limited', 'running', 'completed', 'error', 'idle'
 ]
-
-export const STATUS_GROUP_LABELS = {
-  'waiting': 'Waiting for input',
-  'rate-limited': 'Rate limited',
-  'running': 'Running',
-  'completed': 'Completed',
-  'error': 'Error',
-  'idle': 'Idle',
-} satisfies Record<StatusGroupKey, string>
 
 export function getStatusGroupKey(sess: Session, plans?: Record<string, Plan>): StatusGroupKey {
   const attention = getAttentionState(sess, plans)
@@ -282,11 +246,6 @@ export function getStatusGroupKey(sess: Session, plans?: Record<string, Plan>): 
 export type UnreadGroupKey = 'unread' | 'read'
 
 export const UNREAD_GROUP_ORDER: UnreadGroupKey[] = ['unread', 'read']
-
-export const UNREAD_GROUP_LABELS = {
-  'unread': 'Unread',
-  'read': 'Read',
-} satisfies Record<UnreadGroupKey, string>
 
 export function getUnreadGroupKey(sess: Session, plans?: Record<string, Plan>): UnreadGroupKey {
   return getAttentionState(sess, plans) === 'unread' ? 'unread' : 'read'

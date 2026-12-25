@@ -1,6 +1,6 @@
 import { modelLabelFor } from '@solus/contracts/types'
-import type { AgentConversationRef, AgentExchange, AgentExchangeStatus, AgentId, Message, SessionMeta } from '@solus/contracts/types'
-import { exchangeRequestText, resultLineOf, type ExchangeRequest } from '@solus/contracts/session-exchange'
+import type { AgentConversationRef, AgentExchangeStatus, AgentId, Message, SessionMeta } from '@solus/contracts/types'
+import { resultLineOf, type ExchangeRequest } from '@solus/contracts/session-exchange'
 import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { AgentActivity } from '@solus/contracts/agent-activity'
 import { LOCAL_SERVER_ID } from '@solus/client-core/known-host'
@@ -154,44 +154,6 @@ export function waitingOnLabel({ needYou, working, total }: AwaitedAgents): stri
   const asked = needYou === 1 ? 'An agent is waiting for your answer' : `${needYou} agents are waiting for your answer`
   if (working === 0) return asked
   return `${asked}, and ${working === 1 ? '1 more is' : `${working} more are`} working`
-}
-
-
-export interface AgentMessage {
-  key: string
-  from: 'you' | 'agent'
-  kind: 'prompt' | 'reply' | 'question'
-  text: string
-  pending: boolean
-}
-
-export function agentMessages(ref: AgentConversationRef): AgentMessage[] {
-  const messages: AgentMessage[] = []
-  for (const exchange of ref.exchanges) {
-    if (exchange.prompt) {
-      messages.push({ key: `${exchange.messageId}:you`, from: 'you', kind: 'prompt', text: exchange.prompt, pending: false })
-    }
-    messages.push(...agentSideOf(exchange))
-  }
-  return messages
-}
-
-function agentSideOf(exchange: AgentExchange): AgentMessage[] {
-  const key = `${exchange.messageId}:agent`
-  const asked = exchange.request && (exchange.status === 'awaiting_input' || exchange.answers?.length)
-    ? [{ key, from: 'agent' as const, kind: 'question' as const, text: exchangeRequestText(exchange.request), pending: false }]
-    : []
-  const answered = exchange.answers?.length
-    ? [{ key: `${exchange.messageId}:answer`, from: 'you' as const, kind: 'prompt' as const, text: exchange.answers.join('\n'), pending: false }]
-    : []
-  const replyKey = `${exchange.messageId}:reply`
-  if (exchange.reply) {
-    return [...asked, ...answered, { key: replyKey, from: 'agent', kind: 'reply', text: exchange.reply, pending: false }]
-  }
-  if (exchange.status === 'dispatched' || exchange.status === 'queued' || exchange.status === 'running' || exchange.status === 'waiting_for_children' || exchange.status === 'answered' || (exchange.status === 'awaiting_input' && !asked.length)) {
-    return [...asked, ...answered, { key: replyKey, from: 'agent', kind: 'reply', text: '', pending: true }]
-  }
-  return [...asked, ...answered]
 }
 
 

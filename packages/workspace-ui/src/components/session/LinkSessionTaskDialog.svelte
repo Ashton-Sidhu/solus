@@ -19,10 +19,9 @@
   interface Props {
     tabId: string;
     onClose: () => void;
-    anchor?: HTMLElement | null;
   }
 
-  let { tabId, onClose, anchor = null }: Props = $props();
+  let { tabId, onClose }: Props = $props();
 
   const session = getWorkspaceContext();
   let query = $state("");
@@ -69,7 +68,7 @@
   });
 </script>
 
-<SessionLinkPicker title="Link an issue" placeholder="Search issues" bind:query {anchor} onClose={close}>
+<SessionLinkPicker title="Link an issue" placeholder="Search issues" bind:query onClose={close}>
   {#if !providerSearch.searching && foundTasks.length === 0}
     <Command.Empty class="px-2.5 py-3 text-center text-xs text-(--solus-text-tertiary)">
       No issues match

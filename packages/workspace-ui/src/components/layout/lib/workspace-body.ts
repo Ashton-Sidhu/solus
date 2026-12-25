@@ -1,6 +1,6 @@
 import type { RouteRef } from '../../../contexts/workspace/routing/route-registry'
 import { activeSurface, type PaneEntry, type PaneId } from '../../../contexts/workspace/routing/location'
-import type { Session, Tab } from '@solus/contracts/types'
+import type { Session } from '@solus/contracts/types'
 import { checkoutPlace } from '../../../contexts/workspace/run-location'
 
 export const MIN_PRIMARY_PANE_WIDTH = 400
@@ -39,25 +39,6 @@ export function defaultWorkspaceRailWidth(viewportWidth: number): number {
   )
 }
 
-interface WorkspaceTabs {
-  tabOrder: string[]
-  tabs: Record<string, Tab>
-  sessionFor(tabId: string): Session | undefined
-}
-
-export function visibleWorkspaceTabIds(
-  workspace: WorkspaceTabs,
-  activeTabId: string,
-  splitTabId: string | null,
-  branchKeyOf: (tabId: string) => string,
-): string[] {
-  const openTabIds = workspace.tabOrder.filter((tabId) => workspace.tabs[tabId])
-  const activeBranchKey = branchKeyOf(activeTabId)
-  return openTabIds.filter(
-    (tabId) => tabId === splitTabId || branchKeyOf(tabId) === activeBranchKey,
-  )
-}
-
 export function maximizeTargetPaneId(
   companionPaneIds: readonly PaneId[],
   focusedPaneId: PaneId,
@@ -81,7 +62,7 @@ export function closeTargetPaneId(
 
 export function isCompanionVisible(
   ref: RouteRef | null,
-  workspace: Pick<WorkspaceTabs, 'sessionFor'>,
+  workspace: { sessionFor(tabId: string): Session | undefined },
 ): boolean {
   if (!ref) return false
   if (ref.name === 'review') return !!checkoutPlace(workspace.sessionFor(ref.params.sourceTabId)?.run)?.path
