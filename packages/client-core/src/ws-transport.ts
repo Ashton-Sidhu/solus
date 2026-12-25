@@ -123,7 +123,7 @@ export class WsTransport {
   private readonly clientInstanceId = randomId()
   private nextId = 1
   private requests = new Map<string, RequestEntry>()
-  private onResetCallback: (() => void) | null = null
+  private readonly resetListeners = new Set<() => void>()
   private status: ConnectionStatus = 'disconnected'
   private lastNotifiedAttempt = 0
   private attempt = 0
@@ -304,7 +304,7 @@ export class WsTransport {
     this.rejectAllRequests()
     this.events.clear()
     this.pendingHostEvents = []
-    this.onResetCallback = null
+    this.resetListeners.clear()
     this.setStatus(finalStatus)
   }
 
@@ -337,8 +337,8 @@ export class WsTransport {
   }
 
   onReset(callback: () => void): () => void {
-    this.onResetCallback = callback
-    return () => { if (this.onResetCallback === callback) this.onResetCallback = null }
+    this.resetListeners.add(callback)
+    return () => { this.resetListeners.delete(callback) }
   }
 
   attachDialOutcomeReporter(report: (outcome: DialOutcome) => void): void {
@@ -529,7 +529,7 @@ export class WsTransport {
       pendingRequests: this.pendingRequestSummary(),
     })
     this.logDialAttempt('connected', null)
-    if (shouldReset) this.onResetCallback?.()
+    if (shouldReset) for (const listener of this.resetListeners) listener()
     this.opts.onDialOutcome?.({ kind: 'accepted', recovered: this.recovered })
     this.flushQueuedRequests()
   }

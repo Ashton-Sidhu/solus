@@ -151,6 +151,41 @@ export class SessionBootstrap {
     await activeHydration
   }
 
+  private async reloadConversation(tabId: string, session: Session): Promise<WatchSessionResult | undefined> {
+    const ctx = this.workspace
+    if (!session.agentSessionId || ctx.cloudTranscripts.shows(session.id)) return undefined
+    const serverId = runHost(session.run)
+    const displayCwd = runDirectoryName(session.run)
+    let watched: WatchSessionResult | undefined
+    ctx.eventReducer.holdEvents(session.id, serverId)
+    try {
+      // The host still sends this client live events, and a new watch replays the running turn: without this they show twice.
+      await ctx.apiFor(tabId).unwatchSession(session.id)
+      ctx.eventReducer.dropHeldEvents(session.id)
+      await ctx.sessionLoader.load({
+        tabId,
+        target: {
+          sessionId: session.id,
+          serverId,
+          source: 'host',
+          provider: session.threadProvider ?? session.run.provider ?? ctx.settings.activeAgent,
+          projectPath: checkoutGit(session.run)?.worktreePath || displayCwd,
+        },
+        displayCwd,
+        openSession: true,
+        allowCachedSeed: false,
+        isCurrent: () => ctx.sessionFor(tabId) === session,
+        applyMessages: (target, messages) => replaceHydratedMessages(target, messages),
+        onOpened: (opened) => { watched = opened.resumedWatch },
+      })
+    } catch (error) {
+      console.warn('[Solus] The conversation did not reload after a reconnect.', error)
+    } finally {
+      ctx.eventReducer.releaseEvents(session.id)
+    }
+    return watched
+  }
+
   async resyncRuntime(serverId?: string): Promise<void> {
     const ctx = this.workspace
     const tabIds = ctx.tabOrder.filter((tabId) => !serverId || runHost(ctx.sessionFor(tabId)?.run) === serverId)
@@ -165,39 +200,26 @@ export class SessionBootstrap {
     await Promise.all(sessionIds.map(async (sessionId) => {
       const session = ctx.sessions.byId[sessionId]
       const tabId = ctx.tabIdsForSession(sessionId)[0]
-      if (!session || !tabId || session.forked) return
-
-      if (this.hydration?.pending.has(tabId)) {
-        await this.hydrateRestoredTab(tabId).catch(() => null)
-        return
-      }
+      if (!session || !tabId || session.forked || this.isRestorePending(tabId)) return
 
       const api = ctx.apiFor(tabId)
-      const afterEvent = ctx.eventReducer.cursorOf(sessionId)
-      const resumed = afterEvent ? await api.watchSession({ sessionId, attachRuntime: true, afterEvent }).catch(() => null) : null
-      const watched = resumed?.resumed ? resumed : await api.watchSession({
-        sessionId,
-        attachRuntime: true,
-      }).catch(() => null)
-      if (watched?.view && ctx.apiFor(tabId) === api) sessionListStore.adoptReadState(runHost(session.run), sessionId, watched.view)
-      if (watched?.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
-      if (watched) ctx.continuations.applyWatchReply(session, watched.continuation)
+      const watched = await this.reloadConversation(tabId, session)
+        ?? await api.watchSession({ sessionId, attachRuntime: true }).catch(() => null)
+      if (!watched) return
+      if (watched.view && ctx.apiFor(tabId) === api) sessionListStore.adoptReadState(runHost(session.run), sessionId, watched.view)
+      if (watched.execution) ctx.sessions.adoptExecution(runHost(session.run), sessionId, watched.execution)
+      ctx.applyWatchReply(session, watched)
 
       void ctx.queue.refresh(tabId).catch(() => null)
 
       const environmentRefresh = ctx.environment.refreshEnvironment(ctx, { sourceId: tabId, level: 'status', force: false }).catch(() => null)
 
-      const info = watched?.runtime ?? null
-      if (info) {
-        applyRuntimeConfig(session, info)
-        session.status = info.status
-        session.rateLimitInfo = info.rateLimitInfo
-        ctx.lifecycle.reconcileQueuedPrompts(tabId, info.queuedPrompts)
-      } else if (session.agentSessionId) {
+      const info = watched.runtime ?? null
+      ctx.applyRuntimeAttach(tabId, info)
+      if (!info && session.agentSessionId) {
         session.status = 'idle'
         session.rateLimitInfo = null
       }
-      if (session.agentSessionId) void ctx.refreshThreadGoal(session.id)
       await environmentRefresh
     }))
   }
