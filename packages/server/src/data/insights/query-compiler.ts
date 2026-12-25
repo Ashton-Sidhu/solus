@@ -225,66 +225,38 @@ function compileWithPercentiles(
   where: { clause: string; params: Array<string | number> },
 ): CompiledQuery {
   const groupAliases = groups.map((g) => g.alias)
-  const valueAlias = (index: number) => `__v${index}`
+  const values = [...new Set(aggregates.flatMap(({ expression }) => expression === null ? [] : [expression]))]
+  const ranked = new Set(aggregates.flatMap(({ fn, expression }) =>
+    expression === null || !PERCENTILES.has(fn) ? [] : [values.indexOf(expression)]))
 
   const baseSelects = [
     ...groups.map((group) => `${group.expression} AS ${group.alias}`),
-    ...aggregates.flatMap((aggregate, index) =>
-      aggregate.expression === null ? [] : [`${aggregate.expression} AS ${valueAlias(index)}`]),
+    ...values.map((expression, value) => `${expression} AS __v${value}`),
   ]
-  const baseSql = [`SELECT ${baseSelects.join(', ')}`, 'FROM spans', where.clause].filter(Boolean).join('\n  ')
+  const partition = groupAliases.length ? `PARTITION BY ${groupAliases.join(', ')}` : ''
+  const ranks = [...ranked].flatMap((value) => [
+    `ROW_NUMBER() OVER (${partition} ORDER BY __v${value} NULLS LAST) AS __rn${value}`,
+    `COUNT(__v${value}) OVER (${partition}) AS __cnt${value}`,
+  ])
 
-  const plain = aggregates
-    .map((aggregate, index) => ({ aggregate, index }))
-    .filter(({ aggregate }) => PLAIN_AGGREGATES.get(aggregate.fn) !== undefined)
-  const percentiles = aggregates
-    .map((aggregate, index) => ({ aggregate, index }))
-    .filter(({ aggregate }) => PERCENTILES.get(aggregate.fn) !== undefined)
-
-  const plainSelects = [
-    ...groupAliases,
-    ...plain.map(({ aggregate, index }) => aggregate.expression === null
-      ? `COUNT(*) AS ${aggregate.alias}`
-      : `${PLAIN_AGGREGATES.get(aggregate.fn)}(${valueAlias(index)}) AS ${aggregate.alias}`),
-  ]
-  if (plainSelects.length === groupAliases.length) plainSelects.push('COUNT(*) AS __n')
-  const plainSql = [
-    `SELECT ${plainSelects.join(', ')}`,
-    'FROM __base',
-    groupAliases.length ? `GROUP BY ${groupAliases.join(', ')}` : '',
-  ].filter(Boolean).join('\n  ')
-
-  const partition = groupAliases.length ? `PARTITION BY ${groupAliases.join(', ')} ` : ''
-  const percentileCtes = percentiles.map(({ aggregate, index }, order) => {
-    const value = valueAlias(index)
-    const keep = [...groupAliases, `${value} AS ${aggregate.alias}`].join(', ')
-    return `__pct${order} AS (\n  SELECT ${keep} FROM (\n    SELECT ${[...groupAliases, value].join(', ')},\n`
-      + `           ROW_NUMBER() OVER (${partition}ORDER BY ${value}) AS __rn,\n`
-      + `           COUNT(*) OVER (${partition.trim() || ''}) AS __cnt\n`
-      + `    FROM __base WHERE ${value} IS NOT NULL\n  )\n`
-      + `  WHERE __rn = MAX(1, CAST(__cnt * ${PERCENTILES.get(aggregate.fn)} + 0.5 AS INTEGER))\n)`
-  })
-
-  const finalSelects = [
-    ...groupAliases.map((alias) => `__plain.${alias}`),
-    ...aggregates.map((aggregate) => {
-      const order = percentiles.findIndex((p) => p.aggregate === aggregate)
-      return order === -1 ? `__plain.${aggregate.alias}` : `__pct${order}.${aggregate.alias}`
-    }),
-  ]
-  const joins = percentiles.map((_, order) => groupAliases.length
-    ? `LEFT JOIN __pct${order} ON ${groupAliases.map((alias) => `__plain.${alias} IS __pct${order}.${alias}`).join(' AND ')}`
-    : `LEFT JOIN __pct${order} ON 1 = 1`)
+  const aggregateSql = ({ fn, expression }: AggregateItem): string => {
+    if (expression === null) return 'COUNT(*)'
+    const value = values.indexOf(expression)
+    const percentile = PERCENTILES.get(fn)
+    if (percentile === undefined) return `${PLAIN_AGGREGATES.get(fn)}(__v${value})`
+    return `MAX(CASE WHEN __rn${value} = MAX(1, CAST(__cnt${value} * ${percentile} + 0.5 AS INTEGER)) THEN __v${value} END)`
+  }
 
   const outputColumns = [...groupAliases, ...aggregates.map((a) => a.alias)]
+  // Rows that tie on orderBy sort by their group values, ascending, so a limit always keeps the same rows.
+  const orderBy = [...(spec.orderBy ?? []), ...groupAliases.map((field) => ({ field, dir: 'asc' as const }))]
   const sql = [
-    `WITH __base AS (\n  ${baseSql}\n),`,
-    `__plain AS (\n  ${plainSql}\n)${percentileCtes.length ? ',' : ''}`,
-    percentileCtes.join(',\n'),
-    `SELECT ${finalSelects.join(', ')}`,
-    'FROM __plain',
-    joins.join('\n'),
-    buildOrderBy(spec, outputColumns),
+    `WITH __base AS (\n  SELECT ${baseSelects.join(', ')}\n  FROM spans\n  ${where.clause}\n),`,
+    `__ranked AS (\n  SELECT *,\n    ${ranks.join(',\n    ')}\n  FROM __base\n)`,
+    `SELECT ${[...groupAliases, ...aggregates.map((a) => `${aggregateSql(a)} AS ${a.alias}`)].join(', ')}`,
+    'FROM __ranked',
+    groupAliases.length ? `GROUP BY ${groupAliases.join(', ')}` : '',
+    buildOrderBy({ ...spec, orderBy }, outputColumns),
     'LIMIT ?',
   ].filter(Boolean).join('\n')
   return { sql, params: [...where.params, clampLimit(spec.limit)] }
