@@ -535,6 +535,9 @@ jobs:
               "--config.win.azureSignOptions.certificateProfileName=$WINDOWS_SIGNING_PROFILE"
               "--config.win.azureSignOptions.publisherName=$WINDOWS_SIGNING_PUBLISHER"
             )
+          else
+            # An unsigned build is only a check and is never published, so its size does not matter.
+            export ELECTRON_BUILDER_COMPRESSION_LEVEL=1
           fi
           TIMEFORMAT='Windows packaging: %R seconds'
           time bun run electron-builder --win --x64 --publish never "${signing_options[@]}"
