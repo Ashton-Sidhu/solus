@@ -18,8 +18,7 @@ export interface AutocompleteEditor {
   replaceTrigger(pattern: RegExp, replacement: string): boolean;
   insertReference(token: ReferenceToken, pattern: RegExp): boolean;
   unwrapFileReferenceBeforeCursor(): boolean;
-  extractTrackedReferences(): TrackedReferences;
-  isCaretAtStart(): boolean;
+  extractTrackedReferences?(): TrackedReferences;
   isCaretAtLineEnd(): boolean;
 }
 

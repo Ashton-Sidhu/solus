@@ -13,11 +13,6 @@ import {
   serializeReferenceToken,
   type ReferenceToken,
 } from "./reference-tokens";
-import type {
-  PlanReference,
-  WorkReference,
-  SessionReference,
-} from "@solus/contracts/types";
 
 type ProseMirrorNode = Editor["state"]["doc"];
 type ResolvedPos = Editor["state"]["selection"]["$head"];
@@ -27,11 +22,6 @@ export function textBeforeCursor(editor: Editor | null): string {
   if (!editor) return "";
   const sel = editor.state.selection;
   return editor.state.doc.textBetween(sel.$head.start(), sel.from);
-}
-
-export function isCaretAtStart(editor: Editor | null): boolean {
-  if (!editor) return false;
-  return editor.state.selection.from === 1;
 }
 
 export function isCaretAtLineEnd(editor: Editor | null): boolean {
@@ -262,62 +252,4 @@ export function insertReference(
         `${serializeReferenceToken(token)} `,
       );
   }
-}
-
-
-export interface ExtractedReferences {
-  planRefs: PlanReference[];
-  workRefs: WorkReference[];
-  sessionRefs: SessionReference[];
-}
-
-export function extractRefs(editor: Editor | null): ExtractedReferences {
-  const planRefs: PlanReference[] = [];
-  const workRefs: WorkReference[] = [];
-  const sessionRefs: SessionReference[] = [];
-  if (!editor) return { planRefs, workRefs, sessionRefs };
-  const seenPlans = new Set<string>();
-  const seenWorks = new Set<string>();
-  const seenSessions = new Set<string>();
-  editor.state.doc.descendants((node) => {
-    const name = node.type.name;
-    if (
-      name === "planReference" &&
-      node.attrs.planId &&
-      !seenPlans.has(node.attrs.planId)
-    ) {
-      seenPlans.add(node.attrs.planId);
-      planRefs.push({
-        planId: node.attrs.planId,
-        sessionId: node.attrs.sessionId,
-        planToolUseId: node.attrs.planToolUseId,
-        title: node.attrs.title,
-        status: node.attrs.status,
-      });
-    } else if (
-      name === "workReference" &&
-      node.attrs.workId &&
-      !seenWorks.has(node.attrs.workId)
-    ) {
-      seenWorks.add(node.attrs.workId);
-      workRefs.push({
-        workId: node.attrs.workId,
-        title: node.attrs.title,
-        type: node.attrs.type,
-      });
-    } else if (
-      name === "sessionReference" &&
-      node.attrs.sessionId &&
-      !seenSessions.has(node.attrs.sessionId)
-    ) {
-      seenSessions.add(node.attrs.sessionId);
-      sessionRefs.push({
-        sessionId: node.attrs.sessionId,
-        provider: node.attrs.provider,
-        title: node.attrs.title,
-        cwd: node.attrs.cwd,
-      });
-    }
-  });
-  return { planRefs, workRefs, sessionRefs };
 }

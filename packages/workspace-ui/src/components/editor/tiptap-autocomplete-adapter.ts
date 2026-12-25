@@ -28,8 +28,6 @@ export function createTiptapAutocompleteAdapter(
         selection.from - nodeBefore.nodeSize,
       );
     },
-    extractTrackedReferences: () => refs.extractRefs(getEditor()),
-    isCaretAtStart: () => refs.isCaretAtStart(getEditor()),
     isCaretAtLineEnd: () => refs.isCaretAtLineEnd(getEditor()),
   };
 }

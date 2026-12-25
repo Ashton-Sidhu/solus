@@ -84,7 +84,7 @@ export interface AutocompleteDeps {
   onSolusCommand: () => ((cmd: SlashCommand) => void) | undefined;
   onMcpPrompt?: () => ((choice: McpPromptChoice) => void) | undefined;
   onResource?: () => ((resource: IntegrationResource | IntegrationResourceTemplate) => void) | undefined;
-  onRefsChange: () =>
+  onRefsChange?: () =>
     | ((
         planRefs: PlanReference[],
         workRefs: WorkReference[],
@@ -514,13 +514,10 @@ export class UnifiedAutocompleteController {
   }
 
   syncRefs() {
-    const onRefsChange = this.deps.onRefsChange();
+    const onRefsChange = this.deps.onRefsChange?.();
     if (!onRefsChange) return;
-    const editor = this.deps.getEditor();
-    if (!editor) return;
-    const { planRefs, workRefs, sessionRefs } =
-      editor.extractTrackedReferences();
-    onRefsChange(planRefs, workRefs, sessionRefs);
+    const refs = this.deps.getEditor()?.extractTrackedReferences?.();
+    if (refs) onRefsChange(refs.planRefs, refs.workRefs, refs.sessionRefs);
   }
 
 

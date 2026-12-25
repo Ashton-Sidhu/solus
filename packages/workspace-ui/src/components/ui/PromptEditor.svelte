@@ -149,7 +149,6 @@
         workRefs: [],
         sessionRefs: [],
       },
-    isCaretAtStart: () => plainTextEditorEl?.isCaretAtStart() ?? false,
     isCaretAtLineEnd: () => plainTextEditorEl?.isCaretAtLineEnd() ?? true,
   };
 
@@ -267,7 +266,7 @@
     return plainTextEditorEl?.insertTranscript(transcript, expectedText) ?? false;
   }
   export function isCaretAtStart(): boolean {
-    return autocompleteEditor.isCaretAtStart();
+    return plainTextEditorEl?.isCaretAtStart() ?? false;
   }
 </script>
 

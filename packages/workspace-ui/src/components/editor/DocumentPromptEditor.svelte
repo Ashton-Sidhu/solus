@@ -4,9 +4,7 @@
   import { getPullRequestsContext, getWorkspaceContext, getPlanStore } from "../../contexts";
   import type {
     AgentId,
-    PlanReference,
     PluginCommandsResult,
-    WorkReference,
   } from "@solus/contracts/types";
   import DocumentEditor from "./DocumentEditor.svelte";
   import { referenceExtensions } from "./referenceExtensions";
@@ -23,7 +21,6 @@
     pluginCommands: PluginCommandsResult;
     provider: AgentId;
     workingDirectory: string | undefined;
-    onRefsChange?: (planRefs: PlanReference[], workRefs: WorkReference[]) => void;
     onKeyDown?: (e: KeyboardEvent) => void;
     onPlanRefClick?: (planId: string) => void;
     onWorkRefClick?: (workId: string, title?: string) => void;
@@ -52,7 +49,6 @@
     pluginCommands,
     provider,
     workingDirectory,
-    onRefsChange,
     onKeyDown,
     onPlanRefClick,
     onWorkRefClick,
@@ -100,7 +96,6 @@
     includeSolusCommands: () => false,
     pluginCommands: () => pluginCommands,
     onSolusCommand: () => undefined,
-    onRefsChange: () => onRefsChange,
     enableSlash: () => false,
     session,
     pullRequests: pullRequests.projects,
@@ -116,11 +111,6 @@
   const styleAttr = $derived(
     maxHeight ? `max-height:${maxHeight}px;overflow-y:auto;${style}` : style,
   );
-
-  function handleEditorReady(editor: Editor) {
-    onEditorReady?.(editor);
-    ac.syncRefs();
-  }
 
   function handleInput() {
     onInput?.();
@@ -142,9 +132,6 @@
   }
   export function clearCompletions() {
     ac.clearCompletions();
-  }
-  export function getMode(): "rich" | "raw" {
-    return docEl?.getMode() ?? "rich";
   }
   export function toggleMode() {
     docEl?.toggleMode();
@@ -180,7 +167,7 @@
   {onValueChange}
   onInput={handleInput}
   onKeyDown={handleKeyDown}
-  onEditorReady={handleEditorReady}
+  {onEditorReady}
   {onModeChange}
   onPlanRefClick={onPlanRefClick ?? referenceNavigation.openPlan}
   onWorkRefClick={onWorkRefClick ?? referenceNavigation.openWork}

@@ -648,10 +648,6 @@
     });
   }
 
-  export function getMode(): "rich" | "raw" {
-    return mode;
-  }
-
   export function openLinkPopover() {
     if (!editorInstance) return;
     linkPreview = null;

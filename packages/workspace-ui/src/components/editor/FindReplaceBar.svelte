@@ -64,40 +64,34 @@
     query = value;
     editor.commands.setSearchTerm(query);
     scrollToCurrent();
-    refresh();
   }
 
   function next() {
     editor.commands.findNextMatch();
     scrollToCurrent();
     void findBarRef?.focusInput(false);
-    refresh();
   }
 
   function prev() {
     editor.commands.findPrevMatch();
     scrollToCurrent();
     void findBarRef?.focusInput(false);
-    refresh();
   }
 
   function replaceOne() {
     if (readOnly) return;
     editor.commands.replaceCurrentMatch();
-    refresh();
   }
 
   function replaceAll() {
     if (readOnly) return;
     editor.commands.replaceAllMatches();
-    refresh();
   }
 
   function toggleCase(value: boolean) {
     caseSensitive = value;
     editor.commands.setSearchCaseSensitive(caseSensitive);
     scrollToCurrent();
-    refresh();
   }
 
   export function focusInput() {
