@@ -53,33 +53,33 @@ const LEVEL_PRIORITY = {
   error: 40,
 } as const satisfies Record<LogLevel, number>
 
+type ConsoleLevel = Exclude<LogLevel, 'debug'>
+
 const LEVEL_COLORS = {
-  debug: '\x1b[90m',
   info: '\x1b[36m',
   warn: '\x1b[33m',
   error: '\x1b[31m',
-} as const satisfies Record<LogLevel, string>
+} as const satisfies Record<ConsoleLevel, string>
 const RESET = '\x1b[0m'
 const DIM = '\x1b[2m'
 
 const CONSOLE_FN = {
-  debug: console.debug,
   info: console.log,
   warn: console.warn,
   error: console.error,
-} as const satisfies Record<LogLevel, (...args: unknown[]) => void>
+} as const satisfies Record<ConsoleLevel, (...args: unknown[]) => void>
 
 let stdoutGuard: ReturnType<typeof installBrokenPipeGuard> | null = null
 let stderrGuard: ReturnType<typeof installBrokenPipeGuard> | null = null
 
-function consoleGuard(level: LogLevel): ReturnType<typeof installBrokenPipeGuard> {
-  if (level === 'debug' || level === 'info') {
+function consoleGuard(level: ConsoleLevel): ReturnType<typeof installBrokenPipeGuard> {
+  if (level === 'info') {
     return (stdoutGuard ??= installBrokenPipeGuard(process.stdout))
   }
   return (stderrGuard ??= installBrokenPipeGuard(process.stderr))
 }
 
-function writeToConsole(level: LogLevel, message: string): void {
+function writeToConsole(level: ConsoleLevel, message: string): void {
   consoleGuard(level).write(() => CONSOLE_FN[level](message))
 }
 
@@ -331,7 +331,8 @@ function emit<Bound extends object, Data extends object>(
 
   const merged = bound ? { ...bound, ...data } : data
 
-  if (isDevRuntime()) {
+  // dev.log keeps debug entries. Formatting them for the terminal as well costs more than writing them there.
+  if (isDevRuntime() && level !== 'debug') {
     const t = new Date().toISOString().slice(11, 23)
     const color = LEVEL_COLORS[level]
     const lvl = level.toUpperCase().padEnd(5)

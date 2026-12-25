@@ -101,7 +101,7 @@ See [00\_development.md](docs/operations/00_development.md) for setup, ports, [s
 The running dev server writes two files at the repo root. Read them instead of starting a dev server of your own.
 
 - **`dev.log`** — every main-process log entry as structured NDJSON, one JSON object per line: `ts`, `level`, `tag`, `file`, `msg`, plus the call's data fields. `msg` is a stable snake\_case event name, never a prose sentence, so it is safe to match exactly. The file is kept across app restarts, so entries before a crash survive; it starts again empty when it grows past 50 MB. Filter by `ts` (or the latest `core_boot_phase`) to read only the current run. `bun test` logs to a temporary file (`SOLUS_DEV_LOG`, set by `tests/preload.ts`), never to `dev.log`.
-- **`dev-console.log`** — raw process output: vite and electron noise, build errors, and stray stack traces that never reached the logger.
+- **`dev-console.log`** — raw process output: vite and electron noise, build errors, stray stack traces that never reached the logger, and logger entries of level `info` and higher (`debug` entries are only in `dev.log`). `bun run dev` empties it at start when it is over 50 MB.
 
 Query `dev.log` with `jq` rather than reading it whole. Session ids, tab ids, and task ids are top-level fields, so scoping to one session is a single filter:
 
