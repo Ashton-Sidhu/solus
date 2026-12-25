@@ -331,7 +331,6 @@ export function installDesktopKeybindings(
   );
 
 
-  const paletteAvailable = true;
   const hasGitContext = $derived(
     !!sessionEnvironmentStore.environmentFor(session.activeSession?.run).checkout,
   );
@@ -357,7 +356,7 @@ export function installDesktopKeybindings(
   useKeybinding(
     "global.new-session-in",
     () => actions.openCommandPalette({ id: "new-session-in", title: "New session in" }),
-    { enabled: () => paletteAvailable && hasGitContext },
+    { enabled: () => hasGitContext },
   );
   useKeybinding(
     "global.working-tree-diff",
@@ -380,31 +379,23 @@ export function installDesktopKeybindings(
         }),
       );
     },
-    { enabled: () => paletteAvailable && hasGitContext },
+    { enabled: () => hasGitContext },
   );
   useKeybinding(
     "global.open-plan",
     () => actions.openCommandPalette({ id: "open-plan", title: "Open plan" }),
-    {
-      enabled: () => paletteAvailable,
-    },
   );
   useKeybinding(
     "global.open-document",
     () => actions.openCommandPalette({ id: "open-work", title: "Open document" }),
-    {
-      enabled: () => paletteAvailable,
-    },
   );
   useKeybinding(
     "global.open-automation",
     () => actions.openCommandPalette({ id: "open-automation", title: "Open automation" }),
-    { enabled: () => paletteAvailable },
   );
   useKeybinding(
     "global.open-task",
     () => actions.openCommandPalette({ id: "go-to-task", title: "Open issue" }),
-    { enabled: () => paletteAvailable },
   );
   useKeybinding("global.permission-menu", () => {
     window.dispatchEvent(
@@ -419,7 +410,7 @@ export function installDesktopKeybindings(
     "global.switch-organization",
     () => actions.openCommandPalette({ id: "switch-organization", title: "Switch organization" }),
     {
-      enabled: () => paletteAvailable && serversStore.organizations.length > 0,
+      enabled: () => serversStore.organizations.length > 0,
     },
   );
   useKeybinding("global.find-hosts", () => findHosts?.run?.());
