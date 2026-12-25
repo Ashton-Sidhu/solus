@@ -100,6 +100,7 @@ interface Observation {
 
 interface RepositoryRun {
   key: string
+  reader: RepositoryReader | null
   sync: RepositorySync
   wanted: Wanted
   heldBefore: Set<number>
@@ -110,13 +111,19 @@ interface RepositoryRun {
   listChanged: boolean
 }
 
+export interface RepositoryReader {
+  personKey: string
+  organizationId: string
+}
+
 export interface PrSyncDeps {
-  publish: (change: PrSyncChange) => void
+  /** `reader` is whose credential read the change. Only their organization may hear it. */
+  publish: (change: PrSyncChange, reader: RepositoryReader | null) => void
   isSessionBusy?: (sessionId: string) => boolean
   codeHost?: (projectScope: string) => Promise<CodeHost | null>
   now?: () => number
   liveCheckouts?: (now: number, ofLiveTasks: LiveTaskSessions) => Promise<LiveCheckout[]>
-  repositoryReader?: (repositoryKey: string) => string | null
+  repositoryReader?: (repositoryKey: string) => RepositoryReader | null
   sessionCheckout?: (sessionId: string) => string | null
   checkoutState?: (checkout: string) => Promise<string | null>
   defaultBranch?: (checkout: string) => Promise<string>
@@ -240,7 +247,7 @@ export class PrSync {
     if (sync.needsReview && sync.needsReview.join() === numbers.join()) return
     for (const row of rows) sync.records.set(row.number, { result: 'found', pullRequest: row })
     sync.needsReview = numbers
-    this.deps.publish({ repo: repoKeyOf(sync.host.repo).toLowerCase(), pullRequests: rows, missing: [], checks: [], needsReview: numbers })
+    this.deps.publish({ repo: repoKeyOf(sync.host.repo).toLowerCase(), pullRequests: rows, missing: [], checks: [], needsReview: numbers }, null)
   }
 
   tick(): Promise<void> {
@@ -307,7 +314,7 @@ export class PrSync {
 
   private publishListChanged(repo: RepoRef): void {
     prIndex.invalidateListings(repo)
-    this.deps.publish({ repo: repoKeyOf(repo).toLowerCase(), pullRequests: [], missing: [], checks: [], listChanged: true })
+    this.deps.publish({ repo: repoKeyOf(repo).toLowerCase(), pullRequests: [], missing: [], checks: [], listChanged: true }, null)
   }
 
   dropClients(): void {
@@ -343,7 +350,7 @@ export class PrSync {
     seedIndex(host, pullRequest)
     const scopes = this.taskInterests.get(key)?.scopes ?? new Set([key])
     await recordPullRequestObservation(key, [...scopes], pullRequest.number, pullRequest)
-    this.deps.publish({ repo: key, pullRequests: [pullRequest], missing: [], checks: [] })
+    this.deps.publish({ repo: key, pullRequests: [pullRequest], missing: [], checks: [] }, null)
   }
 
   private syncFor(key: string, host: CodeHost): RepositorySync {
@@ -382,7 +389,7 @@ export class PrSync {
         .some(({ sessions }) => sessions.some(({ sessionId }) => endedTurns.has(sessionId)))
       if ((sync.nextAt > this.now() && !turnEnded) || (this.rateLimitedUntil.get(host.repo.host) ?? 0) > this.now()) continue
       runs.push({
-        key, sync, wanted: this.wantedIn(key, sync, endedTurns), heldBefore: new Set(sync.records.keys()),
+        key, reader: this.readerOf(key), sync, wanted: this.wantedIn(key, sync, endedTurns), heldBefore: new Set(sync.records.keys()),
         observations: new Map(), seen: new Set(), checks: [], stopped: false, listChanged: false,
       })
     }
@@ -405,7 +412,7 @@ export class PrSync {
       return
     }
     try {
-      await this.readAsItsReader(key, read)
+      await this.readAsItsReader(run, read)
     } catch (error) {
       run.stopped = true
       if (error instanceof GitHubRateLimitedError) {
@@ -419,11 +426,14 @@ export class PrSync {
     }
   }
 
-  private readAsItsReader(key: string, read: () => Promise<void>): Promise<void> {
+  private readerOf(key: string): RepositoryReader | null {
+    return this.deps.repositoryReader?.(key) ?? null
+  }
+
+  private readAsItsReader({ key, reader }: RepositoryRun, read: () => Promise<void>): Promise<void> {
     const scope = this.clientInterests.get(key)?.scope
     if (scope) return withActingScope(scope, read)
-    const reader = this.deps.repositoryReader?.(key)
-    return reader ? withUserScope(reader, read) : withActingScope(HOST_SCOPE, read)
+    return reader ? withUserScope(reader.personKey, read) : withActingScope(HOST_SCOPE, read)
   }
 
   private wantedIn(key: string, sync: RepositorySync, endedTurns: Set<string>): Wanted {
@@ -471,7 +481,7 @@ export class PrSync {
 
   private async finish(run: RepositoryRun): Promise<void> {
     try {
-      await this.readAsItsReader(run.key, () => this.finishRepository(run))
+      await this.readAsItsReader(run, () => this.finishRepository(run))
     } catch (error) {
       run.stopped = true
       run.sync.nextAt = this.now() + FAILURE_BACKOFF_MS
@@ -500,7 +510,7 @@ export class PrSync {
         prIndex.invalidateListings(sync.host.repo)
         change.listChanged = true
       }
-      this.deps.publish(change)
+      this.deps.publish(change, run.reader)
     }
     if (task) {
       await this.linkHeads(sync, task)

@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto'
+import { createHash, randomBytes } from 'crypto'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'http'
 import type { Duplex } from 'stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
@@ -17,7 +17,7 @@ import { SeatRequiredError } from '../execution/seats/seat-manager'
 import { TurnRefusedError } from '../execution/sessions/turn-refusal'
 import { PolicyRefusedError } from '../host/policy/host-policy-store'
 import { WorkspacePreparingError } from '../host/member-users'
-import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, type Principal } from '../admission/principal'
+import { CREDENTIAL_FREE_PRINCIPAL, principalExpiresAt, principalSchema, renewalExpiry, standingOf, type Principal } from '../admission/principal'
 import { admissionRefusalMessage, type Admission, type Doors } from '../admission/doors'
 import {
   clientFrameSchema,
@@ -329,7 +329,7 @@ export function attachWebSocketTransport(
     if (principal.kind === 'runner') return
     const deviceId = principal.kind === 'system' ? null : principal.deviceId
     const deviceLabel = principal.kind === 'system' ? 'Web' : principal.deviceLabel
-    const clientId = `ws:${deviceId ?? 'local'}:${instanceId}`
+    const clientId = clientIdOf(principal, deviceId, instanceId)
     const { ws } = connection
     connection.state = 'admitted'
     const eventLog = joinClient(clientId, connection)
@@ -556,6 +556,13 @@ function grantLifetime(
     return renewedAt
   }
   return { renewAccess, stop }
+}
+
+// A client's event log and cached answers were decided for one standing. Another standing with the same device and instance is another client.
+function clientIdOf(principal: Principal, deviceId: string | null, instanceId: string): string {
+  const standing = standingOf(principal)
+  const suffix = standing ? `:${createHash('sha256').update(standing).digest('hex').slice(0, 16)}` : ''
+  return `ws:${deviceId ?? 'local'}:${instanceId}${suffix}`
 }
 
 export function isHostSocketPath(url: string | undefined): boolean {
