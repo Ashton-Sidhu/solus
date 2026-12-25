@@ -868,7 +868,7 @@ export async function fetchAndCheckoutPr(
           () => true,
           () => false,
         )
-        if (canFastForward) await runAsync('git', ['merge', '--ff-only', 'FETCH_HEAD'], existingWorktreePath)
+        if (canFastForward) await runAsync('git', ['merge', '--ff-only', headSha], existingWorktreePath)
         else syncSkipped = true
       }
     }
@@ -889,9 +889,9 @@ export async function fetchAndCheckoutPr(
     try {
       if (branchExists) {
         await runAsync('git', ['worktree', 'add', worktreePath, branch], projectPath)
-        await runAsync('git', ['merge', '--ff-only', 'FETCH_HEAD'], worktreePath).catch(() => {})
+        await runAsync('git', ['merge', '--ff-only', headSha], worktreePath).catch(() => {})
       } else {
-        await runAsync('git', ['worktree', 'add', '-b', branch, worktreePath, 'FETCH_HEAD'], projectPath)
+        await runAsync('git', ['worktree', 'add', '-b', branch, worktreePath, headSha], projectPath)
       }
     } catch (error) {
       if (!existsSync(worktreePath)) throw error
