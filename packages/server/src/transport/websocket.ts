@@ -65,6 +65,7 @@ interface WebSocketTransport {
   sessions: Map<string, ClientSession>
   handleUpgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void
   disconnectWhere: (predicate: (principal: Principal) => boolean, reason: string) => number
+  /** Answers until the client expires, because events wait for a client that may reconnect. */
   principalOf: (clientId: string) => Principal | null
   request: <Payload, Answer>(clientId: string, event: string, payload: Payload, answer: z.ZodType<Answer>, timeoutMs: number) => Promise<Answer>
 }
@@ -173,6 +174,7 @@ export function attachWebSocketTransport(
   const responseCaches = new Map<string, ResponseReceiptCache<WsResponse>>()
   const responseBudget = opts.responseBudget ?? new ResponseReceiptBudget()
   const clientSockets = new Map<string, Set<Connection>>()
+  const principals = new Map<string, Principal>()
   const eventLogs = new Map<string, ClientEventLog>()
   const eventUnregisters = new Map<string, () => void>()
   const frameUnregisters = new Map<string, () => void>()
@@ -334,6 +336,7 @@ export function attachWebSocketTransport(
     const clientId = clientIdOf(principal, deviceId, instanceId)
     const { ws } = connection
     connection.state = 'admitted'
+    principals.set(clientId, principal)
     const eventLog = joinClient(clientId, connection)
 
     const id = randomBytes(8).toString('hex')
@@ -432,6 +435,7 @@ export function attachWebSocketTransport(
     frameUnregisters.get(clientId)?.()
     frameUnregisters.delete(clientId)
     eventLogs.delete(clientId)
+    principals.delete(clientId)
     responseCaches.get(clientId)?.close()
     responseCaches.delete(clientId)
     opts.onClientExpired?.({ clientId, deviceId })
@@ -457,10 +461,7 @@ export function attachWebSocketTransport(
       }
       return count
     },
-    principalOf: (clientId) => {
-      for (const session of sessions.values()) if (session.clientId === clientId) return session.principal
-      return null
-    },
+    principalOf: (clientId) => principals.get(clientId) ?? null,
     request: async (clientId, event, payload, answer, timeoutMs) => {
       let newest: Connection | undefined
       for (const connection of clientSockets.get(clientId) ?? []) {
@@ -501,6 +502,7 @@ export function attachWebSocketTransport(
       for (const cache of responseCaches.values()) cache.close()
       responseCaches.clear()
       eventLogs.clear()
+      principals.clear()
       clientSockets.clear()
       sessions.clear()
       for (const connection of connections) {

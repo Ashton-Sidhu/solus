@@ -6,8 +6,7 @@ import type { HostEventPublisher } from '../transport/events/host-event-publishe
 
 export interface BrowserClients {
   ids(): readonly string[]
-  connected(clientId: string): boolean
-  principalOf(clientId: string): Principal
+  principalOf(clientId: string): Principal | null
 }
 
 type PageAccess = Pick<BrowserPage, 'ownerKey' | 'openedBySessionId'>
@@ -48,9 +47,11 @@ export class BrowserPagePublisher {
       return
     }
     for (const clientId of this.clients.ids()) {
+      const principal = this.clients.principalOf(clientId)
+      if (!principal) continue
       const controls = this.controls(page.browserPageId, clientId)
       void this.events.publish(clientId, 'browser.pageChanged', {
-        page: pageForViewer(this.clients.principalOf(clientId), page, controls),
+        page: pageForViewer(principal, page, controls),
       })
     }
   }
@@ -59,6 +60,7 @@ export class BrowserPagePublisher {
     if (pages.length === 0) return
     await Promise.all(this.clients.ids().map(async (clientId) => {
       const principal = this.clients.principalOf(clientId)
+      if (!principal) return
       const visible = new Set(await visibleBrowserPages(principal, pages))
       for (const page of pages) {
         if (visible.has(page)) {

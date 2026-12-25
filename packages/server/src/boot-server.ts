@@ -34,7 +34,7 @@ import type { AppActionRunner } from './data/notifications/run-action'
 import { refreshingSessionIndexOnList } from './transport/solus-api/session-index-refresh'
 import { AccountReads, PresentedTokens, useAccountReads } from './connection-credentials/account-reads'
 import { useConnectionCredentials, ConnectionCredentials } from './connection-credentials/connection-credentials'
-import { ANY_ORGANIZATION, CREDENTIAL_FREE_PRINCIPAL, INTERNAL_PRINCIPAL, recordScopeOf, scopeAdmits, type Principal } from './admission/principal'
+import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, recordScopeOf, scopeAdmits, type Principal } from './admission/principal'
 import type { ShareResource } from '@solus/contracts/sharing'
 import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import { workOrganizationId } from './data/works/works'
@@ -706,8 +706,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   if (codexBackend instanceof CodexBackend) codexBackend.useReaderSeats(seats)
   const seatConnector = new SeatConnector({ seats })
   const agentAuth = new AgentAuthFlows({ seats })
-  const clientEvents = new ClientEventRegistry((clientId, event) =>
-    eventVisibleTo(ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL, event, shares))
+  const principalOf = (clientId: string): Principal | null => ws?.principalOf(clientId) ?? null
+  const clientEvents = new ClientEventRegistry((clientId, event) => {
+    const principal = principalOf(clientId)
+    return !!principal && eventVisibleTo(principal, event, shares)
+  })
   const events = new HostEventPublisher(clientEvents)
   const workLive = new WorkLiveManager({ publish: (clientIds, type, payload) => { void events.publishToRoom({ kind: 'work', id: payload.workId }, clientIds, type, payload) } })
   const workStorageRuntime = await startWorkStorage({ database: getDatabase, cloud: apiMode, flushLive: workId => workLive.flushPersisted(workId) })
@@ -760,7 +763,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     isLocalSshTarget: (config) => ssh.resolvesToThisMachine(sshDeviceTarget(config)),
   })
   const codeIntel = new CodeIntelManager()
-  const personConnections = new PersonConnections(() => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
+  const personConnections = new PersonConnections(() => clientEvents.routableClientIds(), principalOf)
   const domainEventUnsubscribes = [
     watchEnvironmentName(solusDir(), () => events.broadcast('host.environmentNameChanged', {})),
     codeIntel.onStatusChanged((status) => events.broadcast('codeIntel.statusChanged', status)),
@@ -771,7 +774,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onWorksChanged((change) => events.broadcast('works.changed', change)),
     onWorkDeleted((change) => events.prepareBroadcast('works.changed', change)),
     onWorkReviewsChanged((change) => events.broadcast('workReviews.changed', change)),
-    publishNotificationChanges(events, () => clientEvents.routableClientIds(), (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL),
+    publishNotificationChanges(events, () => clientEvents.routableClientIds(), principalOf),
     publishSessionViewChanges(events, personConnections),
     publishPersonHistoryChanges(events, personConnections),
     publishPersonalDocumentChanges(events, personConnections),
@@ -1637,7 +1640,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     const recipients = new Map<string | null, string[]>()
     const people = new Set<string>()
     for (const clientId of clientEvents.routableClientIds()) {
-      const actor = actorFor(ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL)
+      const principal = principalOf(clientId)
+      if (!principal) continue
+      const actor = actorFor(principal)
       const person = ownerKeyOf(actor)
       if (person) {
         people.add(person)
@@ -1853,8 +1858,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     events,
     clients: {
       ids: () => clientEvents.routableClientIds(),
-      connected: (clientId) => !!ws?.principalOf(clientId),
-      principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL,
+      principalOf,
     },
     frames: browserFrames,
     checkouts: opts.sessionRuntime.checkouts,
@@ -1878,9 +1882,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   opts.sessionRuntime.attention.onChange((entries) => {
     sessionShell.attentionChanged(entries)
     attentionDelivery = attentionDelivery.then(() => Promise.all(clientEvents.routableClientIds().map(async (clientId) => {
-      const principal = ws?.principalOf(clientId)
-      const visible = principal ? await attentionVisibleTo(principal, entries, shares) : entries
-      await events.publish(clientId, 'attention.snapshotChanged', { entries: visible })
+      const principal = principalOf(clientId)
+      if (!principal) return
+      await events.publish(clientId, 'attention.snapshotChanged', { entries: await attentionVisibleTo(principal, entries, shares) })
     }))).then(() => {}, (error) => { log.warn('attention_publish_failed', { error: String(error) }) })
   })
   const sessionNotifications = hostSessionNotifications(opts.sessionRuntime)
@@ -2352,8 +2356,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       void opts.sessionRuntime.recordActivity({ kind: 'session', id: change.resource.id }, organizationSharedBy, { kind: 'shared', with: 'organization' })
     }
     const recipients = clientEvents.routableClientIds().filter(clientId => {
-      const principal = ws.principalOf(clientId)
-      return principal ? scopeAdmits(recordScopeOf(principal), organizationId) : organizationId === LOCAL_ORGANIZATION_ID
+      const principal = principalOf(clientId)
+      return !!principal && scopeAdmits(recordScopeOf(principal), organizationId)
     })
     void events.publish(recipients, 'share.changed', payload)
     scheduleLinkExpiry(change)
