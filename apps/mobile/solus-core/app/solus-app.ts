@@ -74,7 +74,10 @@ import { JiraConnection } from '../features/git/jira-connection'
 import { AtlassianCliConnection } from '../features/settings/atlassian-cli-connection'
 import { HostSettingsReads } from '../features/settings/host-settings-reads'
 import { SessionRepositoryPins } from '../features/git/repository-pins'
+import { ConnectRequests } from '../features/integrations/connect-requests'
+import { IntegrationSignIns } from '../features/integrations/integration-sign-ins'
 import { Listeners } from '../lib/listeners'
+import { settle } from '../lib/settle'
 import { MobilePersonHistory } from '../features/history/person-history'
 import { removeKeysWithPrefix, type KeyValueStore, type SecretStore } from '../platform/ports'
 
@@ -206,6 +209,8 @@ export class SolusApp {
   readonly jira: JiraConnection
   readonly settingsReads: HostSettingsReads
   readonly atlassianCli: AtlassianCliConnection
+  readonly integrationSignIns: IntegrationSignIns
+  readonly connectRequests: ConnectRequests
   readonly resumed = new Listeners()
   readonly history: MobilePersonHistory
   private readonly readers = new Map<ConversationStore, number>()
@@ -487,6 +492,22 @@ export class SolusApp {
     this.conversationResources = new ConversationResources(hostReads, (hostId, sessionId) => this.openConversation(hostId, sessionId))
     this.settingsReads = new HostSettingsReads(hostReads)
     this.atlassianCli = new AtlassianCliConnection(hostReads)
+    this.integrationSignIns = new IntegrationSignIns({
+      existing: this.connections.existing,
+      accountRequests: () => this.account.isSignedIn ? this.account.agentProfileRequests() : null,
+      pullAccount: (hostId) => this.accountSync.pull(hostId),
+      refreshConnections: async (hostId) => {
+        const { mcpConnections } = this.settingsReads
+        await settle(() => mcpConnections.fetch(mcpConnections.key(hostId, null), { refresh: true }))
+      },
+      refreshServers: (hostId) => this.settingsReads.mcpServers.invalidate(hostId),
+    })
+    this.connectRequests = new ConnectRequests({
+      signIns: this.integrationSignIns,
+      readyConnections: () => this.connections.readyConnections(),
+      existing: this.connections.existing,
+      onConnectionsChange: (listener) => this.connections.changes.subscribe(listener),
+    })
     this.history = new MobilePersonHistory({
       account: () => {
         const organizationId = this.account.isSignedIn ? this.account.organizationId : null
@@ -866,6 +887,8 @@ export class SolusApp {
       this.conversationResources.forgetScope()
       this.settingsReads.forgetScope()
       this.atlassianCli.forgetScope()
+      this.integrationSignIns.forgetScope()
+      this.connectRequests.forgetScope()
     }
     this.sessionCacheScope = scope
     this.rememberSessionList()
@@ -936,6 +959,8 @@ export class SolusApp {
     this.jira.forgetHost(hostId)
     this.conversationResources.forgetHost(hostId)
     this.settingsReads.forgetHost(hostId)
+    this.integrationSignIns.forgetHost(hostId)
+    this.connectRequests.forgetHost(hostId)
     this.atlassianCli.forgetHost(hostId)
     this.modelProfiles.delete(hostId)
     removeKeysWithPrefix(this.platform.storage, conversationOutboxPrefix(hostId))

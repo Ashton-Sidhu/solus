@@ -3,6 +3,7 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import type { PickedFile } from "@solus-mobile/features/conversation/lib/attachments";
 import { queuedComposer } from "@solus-mobile/features/composer/composer-send";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
+import { solus } from "../../runtime";
 import {
   abortComposerDraftOperations,
   appendComposerDraftAttachments,
@@ -59,6 +60,7 @@ export function submitComposerDraft(input: {
     void submission.delivered.catch(report);
     return null;
   }
+  solus.connectRequests.dismiss(controller.hostId, controller.run.sessionId);
   const { saved: queued } = submission;
   void submission.delivered.catch(async (error: unknown) => {
     if (await queued.catch(() => false)) report(error);
