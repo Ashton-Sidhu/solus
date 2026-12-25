@@ -26,5 +26,3 @@ export const aclEntry = defineTable('acl_entry', {
     { name: 'acl_entry_by_subject', columns: ['subject_kind', 'subject_id', 'resource_kind', 'resource_id'] },
   ],
 })
-
-export const SHARING_TABLES = [aclEntry]

@@ -83,15 +83,6 @@ const admissionRowSchema = z.object({
   admitted_at: z.number().nullable(),
 })
 
-export async function readSessionAdmission(organizationId: string, admissionId: string): Promise<SessionAdmission | null> {
-  const row = admissionRowSchema.nullish().parse(await getDatabase().get(sql`
-    SELECT created_by, admitted_host_id, admitted_at FROM ${session}
-    WHERE organization_id = ${organizationId} AND session_id = ${admissionId} AND admitted_at IS NOT NULL
-  `))
-  if (!row || row.admitted_host_id === null || row.admitted_at === null) return null
-  return { organizationId, admissionId, hostId: row.admitted_host_id, ownerKey: row.created_by, createdAt: row.admitted_at }
-}
-
 export async function admitSession(admission: Omit<SessionAdmission, 'createdAt'>): Promise<SessionAdmission> {
   const now = Date.now()
   await getDatabase().run(sql`

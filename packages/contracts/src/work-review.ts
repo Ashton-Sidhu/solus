@@ -38,11 +38,10 @@ export const workReviewRequestSchema = z.object({
 })
 export type WorkReviewRequest = z.infer<typeof workReviewRequestSchema>
 
-export const workReviewTargetSchema = z.discriminatedUnion('kind', [
+const workReviewTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('revision'), revisionId: z.number().int().min(1) }),
   z.object({ kind: z.literal('current'), contentVersion: z.number().int().min(0) }),
 ])
-export type WorkReviewTarget = z.infer<typeof workReviewTargetSchema>
 
 export const workReviewDecideSchema = z.object({
   target: workReviewTargetSchema,

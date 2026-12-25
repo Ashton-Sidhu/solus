@@ -3,12 +3,6 @@ import { z } from 'zod'
 import { getDb } from '../../db'
 import { activeThreadOf } from './session-lineage'
 
-export interface SessionDelegationStart {
-  parentSessionId: string
-  messageId: string
-  createdAt: number
-}
-
 export interface SessionDelegationColumns {
   parentSessionId: string
   rootSessionId: string

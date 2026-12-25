@@ -74,7 +74,7 @@ export async function applyWorkComment(
     const state = await commentState(db, scope, workId, sql`location IS NULL`)
     if (!state) throw new Error(`Work not found: ${workId}`)
     const change = await applyThreadCommand(db, threadsOf(state.organizationId, workId), command, actor)
-    await recordThreadMentions(db, state.organizationId, { kind: 'work', id: workId, title: state.title }, actor.by, change.before, change.after)
+    await recordThreadMentions(db, state.organizationId, { id: workId, title: state.title }, actor.by, change.before, change.after)
     return annotationsOf(db, workId, state)
   })
   notifyAnnotationsChanged({ kind: 'work', targetId: workId })

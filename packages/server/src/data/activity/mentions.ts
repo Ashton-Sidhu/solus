@@ -1,4 +1,3 @@
-import type { ActivitySubject } from '@solus/contracts/activity'
 import { mentionedPeople } from '@solus/contracts/mentions'
 import type { PlanComment } from '@solus/contracts/types'
 import { parseUserKey, type Attribution } from '@solus/contracts/user'
@@ -15,7 +14,7 @@ function lineNaming(text: string, userId: string): string {
 export async function recordNewMentions(
   db: Db,
   organizationId: string,
-  subject: ActivitySubject & { title: string },
+  work: { id: string; title: string },
   by: Attribution,
   previous: string,
   text: string,
@@ -26,15 +25,12 @@ export async function recordNewMentions(
   for (const { userId: namedId } of mentionedPeople(text)) {
     if (before.has(namedId)) continue
     const mention = { userId: hostKeyOf(namedId) }
-    const activity = newActivity({ kind: subject.kind, id: subject.id }, by, threadId ? { kind: 'mentioned', userId: parseUserKey(mention.userId), threadId } : { kind: 'mentioned', userId: parseUserKey(mention.userId) })
+    const activity = newActivity({ kind: 'work', id: work.id }, by, threadId ? { kind: 'mentioned', userId: parseUserKey(mention.userId), threadId } : { kind: 'mentioned', userId: parseUserKey(mention.userId) })
     await appendActivity(organizationId, activity, db)
-    if (subject.kind === 'session') continue
     await notify(db, {
       organizationId, eventId: `mention:${activity.id}`, recipients: [mention.userId], by,
-      ...(subject.kind === 'work'
-        ? { subject: { kind: 'work', workId: subject.id, threadId }, facts: { kind: 'mention' } }
-        : { subject: { kind: 'issue', issueId: subject.id }, facts: { kind: 'mention' } }),
-      title: subject.title, text: threadId ? text : lineNaming(text, namedId),
+      subject: { kind: 'work', workId: work.id, threadId }, facts: { kind: 'mention' },
+      title: work.title, text: threadId ? text : lineNaming(text, namedId),
     })
   }
 }
@@ -42,7 +38,7 @@ export async function recordNewMentions(
 export async function recordThreadMentions(
   db: Db,
   organizationId: string,
-  subject: ActivitySubject & { title: string },
+  work: { id: string; title: string },
   by: Attribution,
   before: readonly PlanComment[],
   after: readonly PlanComment[],
@@ -58,7 +54,7 @@ export async function recordThreadMentions(
     for (const message of messages) {
       const previous = previousText.get(message.id) ?? ''
       if (previous === message.text) continue
-      await recordNewMentions(db, organizationId, subject, by, previous, message.text, thread.id)
+      await recordNewMentions(db, organizationId, work, by, previous, message.text, thread.id)
     }
   }
 }

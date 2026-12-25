@@ -143,10 +143,6 @@ function withWrittenFields(task: ProviderTask, patch: IssueUpdatePatch, onBoard:
     task.labels = patch.labels
     if (!onBoard) task.priority = priorityFromLabels(patch.labels)
   }
-  if (patch.assignee !== undefined && task.assignee !== (patch.assignee ?? undefined)) {
-    task.assignee = patch.assignee ?? undefined
-    task.assigneeAvatarUrl = undefined
-  }
   if (patch.assignees !== undefined || patch.assignee !== undefined) {
     const logins = patch.assignees ?? (patch.assignee ? [patch.assignee] : [])
     task.assignees = logins.map((login) => task.assignees?.find((person) => person.login === login) ?? { login })

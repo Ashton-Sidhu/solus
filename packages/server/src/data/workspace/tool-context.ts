@@ -7,18 +7,34 @@ import { machineKind } from '../../host/machine-kind'
 import { getSessionRecord, isOrganizationWork } from '../sessions/session-records'
 import { sessionIdentityOf } from '../sessions/session-identity'
 
-export type RemoteToolOperations = (sessionId: string) => WorkspaceOperations | null
+export type WorkspaceToolOperations = Pick<WorkspaceOperations,
+  | 'listWorks'
+  | 'searchWorks'
+  | 'requestWorkReview'
+  | 'getWork'
+  | 'createWork'
+  | 'updateWork'
+  | 'listSessions'
+  | 'getSession'
+  | 'updateSession'
+  | 'listSessionLinks'
+  | 'createLink'
+  | 'deleteLink'
+  | 'admitSessionTurn'
+>
 
-interface Installed { operations: WorkspaceOperations; hostId: string; remote?: RemoteToolOperations }
+export type RemoteToolOperations = (sessionId: string) => WorkspaceToolOperations | null
+
+interface Installed { operations: WorkspaceToolOperations; hostId: string; remote?: RemoteToolOperations }
 
 let installed: Installed | undefined
-export function installWorkspaceToolOperations(operations: WorkspaceOperations, hostId: string, remote?: RemoteToolOperations): () => void {
+export function installWorkspaceToolOperations(operations: WorkspaceToolOperations, hostId: string, remote?: RemoteToolOperations): () => void {
   const value: Installed = { operations, hostId, remote }; installed = value
   return () => { if (installed === value) installed = undefined }
 }
 
 export interface WorkspaceToolContext {
-  operations: WorkspaceOperations
+  operations: WorkspaceToolOperations
   context: WorkspaceRequestContext
   remote: boolean
   deliveryActor?: string

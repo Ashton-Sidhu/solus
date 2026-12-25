@@ -13,5 +13,3 @@ export const operationReceipts = defineTable('operation_receipts', {
     { name: 'operation_receipts_expiry', columns: ['expires_at', 'scope', 'namespace', 'key'], where: 'expires_at IS NOT NULL' },
   ],
 })
-
-export const RECEIPT_TABLES = [operationReceipts]

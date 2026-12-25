@@ -174,5 +174,3 @@ export const appSignalActions = defineTable('app_signal_actions', {
     { name: 'app_signal_actions_by_app', columns: ['app_id', 'signal'] },
   ],
 })
-
-export const APP_TABLES = [apps, appVersions, appSchedules, appCalls, appFiles, appWorkflowRuns, appWorkflowSteps, appSignals, appSignalActions]

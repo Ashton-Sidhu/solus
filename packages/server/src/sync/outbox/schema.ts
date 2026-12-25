@@ -9,5 +9,3 @@ export const runnerDeliveryCursors = defineTable('runner_delivery_cursors', {
 }, {
   primaryKey: ['organization_id', 'host_id', 'user_id'],
 })
-
-export const OUTBOX_TABLES = [runnerDeliveryCursors]

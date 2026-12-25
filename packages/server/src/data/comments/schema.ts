@@ -31,5 +31,3 @@ export const commentThreads = defineTable('comment_threads', {
     { name: 'comment_threads_external', columns: ['organization_id', 'subject_kind', 'subject_id', 'subject_part', 'external_scope', 'external_id'], unique: true, where: 'external_id IS NOT NULL' },
   ],
 })
-
-export const COMMENT_TABLES = [commentThreads]

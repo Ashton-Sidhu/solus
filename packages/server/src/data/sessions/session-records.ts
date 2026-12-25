@@ -670,16 +670,6 @@ export function moveSessionToOrganization(sessionId: string, personalScope: stri
   })
 }
 
-export function markSessionPublished(sessionId: string): Promise<void> {
-  return serialized(sessionId, async () => {
-    const result = await getDatabase().run(sql`
-      UPDATE ${session} SET publication = 'published'
-      WHERE session_id = ${sessionId} AND publication <> 'published' AND organization_id <> ${LOCAL_ORGANIZATION_ID}
-    `)
-    if (result.changes > 0) await announceSessionRecordChanged(sessionId)
-  })
-}
-
 function deleteHostRowsOfSession(sessionId: string): void {
   withTx(() => {
     const db = getDb()

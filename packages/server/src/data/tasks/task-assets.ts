@@ -13,10 +13,6 @@ export interface AssetReference {
   isImage: boolean
 }
 
-export function containsLocalAsset(body: string): boolean {
-  return assetReferencesIn(body).length > 0
-}
-
 export function assetReferencesIn(body: string): AssetReference[] {
   const references: AssetReference[] = []
   for (const match of body.matchAll(ASSET_REFERENCE)) {

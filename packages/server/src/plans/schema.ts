@@ -48,5 +48,3 @@ export const planIndexProviders = defineTable('plan_index_providers', {
   completed_at: bigint({ notNull: true }),
   organization_id: ORGANIZATION,
 })
-
-export const PLAN_TABLES = [planAnnotations, indexedPlans, planIndexProviders]

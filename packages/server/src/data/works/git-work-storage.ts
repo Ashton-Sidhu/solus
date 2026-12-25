@@ -28,7 +28,6 @@ export const workArchiveOperationSchema = z.object({
   manifest: workArchiveManifestSchema, expectedCommit: z.string().nullable(),
   hashes: z.array(hashSchema), capturedAt: z.string(),
 })
-export type WorkArchiveManifest = z.infer<typeof workArchiveManifestSchema>
 export type WorkArchiveOperation = z.infer<typeof workArchiveOperationSchema>
 export interface WorkArchiveBody { hash: string; content: string }
 

@@ -87,7 +87,6 @@ export const webhookSecretInputSchema = z.object({
   secretRef: z.string().min(1).optional(),
   secretEncoding: z.enum(['text', 'base64']).optional(),
 })
-export type WebhookSecretInput = z.infer<typeof webhookSecretInputSchema>
 
 export const webhookVerificationInputSchema = z.intersection(webhookVerificationSchema, webhookSecretInputSchema)
 export type WebhookVerificationInput = z.infer<typeof webhookVerificationInputSchema>
@@ -258,7 +257,6 @@ export const webhookSampleRequestSchema = z.object({
   body: z.string(),
   verify: z.boolean().optional(),
 })
-export type WebhookSampleRequest = z.input<typeof webhookSampleRequestSchema>
 
 export interface WebhookDeliveryQuery {
   outcomes?: WebhookDeliveryOutcome[]
@@ -289,7 +287,3 @@ export type HostWebhookSettingsPatch = z.infer<typeof hostWebhookSettingsPatchSc
 export type WebhookChangedEvent =
   | { kind: 'saved'; webhook: Webhook }
   | { kind: 'deleted'; webhookId: string }
-
-export interface WebhookDeliveryEvent {
-  delivery: WebhookDeliverySummary
-}

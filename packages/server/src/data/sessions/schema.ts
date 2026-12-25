@@ -90,5 +90,3 @@ export const sessionArtifactCopies = defineTable('session_artifact_copies', {
   artifacts: json({ notNull: true }),
   updated_at: bigint({ notNull: true }),
 })
-
-export const SESSION_TABLES = [session, sessionRepositories, sessionDigests, sessionArtifactCopies, sessionExecutions]

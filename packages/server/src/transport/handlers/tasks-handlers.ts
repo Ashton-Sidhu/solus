@@ -97,7 +97,7 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
   server.register('issuesReact', ([id, targetId, content, add]) => reactToTask(id, targetId, content, add))
   server.register('issuesTemplates', ([source]) => taskTemplates(issueSourceSchema.parse(source)))
   server.register('issuesResolve', ([url, options], ctx) =>
-    resolveTaskUrl(ctx.actor, url, options?.detailsOnly === true))
+    resolveTaskUrl(ctx.actor, url))
 
   server.register('issuesSearch', (args) => {
     const [sources, query, involvement] = args

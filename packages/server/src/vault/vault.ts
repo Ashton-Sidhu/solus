@@ -250,8 +250,7 @@ export class Vault {
     this.changed([id])
   }
 
-  /** Every field's value of one item, for one use. A linked item is read from 1Password now. */
-  async values(id: string): Promise<VaultFieldValue[]> {
+  private async savedValues(id: string): Promise<VaultFieldValue[]> {
     const row = this.row(id)
     if (this.agentic && row?.kind !== 'linked') {
       const item = (await this.agentic.list()).find(item => item.id === id)
@@ -259,23 +258,16 @@ export class Vault {
       return this.agentic.fields(item)
     }
     if (!row) throw new VaultError('This item is not in the vault.')
-    if (row.kind === 'saved') {
-      const stored = this.secrets().loadJson(secretKey(id), electronPath(id), storedValuesSchema)
-      if (!stored) throw new VaultError(`The values of ${row.name} cannot be read on this host.`)
-      return stored.fields
-    }
-    const onePassword = this.onePassword()
-    if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError(`${row.name} is in 1Password, and 1Password is not connected.`)
-    const fields: VaultFieldValue[] = []
-    for (const name of parseFieldNames(row.field_names)) fields.push({ name, value: await onePassword.resolve(row.reference ?? '', name) })
-    return fields
+    const stored = this.secrets().loadJson(secretKey(id), electronPath(id), storedValuesSchema)
+    if (!stored) throw new VaultError(`The values of ${row.name} cannot be read on this host.`)
+    return stored.fields
   }
 
   /** One field's value; with no field named, the secret part of the item (`primaryFieldName`). */
   async value(id: string, field?: string): Promise<string> {
     const row = this.row(id)
     if (this.agentic && row?.kind !== 'linked') {
-      const fields = await this.values(id)
+      const fields = await this.savedValues(id)
       const name = field ?? primaryFieldName(fields.map(entry => entry.name))
       const found = fields.find(entry => entry.name.toLowerCase() === name?.toLowerCase())
       if (!found) throw new VaultError('This field is not in the vault.')
@@ -290,7 +282,7 @@ export class Vault {
       if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError(`${row.name} is in 1Password, and 1Password is not connected.`)
       return await onePassword.resolve(row.reference ?? '', name)
     }
-    const found = (await this.values(id)).find((candidate) => candidate.name === name)
+    const found = (await this.savedValues(id)).find((candidate) => candidate.name === name)
     if (!found) throw new VaultError(`${row.name} has no value for ${name}.`)
     return found.value
   }

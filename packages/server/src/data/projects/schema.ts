@@ -19,5 +19,3 @@ export const projectCheckouts = defineTable('codebase_checkouts', {
   name: text({ notNull: true }),
   repository_key: text({ notNull: true }),
 }, { primaryKey: ['codebase_id', 'host_id', 'path'] })
-
-export const PROJECT_TABLES = [projectRecords, projectCheckouts]

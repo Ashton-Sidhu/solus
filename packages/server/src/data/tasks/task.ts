@@ -64,7 +64,7 @@ async function fetchTask(taskId: string): Promise<Issue> {
 }
 
 async function storeTaskDetails(answer: ProviderTaskDetails): Promise<Issue> {
-  const task = await storeProviderTask(answer.task, { detail: true })
+  const task = await storeProviderTask(answer.task)
   await database().transaction((db) => storeProviderComments(db, task.id, answer.comments, answer.commentsTruncated))
   return task
 }

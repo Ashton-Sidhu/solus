@@ -50,5 +50,3 @@ export const pullRequestObservations = defineTable('pull_request_observations', 
 }, {
   primaryKey: ['organization_id', 'authority_key', 'repository', 'number'],
 })
-
-export const LINK_TABLES = [resourceLinks, pullRequestObservations]

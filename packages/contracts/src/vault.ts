@@ -14,7 +14,6 @@ export const vaultSignInMessageSchema = z.object({
   type: z.literal(VAULT_SIGN_IN_MESSAGE_TYPE),
   result: z.enum(['connected', 'cancelled', 'expired', 'other-account', 'failed']),
 })
-export type VaultSignInMessage = z.infer<typeof vaultSignInMessageSchema>
 
 
 export const vaultOAuthProviderSchema = z.enum(['github', 'atlassian'])
@@ -116,7 +115,6 @@ export const atlassianDeliverySchema = z.object({
   products: z.array(z.literal('jira')),
 })
 export const atlassianTokenDeliverySchema = atlassianApiTokenCredentialSchema
-export const atlassianProviderDeliverySchema = z.union([atlassianTokenDeliverySchema, atlassianDeliverySchema])
 export const mcpDeliverySchema = z.object({ authorization: z.string().min(1), expiresAt: apiDatetimeSchema.nullable(), label: z.string().nullable() })
 export const linearDeliverySchema = z.object({ key: z.string().min(1) })
 export type LinearDelivery = z.infer<typeof linearDeliverySchema>
@@ -135,15 +133,6 @@ export const vaultDeliverySchema = z.union([
   linearDeliverySchema,
 ])
 export type VaultDelivery = z.infer<typeof vaultDeliverySchema>
-
-export function deliverySchemaOf(ref: CredentialRef): z.ZodType<VaultDelivery> {
-  switch (ref.kind) {
-    case 'provider':
-      return { github: githubDeliverySchema, atlassian: atlassianProviderDeliverySchema, linear: linearDeliverySchema }[ref.provider]
-    case 'mcp':
-      return mcpDeliverySchema
-  }
-}
 
 
 

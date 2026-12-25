@@ -19,5 +19,3 @@ export const activity = defineTable('activity', {
     { name: 'activity_for_user', columns: ['user_id', 'at', 'id'] },
   ],
 })
-
-export const ACTIVITY_TABLES = [activity]

@@ -23,7 +23,6 @@ import type { SessionArtifact } from '@solus/contracts/session-artifacts'
 import type { SessionPullRequestLink } from '@solus/contracts/session-pull-requests'
 import { getDatabase, type Db } from '../../db/database'
 import { searchIndexFor } from '../../db/search-index'
-import { sessionMessagesRebuilding } from '../../db/session-indexer'
 import { matchSessionIndex, pageSessionMatches } from '../../db/session-search'
 import { isApiMode } from '../../host/api-mode'
 import { SolusApiError } from '../../admission/workspace-error'
@@ -415,7 +414,7 @@ export class SessionApiOperations {
     requireScope(context, 'sessions:read')
     const workspace = isApiMode()
     const { hits, total } = workspace ? await this.mirroredHits(context, query) : await this.indexedHits(context, query)
-    const indexing = sessionRecordsIndexing() || (!workspace && sessionMessagesRebuilding())
+    const indexing = sessionRecordsIndexing()
     if (hits.length === 0) return { items: [], nextCursor: null, total, indexing }
     const ids = [...new Set(hits.map(hit => hit.sessionId))]
     const records = await readSessionMetadataPage(sql.join([...this.visible(context),

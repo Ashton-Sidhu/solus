@@ -45,7 +45,6 @@ async function followState(db: Db, task: ProviderTask): Promise<void> {
 }
 
 export interface StoreTaskOptions {
-  detail?: boolean
   place?: { sourceKey: string; columnId: string | null; itemId: string | null }
 }
 
@@ -55,7 +54,6 @@ export async function storeProviderTask(task: ProviderTask, options: StoreTaskOp
   const changes = await database().transaction(async (db) => {
     const created = !(await storedTaskIds(db, [taskId])).has(taskId)
     await upsertProviderTask(db, task, now)
-    if (options.detail) await db.run(sql`UPDATE ${issues} SET detail_fetched_at = ${now} WHERE id = ${taskId}`)
     await followState(db, task)
     if (options.place) {
       const { sourceKey, columnId, itemId } = options.place

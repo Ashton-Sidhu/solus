@@ -156,10 +156,6 @@ export class WorkLiveManager {
     if (room) this.drop(room)
   }
 
-  clientsOf(workId: string): string[] {
-    return [...this.rooms.get(workId)?.clients.keys() ?? []]
-  }
-
   async flush(workId: string): Promise<void> {
     const room = this.rooms.get(workId)
     if (!room?.dirty) return

@@ -48,7 +48,6 @@ const WATCH_DEBOUNCE_MS = 2_000
 const PROCESS_STARTED_AT = Date.now()
 const CODEX_SESSION_WATERMARK_KEY = 'codex-session-index-watermark'
 const CLAUDE_SWEEP_COMPLETED_KEY = 'claude-session-index-swept-at'
-const MESSAGES_REBUILD_KEY = 'session-messages-rebuild'
 export const SESSION_ROW_SPAN = 2 ** 20
 
 const storedProviderSchema = z.enum(['claude', ...AGENT_IDS])
@@ -81,11 +80,6 @@ const storedMessageCountSchema = z.object({ count: z.number(), last: z.number().
 const lastStoredMessageSchema = z.object({ uuid: z.string().nullable(), role: z.string(), ts: z.number().nullable(), text: z.string() })
 const offsetRowSchema = z.object({ last_offset: z.number() })
 const pathRowSchema = z.object({ path: z.string() })
-const storedMessageRowSchema = z.object({
-  role: z.string(),
-  ts: z.number().nullable(),
-  text: z.string(),
-})
 const valueRowSchema = z.object({ value: z.string() })
 const timestampRowSchema = z.object({
   session_id: z.string(),
@@ -363,19 +357,16 @@ async function indexFile(filePath: string, activeGeneration: number): Promise<bo
   }
   if (activeGeneration !== generation) return false
 
-  withTx(() => {
-    upsertSession(
-      sessionId,
-      meta.cwd,
-      projectPath,
-      isWorktree,
-      meta.slug,
-      meta.firstMessage,
-      mtime,
-      fileStat.size,
-    )
-    getDb().prepare('UPDATE session_files SET last_offset = ? WHERE path = ?').run(lastIndexedOffset, filePath)
-  })
+  upsertSession(
+    sessionId,
+    meta.cwd,
+    projectPath,
+    isWorktree,
+    meta.slug,
+    meta.firstMessage,
+    mtime,
+    fileStat.size,
+  )
   await recordIndexedClaudeSession(sessionId, projectPath, isWorktree, meta, mtime, fileStat.size)
   const scannedPlans = await scanPlanFile(filePath, sessionId, projectPath, meta.cwd ?? projectPath)
   const indexedPlans: IndexedPlanInput[] = scannedPlans.map((plan) => ({
@@ -493,7 +484,6 @@ function installWatcher(): void {
 export function startSessionIndexer(): void {
   stopSessionIndexer()
   const activeGeneration = generation
-  ready = false
   const startedAt = Date.now()
   log.info('session_index_sweep_started', { servingListsFromIndex: sweptInAnEarlierRun() })
   void sweepAll(activeGeneration)
@@ -534,12 +524,7 @@ function markSweepCompleted(): void {
     INSERT INTO kv(key, value) VALUES (?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value
   `).run(CLAUDE_SWEEP_COMPLETED_KEY, String(Date.now()))
-  getDb().prepare('DELETE FROM kv WHERE key = ?').run(MESSAGES_REBUILD_KEY)
   sweptInEarlierRun = true
-}
-
-export function sessionMessagesRebuilding(): boolean {
-  return Boolean(getDb().prepare('SELECT 1 FROM kv WHERE key = ?').get(MESSAGES_REBUILD_KEY))
 }
 
 export function sessionIndexComplete(): boolean {
@@ -608,15 +593,6 @@ export function getIndexedSession(sessionId: string): SessionMeta | null {
     getDb().prepare(`SELECT ${SESSION_SELECT} FROM transcript_index WHERE session_id = ?`).get(activeThreadOf(sessionId) ?? sessionId),
   )
   return row ? rowToSession(row) : null
-}
-
-export function getSessionMessages(sessionId: string): Array<{ role: string; ts: number | null; text: string }> {
-  return storedMessageRowSchema.array().parse(getDb().prepare(`
-    SELECT role, ts, text
-    FROM session_messages
-    WHERE session_id = ?
-    ORDER BY id ASC
-  `).all(sessionId))
 }
 
 function childRowValues(child: SessionChildStart | undefined): [string | null, string | null, string | null, number | null, number | null] {

@@ -169,10 +169,6 @@ export class SessionArchiveWriter {
     for (const row of rows) this.schedule(row.session_id)
   }
 
-  async idle(): Promise<void> {
-    await this.queue
-  }
-
   async waitForSession(sessionId: string, timeoutMs: number): Promise<boolean> {
     const wait = async (): Promise<boolean> => {
       for (;;) {

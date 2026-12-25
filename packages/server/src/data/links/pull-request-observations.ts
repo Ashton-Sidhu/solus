@@ -30,8 +30,6 @@ export const OBSERVATION_ROW_COLUMNS = {
   pr_title: z.string().nullable(),
   pr_updated_at: z.string().nullable(),
 }
-export const observationColumnsSchema = z.object(OBSERVATION_ROW_COLUMNS)
-export type ObservationColumns = z.infer<typeof observationColumnsSchema>
 
 export const OBSERVATION_COLUMNS: SQL = sql`o.state AS pr_state, o.draft AS pr_draft, o.title AS pr_title, o.updated_at AS pr_updated_at`
 

@@ -39,23 +39,6 @@ export interface TaskSetStatusOpPayload {
   actor?: Attribution
 }
 
-export interface TaskLinkOpPayload {
-  kind: 'work' | 'plan' | 'pr' | 'automation'
-  targetScope: string
-  targetKey: string
-  title?: string
-  url?: string
-  originSessionId: string | null
-  actor?: Attribution
-}
-
-
-
-
-
-
-
-
 export interface WorkCreateOpPayload {
   issueId?: string
   title: string

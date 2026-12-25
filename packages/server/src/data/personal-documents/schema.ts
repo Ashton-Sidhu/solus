@@ -10,5 +10,3 @@ export const personalDocuments = defineTable('personal_documents', {
 }, {
   primaryKey: ['organization_id', 'person_key', 'kind'],
 })
-
-export const PERSONAL_DOCUMENT_TABLES = [personalDocuments]

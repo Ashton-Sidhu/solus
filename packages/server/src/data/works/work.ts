@@ -142,7 +142,7 @@ async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint
 }
 
 async function writeBody(db: Db, row: WorkRow, body: { content: string; author: Attribution | null; title?: string }): Promise<{ contentVersion: number; contentHash: string }> {
-  await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title || row.title || 'Untitled' }, body.author ?? hostAttribution(), row.content ?? '', body.content)
+  await recordNewMentions(db, row.organization_id, { id: row.id, title: body.title || row.title || 'Untitled' }, body.author ?? hostAttribution(), row.content ?? '', body.content)
   const contentVersion = row.content_version + 1
   const contentHash = documentContentHash(body.content)
   await db.run(sql`
@@ -232,10 +232,6 @@ export class Work implements WorkRecord {
 
   record(): WorkRecord {
     return structuredClone(this)
-  }
-
-  get previousRevisionId(): number | null {
-    return this.#previousRevisionId
   }
 
   async flushStorage(): Promise<void> {

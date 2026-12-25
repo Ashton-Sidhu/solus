@@ -23,5 +23,3 @@ export const personalResourceState = defineTable('personal_resource_state', {
     { name: 'personal_resource_state_opened', columns: ['organization_id', 'created_by', 'opened_at'], where: 'opened_at IS NOT NULL' },
   ],
 })
-
-export const PERSONAL_STATE_TABLES = [personalResourceState]

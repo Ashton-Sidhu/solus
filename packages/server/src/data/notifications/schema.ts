@@ -24,5 +24,3 @@ export const notifications = defineTable('notifications', {
     { name: 'notifications_by_subject', columns: ['organization_id', 'subject_key', 'user_id', 'created_at', 'id'] },
   ],
 })
-
-export const NOTIFICATION_TABLES = [notifications]

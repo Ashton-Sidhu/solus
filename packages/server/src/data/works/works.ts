@@ -5,7 +5,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { createLogger } from '../../logger'
 import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
-import type { AgentId, Work, WorkMeta, WorkPrevious, WorkType } from '@solus/contracts/types'
+import type { AgentId, Work, WorkMeta, WorkType } from '@solus/contracts/types'
 import { attributionSchema, type Attribution } from '@solus/contracts/user'
 import { documentContentHash } from '../../docs/content-hash'
 import { workRevisions, works } from './schema'
@@ -26,7 +26,6 @@ import {
   authorJson,
   copyRevision,
   memberSessionIdsColumn,
-  workMetaColumns,
   epochMs,
   insertBaseline,
   insertWorkRow,
@@ -36,14 +35,10 @@ import {
   revisionSummaryFromRow,
   revisionReasonSchema,
   workFromRow,
-  workMetaRowSchema,
   workRow,
   workRowSchema,
   type WorkBody,
 } from './work-rows'
-
-export type { Work, WorkMeta, WorkPrevious }
-
 
 const log = createLogger('folio', 'works.ts')
 
@@ -74,7 +69,7 @@ async function insertNewWork(organizationId: string, ownerKey: string, id: strin
     await insertWorkRow(db, organizationId, ownerKey, id, meta, body)
     if (meta.sessionId) await insertOriginMembership(db, organizationId, id, meta.sessionId, ownerKey, author, epochMs(meta.createdAt))
     await insertBaseline(db, organizationId, id, body, epochMs(meta.updatedAt))
-    await recordNewMentions(db, organizationId, { kind: 'work', id, title: meta.title || 'Untitled' }, author ?? hostAttribution(), '', content)
+    await recordNewMentions(db, organizationId, { id, title: meta.title || 'Untitled' }, author ?? hostAttribution(), '', content)
     emitWorkChanged({ workId: id, version: meta.updatedAt, contentVersion: body.contentVersion })
   })
   return { id, ...meta, ...body }
@@ -149,24 +144,6 @@ export async function loadWork(scope: RecordScope, id: string): Promise<Work | n
   }
 }
 
-export async function listWorks(scope: RecordScope): Promise<(WorkMeta & { id: string })[]> {
-  try {
-    const rows = workMetaRowSchema.array().parse(await database().all(sql`
-      SELECT ${workMetaColumns(database().engine)}
-      FROM ${works}
-      WHERE ${scopeClause(scope)} AND location IS NULL
-      ORDER BY updated_at DESC, id
-    `))
-    return rows.map((row) => ({
-      id: row.id,
-      ...metaFromRow(row),
-    }))
-  } catch (err: any) {
-    log.error('works_list_failed', { error: err instanceof Error ? err.message : String(err) })
-    return []
-  }
-}
-
 export async function readWorkMetadataPage(where: SQL, limit: number): Promise<(WorkMeta & { id: string })[]> {
   const columns = works.columnNames().map(name => name === 'content'
     ? sql`NULL AS content`
@@ -190,17 +167,6 @@ export async function listWorkRefsForSessions(
     ORDER BY created_at DESC, id
   `))
   return rows.map((row) => ({ id: row.id, title: row.title, type: row.type, sessionId: row.session_id }))
-}
-
-export function workExportExtension(type: WorkType): 'md' | 'json' | 'html' {
-  switch (type) {
-    case 'doc':
-      return 'md'
-    case 'artifact':
-      return 'html'
-    case 'slides':
-      return 'json'
-  }
 }
 
 export async function exportWorkForCloud(scope: RecordScope, id: string): Promise<WorkTransfer> {

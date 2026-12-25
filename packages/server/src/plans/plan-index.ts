@@ -175,7 +175,6 @@ function rowsToDescriptors(rows: IndexedPlanRow[]): PlanDescriptor[] {
 
   const descriptors: PlanDescriptor[] = []
   for (const group of groups.values()) {
-    group.sort((a, b) => b.timestamp - a.timestamp)
     const latest = group[0]
     descriptors.push({
       provider: latest.provider,
@@ -198,7 +197,6 @@ function rowsToDescriptors(rows: IndexedPlanRow[]): PlanDescriptor[] {
       revisions: group.map(revisionFor),
     })
   }
-  descriptors.sort((a, b) => b.timestamp - a.timestamp)
   return descriptors
 }
 

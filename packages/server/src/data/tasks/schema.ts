@@ -62,11 +62,3 @@ export const issueSourceAccess = defineTable('issue_source_access', {
 }, {
   primaryKey: ['user_id', 'source_key'],
 })
-
-
-export const ISSUE_TABLES = [
-  issues,
-  issueSources,
-  issueSourceItems,
-  issueSourceAccess,
-]

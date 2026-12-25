@@ -6,7 +6,7 @@ import type { RecordScope } from '../../admission/principal'
 import { getDatabase, type Db } from '../../db/database'
 import { scopeClause } from '../scope'
 import { attributionJson, hostAttribution, parseStoredAttribution } from '../stored-attribution'
-import { appCalls, appFiles, appSchedules, appSignalActions, appSignals, appVersions, appWorkflowRuns, appWorkflowSteps, apps } from './schema'
+import { appCalls, appSchedules, appVersions, apps } from './schema'
 
 
 export const MAX_CALLS_PER_APP = 2000
@@ -216,17 +216,7 @@ export async function listApps(scope: RecordScope, db: Db = getDatabase()): Prom
 }
 
 export async function deleteApp(id: string, db: Db = getDatabase()): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    await tx.run(sql`DELETE FROM ${appSignalActions} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appSignals} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appWorkflowSteps} WHERE run_id IN (SELECT id FROM ${appWorkflowRuns} WHERE app_id = ${id})`)
-    await tx.run(sql`DELETE FROM ${appWorkflowRuns} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appFiles} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appCalls} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appSchedules} WHERE app_id = ${id}`)
-    await tx.run(sql`DELETE FROM ${appVersions} WHERE app_id = ${id}`)
-    return (await tx.run(sql`DELETE FROM ${apps} WHERE id = ${id}`)).changes > 0
-  })
+  return (await db.run(sql`DELETE FROM ${apps} WHERE id = ${id}`)).changes > 0
 }
 
 

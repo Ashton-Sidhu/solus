@@ -214,8 +214,7 @@ export async function taskTemplates(source: IssueSource): Promise<TaskTemplate[]
 
 export async function resolveTaskUrl(
   actor: Actor,
-  address: string,
-  detailsOnly = false
+  address: string
 ): Promise<TaskExternalIssue> {
   const url = new URL(z.string().max(2048).parse(address))
   if (url.protocol !== 'https:' || url.username || url.password || url.port)
@@ -253,8 +252,5 @@ export async function resolveTaskUrl(
   }
   const taskId = issueKey(resolved.task.ref)
   const details = await getTask(actor, taskId, { resolved })
-  if (detailsOnly) return { details, readOnly: true }
-  const metadata = details.providerMetadata
-  const inspection = metadata?.events ? providerDataFromMetadata(metadata) : await inspectTask(taskId)
-  return { details, inspection, readOnly: true }
+  return { details, readOnly: true }
 }

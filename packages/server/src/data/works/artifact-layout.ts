@@ -59,10 +59,6 @@ export class ArtifactLayoutStore {
     }
   }
 
-  readMeasurements(id: string): Promise<ArtifactMeasurements | undefined> {
-    return this.readAt(id, this.resolveRoot())
-  }
-
   private async readAt(id: string, root: string): Promise<ArtifactMeasurements | undefined> {
     if (!/^[0-9a-f]{64}$/.test(id)) return
     const cacheKey = `${root}\0${id}`

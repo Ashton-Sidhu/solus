@@ -109,10 +109,6 @@ export class PresenceManager {
     return { composingSessionId: entry.composingSessionId }
   }
 
-  has(clientId: string): boolean {
-    return this.entries.has(clientId)
-  }
-
   focusOf(clientId: string): PresenceFocus | undefined {
     return this.entries.get(clientId)?.focus
   }

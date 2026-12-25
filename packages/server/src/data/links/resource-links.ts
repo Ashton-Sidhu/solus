@@ -5,7 +5,6 @@ import { userKey, type Attribution } from '@solus/contracts/user'
 import type { Db } from '../../db/database'
 import { hostUserKey } from '../../host/host-user'
 import { session } from '../sessions/schema'
-import { works } from '../works/schema'
 import { resourceLinks } from './schema'
 
 
@@ -13,11 +12,7 @@ export type LinkSourceKind = 'issue' | 'session'
 export type LinkTargetKind = 'work' | 'plan' | 'pr' | 'automation' | 'session' | 'file' | 'app'
 export type LinkRelation = 'works-on' | 'reference' | 'output' | 'member' | 'pull-request'
 export type LinkProvenance = 'manual' | 'agent' | 'system' | 'branch' | 'created'
-export type LinkStatus = 'active' | 'dismissed' | 'historical'
 
-export const linkRelationSchema = z.enum(['works-on', 'reference', 'output', 'member', 'pull-request'])
-export const linkProvenanceSchema = z.enum(['manual', 'agent', 'system', 'branch', 'created'])
-export const linkStatusSchema = z.enum(['active', 'dismissed', 'historical'])
 export const pullRequestStateSchema = z.enum(['open', 'closed', 'merged', 'missing'])
 export type PullRequestState = z.infer<typeof pullRequestStateSchema>
 
@@ -89,14 +84,4 @@ export async function deleteEdgesOf(db: Db, kind: 'issue' | 'work' | 'session', 
       ? sql`${sourceClause('issue', id)} OR ${target}`
       : sql`${sourceClause('session', id)} OR ${target} OR (resource_links.target_kind = 'plan' AND resource_links.target_scope = ${id})`
   await db.run(sql`DELETE FROM ${resourceLinks} WHERE ${clause}`)
-}
-
-export async function danglingEdgeCount(db: Db): Promise<number> {
-  const row = z.object({ n: z.coerce.number() }).parse(await db.get(sql`
-    SELECT COUNT(*) AS n FROM ${resourceLinks}
-    WHERE (resource_links.source_kind = 'session' AND NOT EXISTS (SELECT 1 FROM ${session} WHERE session_records.session_id = resource_links.source_id))
-      OR (resource_links.target_kind = 'work' AND NOT EXISTS (SELECT 1 FROM ${works} WHERE works.id = resource_links.target_key))
-      OR (resource_links.target_kind = 'plan' AND NOT EXISTS (SELECT 1 FROM ${session} WHERE session_records.session_id = resource_links.target_scope))
-  `))
-  return row.n
 }

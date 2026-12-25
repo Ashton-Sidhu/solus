@@ -102,5 +102,3 @@ export const workStorageBodies = defineTable('work_storage_bodies', {
   content: text(),
   commit_id: text(),
 }, { primaryKey: ['work_id', 'content_hash'] })
-
-export const WORK_TABLES = [works, workRevisions, workReviewers, workLiveDocs, workStorage, workStorageBodies]

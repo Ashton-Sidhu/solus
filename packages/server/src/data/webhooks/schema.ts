@@ -41,7 +41,3 @@ export const webhookDeliveries = defineTable('webhook_deliveries', {
     { name: 'webhook_deliveries_by_webhook', columns: ['webhook_id', 'arrived_at', 'id'] },
   ],
 })
-
-
-
-export const WEBHOOK_TABLES = [webhooks, webhookDeliveries]
