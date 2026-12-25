@@ -174,6 +174,10 @@ export class IntegrationGateway {
 
   async factsFor(integrationId: string, personKey: string | null): Promise<IntegrationFacts> {
     await this.toolsFor(integrationId, personKey)
+    return this.savedFactsFor(integrationId, personKey)
+  }
+
+  savedFactsFor(integrationId: string, personKey: string | null): IntegrationFacts {
     const facts = this.known(integrationId, personKey).facts
     const answer: IntegrationFacts = facts
       ? { era: facts.era, instructions: facts.instructions, capabilities: facts.capabilities }
