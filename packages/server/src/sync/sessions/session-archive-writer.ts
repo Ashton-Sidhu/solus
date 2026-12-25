@@ -1,12 +1,16 @@
 import { reasoningEffortSchema } from '@solus/contracts/reasoning-effort'
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync } from 'node:fs'
 import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { createZstdDecompress } from 'node:zlib'
 import { z } from 'zod'
 import type { AgentId, PermissionMode, ReasoningEffort, SessionLineageMember, TurnSnapshot } from '@solus/contracts/types'
 import { sessionStarterSchema } from '@solus/contracts/session-starter'
+import { agentIdSchema } from '@solus/contracts/types'
 import { ANY_ORGANIZATION } from '../../admission/principal'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { getSessionRecord } from '../../data/sessions/session-records'
@@ -34,6 +38,7 @@ export interface ThreadFile {
   relativePath: string
   path: string
   whole?: boolean
+  zstd?: boolean
 }
 
 export interface ArchiveFolder {
@@ -93,7 +98,7 @@ const pendingTurnSchema = z.object({
   rootSessionId: z.string().nullable().optional(),
   lineage: z.array(z.object({ threadId: z.string(), provider: z.string(), startedAs: z.enum(['start', 'fork', 'handoff']) })).optional(),
   lastProjectRoot: z.string().nullable().optional(),
-  files: z.array(z.object({ key: z.string(), relativePath: z.string(), path: z.string(), length: z.number(), whole: z.boolean().optional() })),
+  files: z.array(z.object({ key: z.string(), relativePath: z.string(), path: z.string(), length: z.number(), whole: z.boolean().optional(), zstd: z.boolean().optional() })),
   repositories: z.array(repositoryFactsSchema),
   unchangedMembers: z.array(unchangedMemberSchema),
 })
@@ -116,6 +121,9 @@ export interface SessionArchiveDeps {
 }
 
 const MAX_RETRY_MS = 30 * 60_000
+const UNUSED = `pushed_head IS NULL AND reported_head IS NULL AND cloud_scope IS NULL AND newer_copy_host_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM session_storage_turns WHERE session_storage_turns.session_id = session_storage.session_id)
+  AND EXISTS (SELECT 1 FROM session_records WHERE session_records.session_id = session_storage.session_id AND session_records.last_activity_at < ?)`
 const COMMIT_BYTES = 48 * 1024 * 1024
 
 export class SessionArchiveWriter {
@@ -196,12 +204,66 @@ export class SessionArchiveWriter {
   async checkpoint(sessionId: string): Promise<void> {
     const place = await this.deps.sessionPlace?.(sessionId)
     if (!place) return
+    if (!readSessionStorage(sessionId, this.database())) await this.recordAgain(sessionId, place)
     if (!await this.waitForSession(sessionId, 60_000)) throw new Error('The last turn of the session is not in its repository yet.')
     const scope = captureActingScope()
     const job = () => scope ? withActingScope(scope, () => this.writeCheckpoint(sessionId, place)) : withUserScope(null, () => this.writeCheckpoint(sessionId, place))
     const run = this.queue.then(job)
     this.queue = run.then(() => {}, () => {})
     await run
+  }
+
+  private async recordAgain(sessionId: string, place: SessionPlace): Promise<void> {
+    const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
+    if (!record) return
+    const thread = resolveSessionLineageById(sessionId, this.database())?.members.at(-1)
+    await this.turnEnded({
+      sessionId, organizationId: place.organizationId, provider: thread?.provider ?? record.provider, threadId: thread?.providerSessionId ?? sessionId,
+      projectPath: place.workTree ?? undefined, workTree: place.workTree ?? undefined, folders: place.folders, partial: false,
+      endedAt: record.lastActivityAt, model: record.model ?? undefined, reasoningEffort: record.reasoningEffort ?? undefined,
+    })
+  }
+
+  async deleteUnused(idleMs: number): Promise<number> {
+    const lastActivity = this.now() - idleMs
+    const rows = sessionIdRowSchema.array().parse(this.database().prepare(`SELECT session_id FROM session_storage WHERE ${UNUSED}`).all(lastActivity))
+    let count = 0
+    for (const { session_id: sessionId } of rows) {
+      // One job for each session, so that a turn that ends during the sweep does not wait for all of it.
+      const run = this.queue.then(() => withUserScope(null, () => this.deleteIfUnused(sessionId, lastActivity)))
+      this.queue = run.then(() => {}, (error) => {
+        log.warn('session_repository_delete_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      })
+      if (await run.catch(() => false)) count++
+    }
+    if (count > 0) log.info('session_repositories_deleted', { count })
+    return count
+  }
+
+  private async deleteIfUnused(sessionId: string, lastActivity: number): Promise<boolean> {
+    const storage = this.stopped ? null : readSessionStorage(sessionId, this.database())
+    if (!storage) return false
+    const repository = this.deps.repositories.named(storage.repository)
+    if (existsSync(repository.path)) {
+      const head = await repository.head()
+      if (!head || !await this.canRecordAgain(await repository.readManifest(head))) return false
+    }
+    const deleted = this.database().prepare(`DELETE FROM session_storage WHERE session_id = ? AND ${UNUSED}`).run(sessionId, lastActivity)
+    if (!deleted.changes) return false
+    await rm(repository.path, { recursive: true, force: true })
+    return true
+  }
+
+  private async canRecordAgain(manifest: SessionManifest): Promise<boolean> {
+    const [thread, ...earlier] = manifest.threads
+    const provider = agentIdSchema.safeParse(thread?.provider)
+    if (!thread?.files.length || earlier.length || !provider.success) return false
+    const files = await this.deps.threadFiles(provider.data, thread.threadId, manifest.lastProjectRoot ?? undefined).catch(() => [])
+    for (const known of thread.files) {
+      const file = files.find((candidate) => candidate.relativePath === known.relativePath)
+      if (!file || (await contentLength(file).catch(() => 0)) < (known.whole ? 0 : known.length)) return false
+    }
+    return true
   }
 
   private async writeCheckpoint(sessionId: string, place: SessionPlace): Promise<void> {
@@ -264,7 +326,7 @@ export class SessionArchiveWriter {
     const files: PendingTurn['files'] = []
     for (const file of await this.deps.threadFiles(turn.provider, turn.threadId, turn.projectPath).catch(() => [])) {
       const length = await stat(file.path).then((stats) => stats.size, () => null)
-      if (length !== null) files.push({ ...file, length: file.whole ? 0 : length })
+      if (length !== null) files.push({ ...file, length: file.whole || file.zstd ? 0 : length })
     }
     const repositories = await repositoryFactsOf(turn.sessionId, turn.workTree, turn.folders ?? [], endedAt).catch(() => [])
     const unchangedMembers = await unchangedMembersOf(turn.sessionId, turn.folders, repositories).catch(() => [])
@@ -429,6 +491,11 @@ async function threadEntries(manifest: SessionManifest, index: number, pending: 
     }
     let source = file.path
     let length = file.length
+    if (file.zstd) {
+      source = join(scratch, `unpacked-${entries.length}-${known.key}`)
+      await pipeline(createReadStream(file.path), createZstdDecompress(), createWriteStream(source))
+      length = (await stat(source)).size
+    }
     if (file.whole) {
       source = join(scratch, `whole-${entries.length}-${known.key}`)
       if (!await copyFile(file.path, source).then(() => true, () => false)) continue
@@ -436,7 +503,7 @@ async function threadEntries(manifest: SessionManifest, index: number, pending: 
       if (digest.sha256 === known.sha256) continue
       Object.assign(known, { length: 0, parts: [], sha256: digest.sha256 })
       length = digest.bytes
-    } else if (file.length < known.length) {
+    } else if (length < known.length) {
       Object.assign(known, { key: unusedKey(thread.files, `${file.key}-${index}`), length: 0, parts: [] })
     }
     if (length === known.length) continue
@@ -447,6 +514,13 @@ async function threadEntries(manifest: SessionManifest, index: number, pending: 
     known.length = length
   }
   return entries
+}
+
+async function contentLength(file: ThreadFile): Promise<number> {
+  if (!file.zstd) return (await stat(file.path)).size
+  let length = 0
+  await pipeline(createReadStream(file.path), createZstdDecompress(), async (chunks) => { for await (const chunk of chunks) length += chunk.length })
+  return length
 }
 
 async function repositoryFactsOf(sessionId: string, workTree: string | undefined, folders: readonly ArchiveFolder[], snapshotsThrough = Infinity): Promise<RepositoryFacts[]> {
@@ -632,4 +706,17 @@ function unusedKey(files: SessionManifestThreadFile[], key: string): string {
   let candidate = key
   for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${key}-${suffix}`
   return candidate
+}
+
+const FIRST_SWEEP_MS = 10 * 60_000
+const SWEEP_INTERVAL_MS = 24 * 60 * 60_000
+
+export function startSessionRepositorySweep(archive: Pick<SessionArchiveWriter, 'deleteUnused'>, retentionDays: () => number): () => void {
+  let timer = setTimeout(async function sweep() {
+    await archive.deleteUnused(retentionDays() * 24 * 60 * 60_000).catch((error) => {
+      log.warn('session_repository_sweep_failed', { error: error instanceof Error ? error.message : String(error) })
+    })
+    timer = setTimeout(sweep, SWEEP_INTERVAL_MS).unref()
+  }, FIRST_SWEEP_MS).unref()
+  return () => clearTimeout(timer)
 }
