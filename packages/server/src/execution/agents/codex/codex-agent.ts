@@ -5,6 +5,7 @@ import { findOnPath, hostCliEnv, warmCliPath, type LaunchOptions, launchedProces
 import { solusPluginsDir } from '../plugins'
 import { createLogger } from '../../../logger'
 import { trackAgentProcess } from '../../../host/agent-memory'
+import { LineSplitter } from '../line-splitter'
 import type {
   CodexResponseFor,
   CodexClientParams,
@@ -45,7 +46,6 @@ export class CodexRpcError extends Error {
 
 export class CodexAppServerClient extends EventEmitter {
   private proc: ChildProcessWithoutNullStreams | null = null
-  private buffer = ''
   private nextId = 1
   private pending = new Map<JsonRpcId, PendingRequest>()
   private startPromise: Promise<void> | null = null
@@ -198,14 +198,14 @@ export class CodexAppServerClient extends EventEmitter {
     })
     trackAgentProcess(proc, 'codex')
     this.proc = proc
-    this.buffer = ''
 
     proc.stdin.on('error', err => {
       log.warn('app_server_pipe_failed', { error: err.message })
       this.rejectAll(err)
     })
     proc.stdout.setEncoding('utf8')
-    proc.stdout.on('data', (chunk) => this.onStdout(chunk))
+    const stdoutLines = new LineSplitter()
+    proc.stdout.on('data', (chunk) => this.onStdout(stdoutLines, chunk))
     let outputEnded = false
     proc.stdout.once('end', () => {
       if (this.proc !== proc) return
@@ -297,19 +297,8 @@ export class CodexAppServerClient extends EventEmitter {
     if (isUpdateStart && this.proc !== proc) throw new Error('Codex exited during startup.')
   }
 
-  private onStdout(chunk: string): void {
-    const data = this.buffer ? this.buffer + chunk : chunk
-    const lines: string[] = []
-    let cursor = 0
-    let idx = data.indexOf('\n', this.buffer.length)
-    while (idx !== -1) {
-      const line = data.slice(cursor, idx).trim()
-      cursor = idx + 1
-      if (line) lines.push(line)
-      idx = data.indexOf('\n', cursor)
-    }
-    this.buffer = cursor === 0 ? data : data.slice(cursor)
-    for (const line of lines) {
+  private onStdout(stdoutLines: LineSplitter, chunk: string): void {
+    for (const line of stdoutLines.push(chunk)) {
       try {
         this.onMessage(JSON.parse(line) as JsonRpcMessage)
       } catch {
