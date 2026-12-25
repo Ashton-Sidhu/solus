@@ -126,7 +126,7 @@
 <div
   use:portal={layer.el}
   data-solus-ui
-  class="fixed inset-0 z-[10008] flex items-center justify-center overflow-hidden overscroll-contain pointer-events-auto modal-backdrop [animation:commit-composer-backdrop-in_160ms_ease_both]"
+  class="fixed inset-0 z-[10008] flex items-center justify-center overflow-hidden overscroll-contain pointer-events-auto modal-backdrop"
   role="presentation"
   onclick={(e) => {
     if (e.target === e.currentTarget && !actions.running) onClose();
@@ -134,7 +134,7 @@
   onkeydown={onPanelKeydown}
 >
   <div
-    class="flex max-h-[min(40rem,82svh)] w-[clamp(22rem,46vw,32rem)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden rounded-xl max-md:max-h-[88svh] max-md:w-[calc(100vw-1.5rem)] max-md:max-w-none border border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-(--solus-popover-shadow) outline-none [animation:commit-composer-enter_180ms_cubic-bezier(0.22,1,0.36,1)_backwards]"
+    class="flex max-h-[min(40rem,82svh)] w-[clamp(22rem,46vw,32rem)] max-w-[calc(100vw-3rem)] flex-col overflow-hidden rounded-xl max-md:max-h-[88svh] max-md:w-[calc(100vw-1.5rem)] max-md:max-w-none border border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-(--solus-popover-shadow) outline-none"
     role="dialog"
     aria-label={submitLabel}
     aria-modal="true"
@@ -337,31 +337,3 @@
   </div>
 </div>
 {/if}
-
-<style>
-  @media (prefers-reduced-motion: reduce) {
-    div {
-      animation: none !important;
-    }
-  }
-
-  @keyframes commit-composer-backdrop-in {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  @keyframes commit-composer-enter {
-    from {
-      opacity: 0;
-      transform: translate3d(0, 0.25rem, 0) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-  }
-</style>
