@@ -705,7 +705,8 @@ export interface AppRunView {
   dismissedAt: number | null
 }
 
-export type AppStepKind = 'do' | 'sleep' | 'query' | 'mutation' | 'model'
+export const APP_STEP_KINDS = ['do', 'sleep', 'query', 'mutation', 'model'] as const
+export type AppStepKind = (typeof APP_STEP_KINDS)[number]
 export type AppStepState = 'running' | 'done' | 'failed' | 'sleeping'
 
 export interface AppStepView {

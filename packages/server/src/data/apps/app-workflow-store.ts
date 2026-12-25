@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { APP_RUN_STATES, appCallerSchema, type AppCaller, type AppRunState, type AppStepKind, type AppStepState } from '@solus/contracts/apps'
+import { APP_RUN_STATES, APP_STEP_KINDS, appCallerSchema, type AppCaller, type AppRunState, type AppStepKind, type AppStepState } from '@solus/contracts/apps'
 import { getDatabase, type Db } from '../../db/database'
 import { appWorkflowRuns, appWorkflowSteps, apps } from './schema'
 
@@ -87,7 +87,7 @@ function runFromRow(row: z.infer<typeof runRowSchema>): AppRunRecord {
 const stepRowSchema = z.object({
   run_id: z.string(),
   name: z.string(),
-  kind: z.enum(['do', 'sleep', 'query', 'mutation']),
+  kind: z.enum(APP_STEP_KINDS),
   state: z.enum(['running', 'done', 'failed', 'sleeping']),
   attempts: z.coerce.number(),
   result: z.string().nullable(),
