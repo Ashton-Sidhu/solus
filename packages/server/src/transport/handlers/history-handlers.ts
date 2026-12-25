@@ -48,6 +48,8 @@ import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivi
 
 const log = createLogger('main', 'history-handlers')
 const MAX_REPLY_VISUAL_BYTES = 2 * 1024 * 1024
+// Matches the page that clients open and the host prewarms, so it is usually cached.
+const NEWEST_PAGE_TURNS = 10
 
 type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'find'>
 
@@ -315,8 +317,13 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     if (request.keys.length > MAX_SESSION_TOOL_INPUTS || request.keys.some((key) => !/^[a-f0-9]{64}$/.test(key))) {
       throw new Error('Invalid session tool input keys')
     }
-    const messages = await historyOf(handlerCtx, request.provider, request.sessionId, request.projectPath)
-    return selectSessionToolInputs(messages, request.keys)
+    const { provider, sessionId, projectPath, keys } = request
+    const newest = await forkHistory(handlerCtx, sessionId, NEWEST_PAGE_TURNS)
+      ?? await sessionRuntime.history.loadHandoffPage(provider, sessionId, projectPath, NEWEST_PAGE_TURNS, undefined, true)
+    const found = selectSessionToolInputs(newest.messages, keys)
+    // Do not page further back: on Codex, reading every page costs more than reading the whole session.
+    if (newest.before === null || found.length === new Set(keys).size) return found
+    return selectSessionToolInputs(await historyOf(handlerCtx, provider, sessionId, projectPath), keys)
   })
 
   server.register('artifactFrameHeightReport', async ([input]) => {

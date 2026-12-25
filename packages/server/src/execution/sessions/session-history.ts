@@ -208,7 +208,7 @@ export class SessionHistory {
     return result
   }
 
-  async loadHandoffPage(provider: AgentId, threadId: string, projectPath: string | undefined, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
+  async loadHandoffPage(provider: AgentId, threadId: string, projectPath: string | undefined, turnLimit: number, before?: string, cachePage?: boolean): Promise<ProviderHistoryPage> {
     const lineage = resolveSessionLineageById(threadId)
     return loadHistoryPage(
       JSON.stringify(lineage ? [lineage.sessionId] : [provider, threadId]), historySegments(lineage, provider, threadId, projectPath),
@@ -217,7 +217,7 @@ export class SessionHistory {
         const memberThreadId = segment.sessionId!
         let page: ProviderHistoryPage
         try {
-          page = await this.readProviderPage(segment, segmentTurnLimit, segmentBefore)
+          page = await this.readProviderPage(segment, segmentTurnLimit, segmentBefore, cachePage)
         } catch (error) {
           if (!lineage) throw error
           log.warn('session_handoff_segment_load_failed', {
