@@ -14,12 +14,17 @@ function cellAlign(attrs: JSONContent['attrs']): CellAlign | null {
   return align === 'left' || align === 'center' || align === 'right' ? align : null
 }
 
+// The parser reads a pipe after an even number of backslashes as a column break, in code spans too.
+function escapePipes(text: string): string {
+  return text.replace(/(\\*)\|/g, (match, slashes: string) => (slashes.length % 2 ? match : `${slashes}\\|`))
+}
+
 function renderCell(cell: JSONContent, h: MarkdownRendererHelpers): RenderedCell {
   const content = cell.content ?? []
   const raw = content.length > 1
     ? content.map((child) => h.renderChildren(child)).join('\n')
     : h.renderChildren(content)
-  const text = raw.replace(/[ \t]*\r?\n[ \t]*/g, '<br>').replace(/\s+/g, ' ').trim()
+  const text = escapePipes(raw.replace(/[ \t]*\r?\n[ \t]*/g, '<br>').replace(/\s+/g, ' ').trim())
   return { text, isHeader: cell.type === 'tableHeader', align: cellAlign(cell.attrs) }
 }
 
