@@ -15,15 +15,15 @@ const SNAPSHOT_IDENTITY = { GIT_AUTHOR_NAME: 'Solus', GIT_AUTHOR_EMAIL: 'builds@
 export class DeviceRunSources {
   constructor(private readonly root: string, private readonly run: DeviceCommandRunner, private readonly env: NodeJS.ProcessEnv) {}
 
-  async prepare(project: string, source: 'main' | 'conversation' = 'main', branch?: string): Promise<{ path: string; commit: string; hasChangedSource: boolean }> {
-    const directory = join(this.root, createHash('sha256').update(`${project}\u0000${branch ?? source}`).digest('hex').slice(0, 24))
+  async prepare(project: string, branch: string): Promise<{ path: string; commit: string; hasChangedSource: boolean }> {
+    const directory = join(this.root, createHash('sha256').update(`${project}\u0000${branch}`).digest('hex').slice(0, 24))
     const path = join(directory, 'checkout')
     const lastSourcePath = join(directory, 'commit')
     await mkdir(directory, { recursive: true })
     const previous = await readFile(lastSourcePath, 'utf8').catch(() => null)
-    const commit = (branch ? await this.branchCommit(project, branch) : await this.git(project, ['rev-parse', '--verify', source === 'main' ? 'refs/heads/main^{commit}' : 'HEAD^{commit}'])).trim()
+    const commit = (await this.branchCommit(project, branch)).trim()
     if (!/^[a-f0-9]{40,64}$/.test(commit)) throw new DeviceDomainError('invalid_request', 'The selected branch has no commit. Choose another branch.')
-    const workingTree = !branch && source === 'conversation' ? project : await this.workingTreeOf(project, branch ?? 'main')
+    const workingTree = await this.workingTreeOf(project, branch)
     const snapshot = workingTree ? await this.snapshot(workingTree, commit) : commit
     if (!(await stat(join(path, '.git')).catch(() => null))) {
       await this.git(directory, ['clone', '--no-hardlinks', '--no-checkout', '--', project, path])

@@ -96,9 +96,6 @@ export class DeviceManager {
   async start(): Promise<void> {
     await this.reconcileSshHosts(this.settings().sshHosts)
     await this.reconcileCloudHosts()
-    for (const [id, entry] of this.hosts) {
-      try { await entry.host.recover?.() } catch (error) { this.setHostStatus(id, 'failed', deviceErrorDetail(error)) }
-    }
     await this.refreshSummaries()
   }
 
@@ -541,19 +538,6 @@ export class DeviceManager {
       ?? (await this.refreshHost(ready)).find((candidate) => candidate.deviceHostId === deviceHostId && candidate.deviceId === deviceId)
     if (!device) throw new DeviceDomainError('device_not_found', `Device ${deviceId} was not found on host ${deviceHostId}.`)
     return { ready, device }
-  }
-
-  async bootForRun(target: DeviceControlTarget, holder: DeviceControlHolder): Promise<DeviceSummary> {
-    this.control.authorize(target, holder)
-    const { ready, device } = await this.resolveDevice(target.deviceHostId, target.deviceId)
-    if (device.physical || device.booted) return device
-    if (device.platform === 'android' && !ready.devices) await this.requireAndroidEmulators(target.deviceHostId)
-    const result = ready.devices ? { ok: true as const, deviceId: await ready.devices.boot(device) } : await this.hub.boot(ready.hubOrigin, device)
-    if (!result.ok) throw new DeviceDomainError('boot_failed', `${device.name} did not start (${result.reason}).`)
-    await this.refreshHost(ready)
-    return this.findDevice(target.deviceHostId, result.deviceId)
-      ?? this.devices.find((candidate) => candidate.deviceHostId === target.deviceHostId && candidate.platform === device.platform && candidate.name === device.name && candidate.booted)
-      ?? device
   }
 
   async open(request: DeviceOpenRequest & { deviceHostId: string }, openedBy: 'user' | 'agent'): Promise<DevicePreview> {

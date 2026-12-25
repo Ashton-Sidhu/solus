@@ -144,9 +144,6 @@ export class DeviceControl {
     if (!slot || !lease || !sameHolder(lease.holder, holder)) {
       throw new DeviceDomainError('control_required', 'Take control of this device first.')
     }
-    if (holder.kind === 'agent' && slot.agentPaused) {
-      throw new DeviceDomainError('agent_paused', 'The user took control of this device. Wait until they resume agent control.')
-    }
     lease.expiresAt = this.now() + (holder.kind === 'user' ? USER_LEASE_MS : AGENT_LEASE_MS)
   }
 

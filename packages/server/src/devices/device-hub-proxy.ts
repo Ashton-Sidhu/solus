@@ -17,8 +17,6 @@ const TOKEN_TTL_MS = 60_000
 const MAX_PENDING_MESSAGES = 64
 const IOS_MSG_HARDWARE_KEYBOARD = 0x0d
 
-export type DeviceHubRoute = 'video.avcc' | 'video.mjpeg' | 'socket'
-
 const tokenSchema = z.object({
   purpose: z.literal('device-hub'),
   deviceHostId: z.string(),

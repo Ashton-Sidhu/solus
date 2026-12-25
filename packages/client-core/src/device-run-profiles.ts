@@ -1,8 +1,4 @@
-import type { z } from 'zod'
-import { joinHostPath } from '@solus/contracts/host-path'
-import { MAX_DEVICE_RUN_PROFILES, deviceRunProfileSchema, type DeviceProjectInfo, type DeviceRunProfile, type DeviceSigningTeam } from '@solus/contracts/device-types'
-import type { HostApi } from './host-api'
-import { profileTargetLabel } from './device-builds'
+import type { DeviceProjectInfo, DeviceRunProfile } from '@solus/contracts/device-types'
 
 
 export interface RunProfilePreset {
@@ -46,22 +42,7 @@ export const RUN_PROFILE_PRESETS: RunProfilePreset[] = [
   },
 ]
 
-export function presetFor(draft: Pick<RunProfileDraft, 'platform' | 'target'>): RunProfilePreset {
-  const preset = RUN_PROFILE_PRESETS.find((candidate) => candidate.profile.platform === draft.platform && (draft.platform === 'android' || candidate.profile.target === draft.target))
-  return preset ?? RUN_PROFILE_PRESETS[0]!
-}
-
 export type BuildConfiguration = 'Debug' | 'Release'
-
-export function draftConfiguration(draft: Pick<RunProfileDraft, 'commandText'>): BuildConfiguration | null {
-  const words = splitCommand(draft.commandText)
-  if (words[0] === 'xcodebuild') {
-    const value = words[words.indexOf('-configuration') + 1]
-    return words.includes('-configuration') && (value === 'Debug' || value === 'Release') ? value : null
-  }
-  const task = words.find((word) => /^assemble(Debug|Release)$/.test(word))
-  return task ? (task.endsWith('Release') ? 'Release' : 'Debug') : null
-}
 
 export function withConfiguration(draft: Pick<RunProfileDraft, 'commandText' | 'artifact'>, configuration: BuildConfiguration): Pick<RunProfileDraft, 'commandText' | 'artifact'> {
   const words = splitCommand(draft.commandText)
@@ -75,19 +56,6 @@ export function withConfiguration(draft: Pick<RunProfileDraft, 'commandText' | '
     commandText: joinCommand(words.map((word) => (/^assemble(Debug|Release)$/.test(word) ? `assemble${configuration}` : word))),
     artifact: draft.artifact.replace(/(^|\/)apk\/(debug|release)\//, `$1apk/${configuration.toLowerCase()}/`),
   }
-}
-
-export async function draftForPreset(
-  api: Parameters<typeof fitPresetToProject>[0],
-  checkoutPath: string,
-  draft: RunProfileDraft,
-  preset: RunProfilePreset,
-): Promise<RunProfileDraft> {
-  const fitted = profileDraft(await fitPresetToProject(api, checkoutPath, preset.profile))
-  const hasOwnName = draft.name.trim() !== '' && !RUN_PROFILE_PRESETS.some((candidate) => candidate.profile.name === draft.name)
-  const next = { ...fitted, name: hasOwnName ? draft.name : fitted.name, appId: draft.appId }
-  const configuration = draftConfiguration(draft)
-  return configuration ? { ...next, ...withConfiguration(next, configuration) } : next
 }
 
 export function presetFolder(profile: Pick<DeviceRunProfile, 'platform'>, info: DeviceProjectInfo | null | undefined): string {
@@ -110,58 +78,6 @@ export function projectPreset(profile: DeviceRunProfile, info: DeviceProjectInfo
   const flag = container.endsWith('.xcworkspace') ? '-workspace' : '-project'
   const rest = profile.command.slice(1).filter((word, index, words) => !['-scheme', '-project', '-workspace'].includes(word) && !['-scheme', '-project', '-workspace'].includes(words[index - 1] ?? ''))
   return { ...profile, cwd, command: ['xcodebuild', flag, container, '-scheme', scheme, ...rest] }
-}
-
-export async function fitPresetToProject(
-  api: Pick<HostApi, 'deviceProjectDetect' | 'listDirectory' | 'deviceSigningTeams'>,
-  checkoutPath: string,
-  profile: DeviceRunProfile,
-): Promise<DeviceRunProfile> {
-  const info = await api.deviceProjectDetect(checkoutPath).catch(() => null)
-  if (profile.platform !== 'ios') return projectPreset(profile, info)
-  const folder = presetFolder(profile, info)
-  const [listing, teams] = await Promise.all([
-    api.listDirectory(joinHostPath(checkoutPath, folder)).catch(() => null),
-    profile.target === 'device' ? api.deviceSigningTeams().catch(() => []) : [],
-  ])
-  const fitted = projectPreset(profile, info, listing?.entries.map((entry) => entry.name) ?? [])
-  const team = teams[0]
-  return team ? { ...fitted, command: splitCommand(withSigningTeam(joinCommand(fitted.command), team.teamId)) } : fitted
-}
-
-const TEAM_SETTING = /(^|\s)DEVELOPMENT_TEAM=(\S*)/
-
-export function commandSigningTeam(commandText: string): string {
-  return TEAM_SETTING.exec(commandText)?.[2] ?? ''
-}
-
-export function withSigningTeam(commandText: string, teamId: string): string {
-  const team = teamId.trim()
-  const without = commandText.replace(TEAM_SETTING, '').trim()
-  if (!team) return without
-  if (TEAM_SETTING.test(commandText)) return commandText.replace(TEAM_SETTING, `$1DEVELOPMENT_TEAM=${team}`)
-  const words = splitCommand(without)
-  const at = words.at(-1) === 'build' ? words.length - 1 : words.length
-  return joinCommand([...words.slice(0, at), `DEVELOPMENT_TEAM=${team}`, ...words.slice(at)])
-}
-
-export function needsSigningTeam(draft: Pick<RunProfileDraft, 'platform' | 'target' | 'commandText'>): boolean {
-  return draft.platform === 'ios' && draft.target === 'device' && splitCommand(draft.commandText)[0] === 'xcodebuild'
-}
-
-export function signingTeamHint(teams: readonly DeviceSigningTeam[]): string {
-  return teams.length
-    ? 'Every app on an iPhone or iPad is signed. xcodebuild signs it for this team.'
-    : 'Every app on an iPhone or iPad is signed. This Mac has no Apple certificate yet: add your Apple account in Xcode → Settings → Accounts, or enter your team id.'
-}
-
-export function profileSummary(draft: RunProfileDraft, teams: readonly DeviceSigningTeam[]): string {
-  const parts = [profileTargetLabel(draft), draft.cwd.trim() || '.']
-  if (needsSigningTeam(draft)) {
-    const teamId = commandSigningTeam(draft.commandText)
-    parts.push(teamId ? `signed by ${teams.find((team) => team.teamId === teamId)?.name ?? teamId}` : 'needs a signing team')
-  }
-  return parts.join(' · ')
 }
 
 export function splitCommand(text: string): string[] {
@@ -205,46 +121,4 @@ export interface RunProfileDraft {
 
 export function profileDraft(profile: DeviceRunProfile): RunProfileDraft {
   return { name: profile.name, platform: profile.platform, target: profile.target, cwd: profile.cwd, commandText: joinCommand(profile.command), artifact: profile.artifact, appId: profile.appId ?? '' }
-}
-
-function fieldNeed(field: string): string {
-  switch (field) {
-    case 'name': return 'a name'
-    case 'command': return 'a command'
-    case 'artifact': return 'an output path'
-    case 'appId': return 'an app id of letters, digits, dots, dashes and underscores'
-    case 'cwd': return 'a shorter folder'
-    default: return `a valid ${field}`
-  }
-}
-
-export function profilesFromDrafts(drafts: readonly RunProfileDraft[]): { profiles: DeviceRunProfile[] } | { error: string } {
-  const profiles: DeviceRunProfile[] = []
-  for (const draft of drafts) {
-    const label = draft.name.trim() || 'A profile'
-    const input: z.input<typeof deviceRunProfileSchema> = {
-      name: draft.name,
-      platform: draft.platform,
-      target: draft.platform === 'android' ? 'any' : draft.target,
-      cwd: draft.cwd.trim() || '.',
-      command: splitCommand(draft.commandText),
-      artifact: draft.artifact,
-    }
-    if (draft.appId.trim()) input.appId = draft.appId.trim()
-    const parsed = deviceRunProfileSchema.safeParse(input)
-    if (!parsed.success) {
-      const field = String(parsed.error.issues[0]?.path[0] ?? 'profile')
-      return { error: `${label} needs ${fieldNeed(field)}.` }
-    }
-    if (profiles.some((profile) => profile.name === parsed.data.name)) return { error: `Two profiles are named "${parsed.data.name}". Give each its own name.` }
-    profiles.push(parsed.data)
-  }
-  if (profiles.length > MAX_DEVICE_RUN_PROFILES) return { error: `A project can keep up to ${MAX_DEVICE_RUN_PROFILES} build profiles.` }
-  return { profiles }
-}
-
-export async function saveRunProfiles(api: Pick<HostApi, 'projectConfigLoad' | 'projectConfigSave'>, checkoutPath: string, profiles: DeviceRunProfile[]): Promise<DeviceRunProfile[] | null> {
-  const config = (await api.projectConfigLoad(checkoutPath)) ?? { version: 1 as const }
-  const saved = await api.projectConfigSave(checkoutPath, { ...config, deviceRuns: profiles })
-  return saved.deviceRuns ?? null
 }

@@ -182,9 +182,6 @@ export function deviceBuildFits(build: DeviceBuild, device: DeviceSummary): { fi
   return { fits: true }
 }
 
-export const DEVICE_CAPABILITY = 'devices'
-
-
 export const deviceTargetSchema = z.object({
   deviceHostId: deviceHostIdSchema.default(LOCAL_DEVICE_HOST_ID),
   deviceId: deviceIdSchema,
@@ -440,12 +437,10 @@ export function isDeviceRunActive(run: Pick<DeviceRun, 'stage'>): boolean {
 }
 
 export const deviceRunStartRequestSchema = z.object({
-  deviceHostId: deviceHostIdSchema.optional(),
-  deviceId: deviceIdSchema.optional(),
-  mode: z.enum(DEVICE_RUN_MODES),
+  mode: z.literal('device'),
   target: z.enum(DEVICE_RUN_TARGETS).optional(),
   source: z.enum(['main', 'conversation']),
-  branch: z.string().min(1).max(255).optional(),
+  branch: z.string().min(1).max(255),
   checkoutPath: z.string().trim().min(1).max(4096),
   profileName: z.string().trim().min(1).max(60).optional(),
   sessionId: z.string().min(1).max(200).optional(),
@@ -460,11 +455,6 @@ export interface DeviceRunLog {
 }
 
 
-
-export interface DeviceSigningTeam {
-  teamId: string
-  name: string
-}
 
 export interface DeviceProjectInfo {
   isMobileApp: boolean

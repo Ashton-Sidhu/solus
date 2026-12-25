@@ -49,7 +49,6 @@ export class DeviceHostError extends Error {
 export interface DeviceHost {
   readonly deviceHostId: string
   readonly kind: 'local' | 'ssh' | 'simlock'
-  recover?(): Promise<void>
   summary(): Promise<DeviceHostSummary>
   platformAvailability(platform: DevicePlatform): Promise<DevicePlatformAvailability>
   androidEmulatorsAvailable?(): boolean

@@ -338,8 +338,4 @@ export class DeviceVideoDecoder {
     this.resetImages()
     this.resetDecoder()
   }
-
-  async settled(): Promise<void> {
-    await this.configuring
-  }
 }

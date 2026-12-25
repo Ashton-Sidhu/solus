@@ -333,7 +333,7 @@ export class DeviceHubStream {
   }
 
   async send(inputs: DeviceInput[]): Promise<void> {
-    const messages = coalesce(inputs).flatMap((input) => this.messagesFor(input))
+    const messages = inputs.flatMap((input) => this.messagesFor(input))
     const socket = await this.openedSocket()
     for (const message of messages) socket.send(message)
   }
@@ -445,17 +445,4 @@ export class DeviceHubStream {
     if (!name) throw new Error(`iOS Simulators have no ${button} button.`)
     return iosInput.button(name)
   }
-}
-
-export function coalesce(inputs: DeviceInput[]): DeviceInput[] {
-  const out: DeviceInput[] = []
-  for (const input of inputs) {
-    const previous = out.at(-1)
-    if (input.kind === 'pointer' && input.phase === 'move' && previous?.kind === 'pointer' && previous.phase === 'move') {
-      out[out.length - 1] = input
-    } else {
-      out.push(input)
-    }
-  }
-  return out
 }

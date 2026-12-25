@@ -25,7 +25,6 @@ import { join } from 'node:path'
 import { DeviceDomainError } from '../../devices/device-errors'
 import { DeviceProjectDetector } from '../../devices/device-project'
 import { runDeviceCommand } from '../../devices/device-process'
-import { discoverSigningTeams } from '../../devices/device-signing'
 import { resolveHomePath } from '../../platform/paths'
 import { isAbsolute } from 'node:path'
 import { stat } from 'node:fs/promises'
@@ -141,8 +140,8 @@ export function registerDeviceHandlers(
   })
 
   server.register('deviceRunStart', (args, ctx) => {
-    const request = parse(deviceRunStartRequestSchema, args[0])
-    return deps.domain.runs.start(request, userHolder(ctx))
+    requirePerson(ctx)
+    return deps.domain.runs.start(parse(deviceRunStartRequestSchema, args[0]))
   })
   server.register('deviceRunCancel', (args, ctx) => {
     requirePerson(ctx)
@@ -162,11 +161,6 @@ export function registerDeviceHandlers(
       return { isMobileApp: false, platforms: [], markers: [] }
     }
     return projects.detect(root)
-  })
-
-  server.register('deviceSigningTeams', (_args, ctx) => {
-    requirePerson(ctx)
-    return discoverSigningTeams(runDeviceCommand)
   })
 
   server.register('deviceStreamUrl', async (args, ctx) => {

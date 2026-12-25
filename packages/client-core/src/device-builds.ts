@@ -41,12 +41,6 @@ export async function startDeviceRun(
   }
 }
 
-export function profileTargetLabel(profile: Pick<DeviceRunProfile, 'platform' | 'target'>): string {
-  if (profile.platform === 'android') return 'Android'
-  return profile.target === 'device' ? 'iPhone or iPad' : profile.target === 'simulator' ? 'iOS Simulator' : 'iOS'
-}
-
-
 export function profilesForDevice(profiles: readonly DeviceRunProfile[] | null | undefined, device: DeviceSummary): DeviceRunProfile[] {
   return (profiles ?? []).filter((profile) => profile.platform === device.platform
     && (profile.target === 'any' || (profile.target === 'device') === device.physical))

@@ -3,19 +3,17 @@ import { gitOutputPath } from '../git/exec'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { cp, mkdir, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import {
   DEVICE_RUN_TARGET_LABELS,
   LOCAL_DEVICE_HOST_ID,
   isDeviceRunActive,
-  type DeviceControlHolder,
   type DeviceRun,
   type DeviceRunLog,
   type DeviceRunProfile,
   type DeviceRunStartRequest,
   type DeviceRunTarget,
-  type DeviceControlState,
   type DeviceSummary,
 } from '@solus/contracts/device-types'
 import { createLogger } from '../logger'
@@ -26,14 +24,11 @@ import type { DeviceManager } from './device-manager'
 import { deviceHostEnvironment, findAndroidSdk } from './device-platform-probe'
 import { runDeviceCommand, type DeviceCommandRunner } from './device-process'
 import type { StoredDeviceBuild } from './device-builds'
-import { connectDevelopmentDevice, disconnectDevelopmentDevice, type DeviceDevConnection } from './device-run-network'
 import { androidBuildAppId } from './device-app-id'
 import { DeviceRunState } from './device-run-state'
 import { DeviceRunSources } from './device-run-source'
 import { planDeviceRun } from './device-run-plan'
 import { prepareDeviceRun } from './device-run-setup'
-import { scanDeviceProject } from './device-project'
-import { DEV_SERVER_PORT, DEV_SERVER_URL, devApp, probeDevServer, servesCheckout, type DevApp, type DevServerProbe } from './device-dev-server'
 import { explainSigningFailure } from './device-signing'
 
 const log = createLogger('devices', 'device-run.ts')
@@ -51,8 +46,6 @@ interface RunRecord {
   truncated: boolean
   child: ChildProcess | null
   cancelled: boolean
-  connections: DeviceDevConnection[]
-  dev: { appFolder: string; usesExpo: boolean } | null
 }
 
 function targetDevice(target: DeviceRunTarget): DeviceSummary {
@@ -70,8 +63,6 @@ export interface DeviceRunsDeps {
   run?: DeviceCommandRunner
   env?: NodeJS.ProcessEnv
   now?: () => number
-  probeDevServer?: () => Promise<DevServerProbe>
-  fetch?: typeof fetch
   sources?: Pick<DeviceRunSources, 'prepare'>
 }
 
@@ -119,8 +110,6 @@ export class DeviceRuns {
   private readonly env: NodeJS.ProcessEnv
   private readonly now: () => number
   private readonly sources: Pick<DeviceRunSources, 'prepare'>
-  private readonly probeDevServer: () => Promise<DevServerProbe>
-  private readonly fetch: typeof fetch
   private admission: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: DeviceRunsDeps) {
@@ -130,8 +119,6 @@ export class DeviceRuns {
     const baseEnv = deps.env ?? process.env
     this.env = { ...deviceHostEnvironment(baseEnv, findAndroidSdk({ env: baseEnv, hostPlatform: process.platform }).root), CI: '1', FORCE_COLOR: '0' }
     this.now = deps.now ?? Date.now
-    this.fetch = deps.fetch ?? fetch
-    this.probeDevServer = deps.probeDevServer ?? (() => probeDevServer(this.fetch))
     this.approvals = this.loadApprovals()
     this.sources = deps.sources ?? new DeviceRunSources(join(dirname(deps.approvalsPath), 'run-app'), this.run, this.env)
     this.state = new DeviceRunState(join(dirname(deps.approvalsPath), 'run-app.json'))
@@ -141,7 +128,7 @@ export class DeviceRuns {
         stored.run.error = 'The host restarted. Run the app again.'
         stored.run.endedAt = this.now()
       }
-      this.records.push({ ...stored, child: null, cancelled: false, connections: [], dev: null })
+      this.records.push({ ...stored, child: null, cancelled: false })
     }
   }
 
@@ -154,15 +141,14 @@ export class DeviceRuns {
     return { runId, text: record.log, truncated: record.truncated }
   }
 
-  start(request: DeviceRunStartRequest, holder: DeviceControlHolder & { kind: 'user' }): Promise<DeviceRun> {
-    const result = this.admission.then(() => this.startOwned(request, holder))
+  start(request: DeviceRunStartRequest): Promise<DeviceRun> {
+    const result = this.admission.then(() => this.startOwned(request))
     this.admission = result.then(() => {}, () => {})
     return result
   }
 
-  private async startOwned(request: DeviceRunStartRequest, holder: DeviceControlHolder & { kind: 'user' }): Promise<DeviceRun> {
+  private async startOwned(request: DeviceRunStartRequest): Promise<DeviceRun> {
     if (!this.deps.manager.settings().enabled) throw new DeviceDomainError('feature_disabled', 'Enable device support before running the app.')
-    if (request.mode === 'dev') return this.startDev(request, holder)
     const { target } = request
     if (!target) throw new DeviceDomainError('invalid_request', 'Choose what to build for.')
     const device = targetDevice(target)
@@ -170,7 +156,7 @@ export class DeviceRuns {
     const { source, mode } = request
     const busy = this.runningForProject(projectRoot, request)
     if (busy) return busy
-    const selected = await this.sources.prepare(projectRoot, source, request.branch)
+    const selected = await this.sources.prepare(projectRoot, request.branch)
     const checkoutRoot = selected.path
     const { profile, cwd, appFolder, automatic, info } = await planDeviceRun(projectRoot, checkoutRoot, request, device)
     const commit = selected.commit
@@ -183,14 +169,11 @@ export class DeviceRuns {
       await this.saveApprovals()
     }
 
-    const branch = await this.run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: resolveHomePath(projectRoot), timeoutMs: 10_000 })
     const record: RunRecord = {
       log: '',
       truncated: false,
       child: null,
       cancelled: false,
-      connections: [],
-      dev: null,
       run: {
         runId: `devrun_${randomUUID()}`,
         profileName: profile.name,
@@ -198,7 +181,7 @@ export class DeviceRuns {
         checkout: basename(projectRoot),
         checkoutPath,
         projectPath: projectRoot,
-        branch: request.branch ?? (source === 'main' ? 'main' : branch.code === 0 ? branch.stdout.trim() || null : null),
+        branch: request.branch,
         deviceHostId: null, deviceId: null, deviceName: null,
         stage: 'preparing',
         lastLine: null,
@@ -214,133 +197,10 @@ export class DeviceRuns {
     return { ...record.run }
   }
 
-  private async startDev(request: DeviceRunStartRequest, holder: DeviceControlHolder & { kind: 'user' }): Promise<DeviceRun> {
-    const device = await this.installTarget(request)
-    if (device.physical) throw new DeviceDomainError('action_unsupported', 'A dev run uses a simulator or emulator. Use a production build for a phone.')
-    const { checkoutPath, projectRoot } = await this.projectRoot(request.checkoutPath)
-    const busy = this.records.find((record) => record.run.projectPath === projectRoot && isDeviceRunActive(record.run))
-    if (busy?.dev) {
-      if (busy.run.stage !== 'running') throw new DeviceDomainError('invalid_request', 'The dev server is still starting. Open the app on this simulator when it runs.')
-      await this.openOnSimulator(busy, busy.dev, device, request.sessionId, holder)
-      return { ...busy.run }
-    }
-    if (busy) throw new DeviceDomainError('invalid_request', 'Stop the current build before you start the dev server.')
-    if (this.records.filter((record) => isDeviceRunActive(record.run)).length >= MAX_RUNS) throw new DeviceDomainError('invalid_request', 'Stop an app run before starting another.')
-    const info = await scanDeviceProject(checkoutPath)
-    const manifest = info.markers.filter((marker) => marker.endsWith('package.json')).at(-1)
-    if (!(info.usesExpo || info.usesReactNative) || manifest === undefined) {
-      throw new DeviceDomainError('action_unsupported', 'A dev run needs an Expo or React Native app. Use a production build for this project.')
-    }
-    const appFolder = join(checkoutPath, dirname(manifest))
-    const command = await this.devServerCommand(checkoutPath, info.usesExpo ?? false)
-    if (command) {
-      const approval = createHash('sha256').update(JSON.stringify([projectRoot, appFolder, command, 'dev'])).digest('hex')
-      if (!this.approvals.has(approval)) {
-        if (!request.approve) throw new DeviceDomainError('confirmation_required', `Start the dev server with \`${commandLine(command)}\` in ${relative(dirname(checkoutPath), appFolder)}?`)
-        this.approvals.add(approval)
-        await this.saveApprovals()
-      }
-    }
-
-    const [head, branch] = await Promise.all([
-      this.run('git', ['rev-parse', 'HEAD'], { cwd: checkoutPath, timeoutMs: 10_000 }),
-      this.run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: checkoutPath, timeoutMs: 10_000 }),
-    ])
-    const record: RunRecord = {
-      log: '',
-      truncated: false,
-      child: null,
-      cancelled: false,
-      connections: [],
-      dev: { appFolder, usesExpo: info.usesExpo ?? false },
-      run: {
-        runId: `devrun_${randomUUID()}`,
-        profileName: 'Dev server',
-        source: request.source, mode: 'dev', target: null, commit: head.code === 0 ? head.stdout.trim() : '',
-        checkout: basename(projectRoot),
-        checkoutPath,
-        projectPath: projectRoot,
-        branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-        deviceHostId: device.deviceHostId, deviceId: device.deviceId, deviceName: device.name,
-        stage: 'starting',
-        lastLine: null,
-        error: null,
-        buildId: null,
-        startedAt: this.now(),
-        endedAt: null,
-      },
-    }
-    this.remember(record)
-    this.changed()
-    void this.executeDev(record, record.dev!, device, command, request.sessionId, holder)
-    return { ...record.run }
-  }
-
-  private async devServerCommand(checkoutPath: string, usesExpo: boolean): Promise<string[] | null> {
-    const server = await this.probeDevServer()
-    if (server.state === 'other') throw new DeviceDomainError('command_failed', `Another process uses port ${DEV_SERVER_PORT}. Stop it, or start this project's dev server there.`)
-    if (server.state === 'running') {
-      if (await servesCheckout(server.projectRoot, checkoutPath)) return null
-      throw new DeviceDomainError('command_failed', `The dev server on port ${DEV_SERVER_PORT} serves ${server.projectRoot}. Stop it, or choose that project.`)
-    }
-    return usesExpo ? ['npx', 'expo', 'start', '--localhost', '--port', String(DEV_SERVER_PORT)] : ['npx', 'react-native', 'start', '--port', String(DEV_SERVER_PORT)]
-  }
-
-  private async executeDev(record: RunRecord, dev: { appFolder: string; usesExpo: boolean }, device: DeviceSummary, command: string[] | null, sessionId: string | undefined, holder: DeviceControlHolder & { kind: 'user' }): Promise<void> {
-    try {
-      if (command) await this.serve(record, command, dev.appFolder)
-      else this.append(record, `Using the dev server on port ${DEV_SERVER_PORT}.\n`)
-      if (record.cancelled) return this.finish(record, 'cancelled', null)
-      await this.openOnSimulator(record, dev, device, sessionId, holder)
-      if (record.cancelled) return this.finish(record, 'cancelled', null)
-      if (command) { record.run.stage = 'running'; this.changed() }
-      else this.finish(record, 'done', null)
-    } catch (error) {
-      this.stopChild(record)
-      this.finish(record, record.cancelled ? 'cancelled' : 'failed', record.cancelled ? null : deviceErrorDetail(error))
-    }
-  }
-
-  private async openOnSimulator(record: RunRecord, dev: { appFolder: string; usesExpo: boolean }, initial: DeviceSummary, sessionId: string | undefined, holder: DeviceControlHolder & { kind: 'user' }): Promise<void> {
-    const { target, device } = await this.openTarget(record, { deviceHostId: initial.deviceHostId, deviceId: initial.deviceId }, sessionId, holder)
-    if (record.cancelled) return
-    const connection = await connectDevelopmentDevice(device, this.run, this.env)
-    if (connection && record.child) record.connections.push(connection)
-    const app = await devApp(dev.appFolder, device.platform, dev.usesExpo, this.fetch)
-    if (!(await this.isInstalled(device, app.appId))) {
-      throw new DeviceDomainError('invalid_request', `${app.appId} is not on ${device.name}. Install a debug build once (for example \`npx expo run:${device.platform}\`), then run again.`)
-    }
-    if (record.cancelled) return
-    await this.openDevApp(target, device, app, holder)
-    this.append(record, `Opened ${app.appId} on ${device.name}.\n`)
-  }
-
-  private async isInstalled(device: DeviceSummary, appId: string): Promise<boolean> {
-    if (device.platform === 'ios') return (await this.run('xcrun', ['simctl', 'get_app_container', device.deviceId, appId], { timeoutMs: 15_000, env: this.env })).code === 0
-    const result = await this.run('adb', ['-s', device.deviceId, 'shell', 'pm', 'path', appId], { timeoutMs: 15_000, env: this.env })
-    return result.code === 0 && result.stdout.includes('package:')
-  }
-
-  private async openDevApp(target: { deviceHostId: string; deviceId: string }, device: DeviceSummary, app: DevApp, holder: DeviceControlHolder & { kind: 'user' }): Promise<void> {
-    const { manager } = this.deps
-    const control = this.availableControl(target, device.name, holder)
-    manager.acquireControl(target, holder)
-    try {
-      if (app.devClientScheme) {
-        const opened = await manager.action(target, { type: 'openUrl', url: `${app.devClientScheme}://expo-development-client/?url=${encodeURIComponent(DEV_SERVER_URL)}` }, holder).then(() => true, () => false)
-        if (opened) return
-      }
-      await manager.action(target, { type: 'terminateApp', appId: app.appId }, holder).catch(() => {})
-      await manager.action(target, { type: 'launchApp', appId: app.appId }, holder)
-    } finally {
-      if (!control.lease) manager.releaseControl(target, holder)
-    }
-  }
-
   private runningForProject(projectRoot: string, request: DeviceRunStartRequest): DeviceRun | null {
     const busy = this.records.find((record) => record.run.projectPath === projectRoot && isDeviceRunActive(record.run))
     if (busy) {
-      const sameSource = busy.run.source === request.source && (request.branch ? busy.run.branch === request.branch : request.source !== 'main' || busy.run.branch === 'main')
+      const sameSource = busy.run.source === request.source && busy.run.branch === request.branch
       if (busy.run.mode === 'device' && sameSource && busy.run.target === request.target) return { ...busy.run }
       throw new DeviceDomainError('invalid_request', 'Stop the current app run before you start another.')
     }
@@ -371,15 +231,6 @@ export class DeviceRuns {
     for (let index = this.records.length - 1; index >= MAX_RUNS; index--) {
       if (!isDeviceRunActive(this.records[index]!.run)) this.records.splice(index, 1)
     }
-  }
-
-  private async installTarget(request: { deviceHostId?: string | undefined; deviceId?: string | undefined }): Promise<DeviceSummary> {
-    if (!request.deviceId) throw new DeviceDomainError('invalid_request', 'Choose a simulator before running the app.')
-    const deviceHostId = request.deviceHostId ?? LOCAL_DEVICE_HOST_ID
-    if (deviceHostId !== LOCAL_DEVICE_HOST_ID) {
-      throw new DeviceDomainError('action_unsupported', 'A dev run works only with simulators on the Solus host itself.')
-    }
-    return (await this.deps.manager.resolveDevice(deviceHostId, request.deviceId)).device
   }
 
   cancel(runId: string): void {
@@ -454,67 +305,6 @@ export class DeviceRuns {
     return build
   }
 
-  private availableControl(target: { deviceHostId: string; deviceId: string }, name: string, holder: DeviceControlHolder & { kind: 'user' }): DeviceControlState {
-    const control = this.deps.manager.control.state(target)
-    if (control.lease && !(control.lease.holder.kind === 'user' && control.lease.holder.clientId === holder.clientId)) {
-      throw new DeviceDomainError('control_busy', `${control.lease.holder.label} is using ${name}. Retry when the device is free.`)
-    }
-    return control
-  }
-
-  private async openTarget(record: RunRecord, initialTarget: { deviceHostId: string; deviceId: string }, sessionId: string | undefined, holder: DeviceControlHolder & { kind: 'user' }): Promise<{ target: { deviceHostId: string; deviceId: string }; device: DeviceSummary }> {
-    const { manager } = this.deps
-    let target = initialTarget
-    let { device } = await manager.resolveDevice(target.deviceHostId, target.deviceId)
-    const control = this.availableControl(target, device.name, holder)
-    if (!device.booted && !device.physical) {
-      manager.acquireControl(target, holder)
-      try { device = await manager.bootForRun(target, holder) }
-      finally { if (!control.lease) manager.releaseControl(target, holder) }
-      target = { deviceHostId: device.deviceHostId, deviceId: device.deviceId }
-    }
-    if (!record.cancelled && !device.physical && sessionId) {
-      const preview = await manager.open({ sessionId, deviceHostId: device.deviceHostId, deviceId: device.deviceId, platform: device.platform, boot: false }, 'user')
-      target = { deviceHostId: preview.deviceHostId, deviceId: preview.deviceId }
-    }
-    return { target, device }
-  }
-
-  private serve(record: RunRecord, command: string[], cwd: string): Promise<void> {
-    const [executable, ...args] = command
-    const child = this.spawn(executable!, args, { cwd: resolveHomePath(cwd), env: this.env })
-    record.child = child
-    log.info('device_dev_server_started', { runId: record.run.runId, pid: child.pid, checkoutPath: cwd })
-    return new Promise<void>((resolveReady, rejectReady) => {
-      let ready = false
-      let output = ''
-      const timer = setTimeout(() => {
-        this.stopChild(record)
-        rejectReady(new DeviceDomainError('command_failed', 'The dev server did not become ready. Open Details to see why.'))
-      }, 120_000)
-      timer.unref?.()
-      child.stdout?.on('data', (chunk: Buffer) => {
-        const text = chunk.toString()
-        this.append(record, text)
-        output = (output + text).slice(-20_000)
-        if (!ready && /Waiting on\s+\S+|Dev server ready|Loading dependency graph, done/.test(output)) {
-          ready = true
-          clearTimeout(timer)
-          resolveReady()
-        }
-      })
-      child.stderr?.on('data', (chunk: Buffer) => this.append(record, chunk.toString()))
-      child.once('error', (error) => { clearTimeout(timer); rejectReady(error) })
-      child.once('close', (code) => {
-        clearTimeout(timer)
-        record.child = null
-        const error = record.cancelled ? null : `The dev server stopped (exit ${code ?? 1}).`
-        if (!ready) rejectReady(new DeviceDomainError('command_failed', error ?? 'Stopped.'))
-        else if (isDeviceRunActive(record.run)) this.finish(record, record.cancelled ? 'cancelled' : 'failed', error)
-      })
-    })
-  }
-
   private stopChild(record: RunRecord): void {
     const child = record.child
     if (!child?.pid) return
@@ -573,11 +363,6 @@ export class DeviceRuns {
   }
 
   private finish(record: RunRecord, stage: DeviceRun['stage'], error: string | null): void {
-    for (const connection of record.connections.splice(0)) {
-      void disconnectDevelopmentDevice(connection, this.run, this.env).catch((cause) => {
-        this.append(record, `Connection cleanup: ${deviceErrorDetail(cause)}\n`)
-      })
-    }
     record.run.stage = stage
     record.run.error = stage === 'cancelled' ? record.run.error ?? error : error
     record.run.endedAt = this.now()
