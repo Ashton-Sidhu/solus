@@ -39,7 +39,7 @@ function usePreparedPdf(uri: string) {
           file: null,
           error:
             cause instanceof Error
-              ? (errorDisplayMessage(cause, m) ?? cause.message)
+              ? (errorDisplayMessage(cause) ?? cause.message)
               : m(msg("The PDF could not be loaded.")),
         });
       },

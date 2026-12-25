@@ -58,8 +58,8 @@ import {
 } from "../threads/composer-drafts";
 
 export function errorMessage(error: unknown): string {
-  return error instanceof Error && errorDisplayMessage(error, m) !== null
-    ? (errorDisplayMessage(error, m) ?? error.message)
+  return error instanceof Error && errorDisplayMessage(error) !== null
+    ? (errorDisplayMessage(error) ?? error.message)
     : m(msg("An error occurred."));
 }
 

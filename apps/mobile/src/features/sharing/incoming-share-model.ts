@@ -357,7 +357,7 @@ export async function buildIncomingShareDraft(input: {
       } catch (error) {
         warnings.push(
           error instanceof Error
-            ? (errorDisplayMessage(error, m) ?? error.message)
+            ? (errorDisplayMessage(error) ?? error.message)
             : m(msg("Could not read ''{name}''.", { name })),
         );
         if (persistedFileUri !== undefined) {

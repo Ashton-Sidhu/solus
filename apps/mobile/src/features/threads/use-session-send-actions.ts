@@ -18,7 +18,6 @@ import { beginHostQueuedRunEdit } from "./queued-edit-host";
 import { useSessionComposer, type BeforeDispatch } from "./use-session-composer";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo } from "react";
 import { useGT } from "gt-react-native";
-import { m } from "../../i18n/messages";
 import { Platform } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
@@ -181,7 +180,7 @@ export function useSessionSendActions(
     } catch (error) {
       Dialog.alert(
         gt("Could not edit message"),
-        errorDisplayMessage(error, m) ?? gt("Please try again."),
+        errorDisplayMessage(error) ?? gt("Please try again."),
       );
       return;
     }

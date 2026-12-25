@@ -16,7 +16,7 @@ import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useNavigation } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { use, useMemo, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Platform, Pressable, View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
@@ -97,7 +97,6 @@ export function PullRequestsScreen(
 ) {
   const navigation = useNavigation();
   const gt = useGT();
-  const messages = useMessages();
   const primaryColumn = use(NativePrimaryColumnContext);
   const workspace = useWorkspaceTabs()!;
   const hosts = usePullRequestHosts();
@@ -250,7 +249,7 @@ export function PullRequestsScreen(
   ) : null;
   const { listFailure } = result;
   const listErrorMessage = (error: Error) =>
-    isGithubAuthError(error.message) ? null : errorDisplayMessage(error, messages);
+    isGithubAuthError(error.message) ? null : errorDisplayMessage(error);
   const failureMessage = ({ hostId, error }: (typeof result.failures)[number]) => {
     const message = listErrorMessage(error);
     return message ? `${hostLabel(hostId)}: ${message}` : hostLabel(hostId);

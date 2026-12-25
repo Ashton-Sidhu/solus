@@ -112,7 +112,7 @@ function zipFailureOf(cause: unknown): ZipFailure {
 }
 
 function errorMessage(cause: unknown, fallback: string) {
-  return cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : fallback;
+  return cause instanceof Error ? (errorDisplayMessage(cause) ?? cause.message) : fallback;
 }
 
 async function readArchiveBody(
@@ -731,7 +731,7 @@ function ZipEntryView(props: {
             status: "failed",
             reason: "unreadable",
             detail:
-              cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : null,
+              cause instanceof Error ? (errorDisplayMessage(cause) ?? cause.message) : null,
           });
       });
     return () => {

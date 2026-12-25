@@ -204,7 +204,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
         if (signal.aborted) return;
         Dialog.alert(
           gt("Could not change project"),
-          errorDisplayMessage(error, m) ??
+          errorDisplayMessage(error) ??
             gt("The shared content reservation could not be updated."),
         );
         return;
@@ -308,7 +308,7 @@ export function NewTaskRouteScreen({ route }: StaticScreenProps<NewTaskRoutePara
       if (!request.signal.aborted)
         Dialog.alert(
           gt("Could not start without a project"),
-          errorDisplayMessage(error, m) ?? String(error),
+          errorDisplayMessage(error) ?? String(error),
         );
     } finally {
       if (pendingSelection.current === request) pendingSelection.current = null;

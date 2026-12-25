@@ -90,7 +90,7 @@ const RepositoryRow = memo(function RepositoryRow(props: {
       label={name}
       description={repositoryRowDescription(
         status,
-        read.error ? errorDisplayMessage(read.error, resolve) : null,
+        read.error ? errorDisplayMessage(read.error) : null,
         resolve,
       )}
       detail={
@@ -111,7 +111,6 @@ function OtherRepositoryRows(props: {
   readonly onPick: (repository: OtherRepository) => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { controller } = props;
   const hostId = controller.hostId;
   const worksInTaskFolder = controller.worksInTaskFolder;
@@ -144,7 +143,7 @@ function OtherRepositoryRows(props: {
     return (
       <Text textRole="footnote" className="px-4 py-3 text-foreground-muted">
         {(worksInTaskFolder
-          ? candidates.error && errorDisplayMessage(candidates.error, m)
+          ? candidates.error && errorDisplayMessage(candidates.error)
           : members.error) ?? gt("Loading repositories…")}
       </Text>
     );

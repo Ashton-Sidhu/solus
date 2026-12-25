@@ -14,14 +14,13 @@ import {
   selectedReviewSection,
 } from "@solus-mobile/features/review/review-sections";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
-import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { useSessionFolders } from "../threads/use-session-controller";
 import { clearReviewCommentTarget } from "./reviewCommentSelection";
 import type { ReviewSectionItem } from "./reviewModel";
 
 function errorText(error: Error | null): string | null {
-  return error === null ? null : (errorDisplayMessage(error, m) ?? error.message);
+  return error === null ? null : (errorDisplayMessage(error) ?? error.message);
 }
 
 export function useSessionReviewSections(controller: ConversationController) {

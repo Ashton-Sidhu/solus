@@ -139,7 +139,7 @@ export function usePullRequestDiff(
 
   const patch = useMemo(() => pullRequestDiffPatch(pages), [pages]);
   const nextCursor = nextDiffCursor(pages);
-  const error = query.error ? (errorDisplayMessage(query.error, messages) ?? query.error.message) : null;
+  const error = query.error ? (errorDisplayMessage(query.error) ?? query.error.message) : null;
   const canLoadMore = key !== null && diffs.canLoadMore(key);
   const loadMore = useCallback(() => {
     if (canLoadMore && key !== null) void diffs.loadMore(key);

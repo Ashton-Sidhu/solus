@@ -4,7 +4,6 @@ import { reviewGuideState } from "@solus-mobile/features/prs/lib/pull-request-gu
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import type { PullRequest } from "@solus/contracts/providers";
 import { useFocusEffect } from "@react-navigation/native";
-import { useMessages } from "gt-react-native";
 import { useCallback } from "react";
 
 import { solus } from "../../../runtime";
@@ -21,7 +20,6 @@ export function useReviewGuidesEnabled(params: PullRequestParams) {
 export function useReviewGuide(params: PullRequestParams, pr: PullRequest | null, visible = true) {
   const guides = solus.pullRequestGuides;
   const ref = usePullRequestRef(params);
-  const messages = useMessages();
   const enabled = useReviewGuidesEnabled(params);
   const key = enabled && visible && pr ? guides.guideKey(ref, pr) : null;
   const query = useHostQuery(guides.guides, key);
@@ -50,7 +48,7 @@ export function useReviewGuide(params: PullRequestParams, pr: PullRequest | null
     stale: state?.stale === true,
     failure: state?.failure ?? null,
     startedAt: running && status ? status.updatedAt : null,
-    error: query.error ? (errorDisplayMessage(query.error, messages) ?? query.error.message) : null,
+    error: query.error ? (errorDisplayMessage(query.error) ?? query.error.message) : null,
     refresh: query.refresh,
     enabled,
     canWrite,

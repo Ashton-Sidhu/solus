@@ -25,7 +25,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useContentTopInset } from "../../components/ui/useBarInset";
-import { m } from "../../i18n/messages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { type MediaActionsSource } from "../../lib/mediaActionsSource";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
@@ -533,14 +532,14 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
         {fileQuery.error ? (
           <EmptyState
             title={gt("File unavailable")}
-            detail={errorDisplayMessage(fileQuery.error, m) ?? gt("The host did not return this file.")}
+            detail={errorDisplayMessage(fileQuery.error) ?? gt("The host did not return this file.")}
             actionLabel={gt("Try again")}
             onAction={fileQuery.refresh}
           />
         ) : pageQuery.error ? (
           <EmptyState
             title={gt("Page unavailable")}
-            detail={errorDisplayMessage(pageQuery.error, m) ?? gt("The host did not return this page.")}
+            detail={errorDisplayMessage(pageQuery.error) ?? gt("The host did not return this page.")}
             actionLabel={gt("Reload file")}
             onAction={refreshFile}
           />

@@ -14,7 +14,6 @@ import { ScrollView, View } from "react-native";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { t3DriverFor } from "../usage/UsageSettingsViews";
@@ -106,7 +105,7 @@ export function PendingApprovalCard({
           accessibilityLiveRegion="polite"
           className="font-sans text-xs text-danger-foreground"
         >
-          {errorDisplayMessage(answer.error, m) ??
+          {errorDisplayMessage(answer.error) ??
             gt("Could not send the answer. Check the host connection and try again.")}
         </Text>
       ) : null}

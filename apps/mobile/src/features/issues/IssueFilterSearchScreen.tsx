@@ -11,7 +11,7 @@ import { useHostQueryStates } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { shownValue } from "@solus-mobile/lib/host-query";
 import { MAX_ASSIGNEE_QUERY_LENGTH, supportsAssigneeSearch } from "@solus/contracts/task-sources";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 
 import { solus } from "../../runtime";
@@ -26,7 +26,6 @@ export function IssueFilterSearchScreen({
   route,
 }: StaticScreenProps<{ readonly kind: "labels" | "assignee" }>) {
   const gt = useGT();
-  const messages = useMessages();
   const navigation = useNavigation();
   const isLabels = route.params.kind === "labels";
   const hosts = useIssueHosts();
@@ -79,7 +78,7 @@ export function IssueFilterSearchScreen({
     (sent !== typed || searches.some((search) => search.kind === "loading"));
   const failure = [...lists, ...searches].find((read) => read.kind === "failed");
   const error = failure
-    ? (errorDisplayMessage(failure.error, messages) ??
+    ? (errorDisplayMessage(failure.error) ??
       (isLabels ? gt("Couldn't load labels") : gt("Couldn't load people")))
     : null;
   const candidates = isLabels

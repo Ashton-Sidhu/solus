@@ -2,7 +2,7 @@ import { useListened } from "@solus-mobile/app/app-context";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
 import { resourceAllows } from "@solus/contracts/permissions";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -36,7 +36,6 @@ export function SubagentStopButton(props: {
   readonly className?: string;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const { hostId, sessionId, label } = props;
   const canStop = useListened(
     solus.connections.changes,
@@ -58,7 +57,7 @@ export function SubagentStopButton(props: {
     if (!result.ok)
       Dialog.alert(
         gt("Could not stop agent"),
-        errorDisplayMessage(result.error, m) ?? String(result.error),
+        errorDisplayMessage(result.error) ?? String(result.error),
       );
   };
 

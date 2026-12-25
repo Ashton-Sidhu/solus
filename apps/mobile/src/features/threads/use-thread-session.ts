@@ -5,7 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExte
 import { threadRouteIsHydrating } from "./thread-route-hydration";
 import { draftRouteIdentity, type NewTaskDraftRouteParams } from "./thread-route-state";
 import { hostConnectionView, hostReadScope, useHostReadScope } from "./session-screen-answers";
-import { m } from "../../i18n/messages";
 import { useComposerDraftProject } from "./composer-drafts";
 import { isWaitingForSessionList } from "@solus-mobile/features/workspace/hosts-state";
 import { folderChoices, hostRows, hostsState } from "../layout/workspace/host-stores";
@@ -22,7 +21,7 @@ function useSessionLookup(hostId: string | null, sessionId: string | null) {
     void rememberSession(hostId, sessionId).then(
       () => { if (current) setResult({ key, error: null }); },
       (error: unknown) => {
-        if (current) setResult({ key, error: errorDisplayMessage(error, m) ?? "This session is unavailable on this host." });
+        if (current) setResult({ key, error: errorDisplayMessage(error) ?? "This session is unavailable on this host." });
       },
     );
     return () => { current = false; };

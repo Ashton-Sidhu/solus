@@ -1,7 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { useGT } from "gt-react-native";
-import { m } from "../../i18n/messages";
 import { useEffect, useRef } from "react";
 
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
@@ -38,7 +37,7 @@ export function useFileChipShare(
         if (!request.signal.aborted) {
           Dialog.alert(
             gt("Could not share file"),
-            errorDisplayMessage(error, m) ?? gt("Try again."),
+            errorDisplayMessage(error) ?? gt("Try again."),
           );
         }
       })

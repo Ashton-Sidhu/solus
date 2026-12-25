@@ -1,6 +1,5 @@
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { T, useGT } from "gt-react-native";
-import { m } from "../i18n/messages";
 
 import { Button } from "./ui/Button";
 import * as Dialog from "./ui/Dialog";
@@ -73,7 +72,7 @@ export function ComposerContextAttachment(props: {
       Dialog.alert(
         gt("Could not open attachment"),
         cause instanceof Error
-          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          ? (errorDisplayMessage(cause) ?? cause.message)
           : gt("Try again."),
       );
     } finally {

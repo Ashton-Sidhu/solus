@@ -175,7 +175,7 @@ export function IssuesScreen(
   const isLoading = reads.some((read) => read.kind !== "failed" && shownValue(read) === null);
   const failure = reads.find((read) => read.kind === "failed");
   const listError = failure
-    ? (errorDisplayMessage(failure.error, messages) ?? gt("Couldn't load issues"))
+    ? (errorDisplayMessage(failure.error) ?? gt("Couldn't load issues"))
     : null;
 
   const continuable = connected.filter((host, index) => {
@@ -537,7 +537,7 @@ export function IssuesScreen(
           ) : moreFailure ? (
             <View className="items-center gap-2 px-8 py-4">
               <Text className="text-xs text-foreground-muted">
-                {errorDisplayMessage(moreFailure, messages) ?? gt("The next page failed.")}
+                {errorDisplayMessage(moreFailure) ?? gt("The next page failed.")}
               </Text>
               <Button
                 label={gt("Try again")}

@@ -43,7 +43,6 @@ import {
   composerMentionPath,
   type ComposerDocumentAttachment,
 } from "../lib/composerContext";
-import { m } from "../i18n/messages";
 
 export type ComposerEditorProps = NativeComposerEditorProps & {
   readonly draftKey?: string | null;
@@ -210,7 +209,7 @@ export function ComposerEditor({
       Dialog.alert(
         gt("Could not paste context"),
         error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
+          ? (errorDisplayMessage(error) ?? error.message)
           : gt("Try copying again."),
       );
     }

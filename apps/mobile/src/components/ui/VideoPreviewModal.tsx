@@ -140,7 +140,7 @@ function NativeVideoPreview(props: {
               ),
             )
           : error instanceof Error
-            ? (errorDisplayMessage(error, m) ?? error.message)
+            ? (errorDisplayMessage(error) ?? error.message)
             : m(msg("Could not load this video.")),
       );
       onRequestClose();

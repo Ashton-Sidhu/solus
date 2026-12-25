@@ -23,7 +23,6 @@ import Animated, {
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
-import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { clearComposerDraft, getComposerDraftSnapshot, useComposerDraftsMatching } from "./composer-drafts";
 import * as Dialog from "../../components/ui/Dialog";
@@ -343,7 +342,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
           accessibilityLiveRegion="polite"
           className="font-sans text-xs text-danger-foreground"
         >
-          {errorDisplayMessage(answer.error, m) ??
+          {errorDisplayMessage(answer.error) ??
             gt("Could not send the answer. Check the host connection and try again.")}
         </Text>
       ) : null}

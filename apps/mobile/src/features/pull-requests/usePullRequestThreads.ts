@@ -8,7 +8,6 @@ import { useNavigationState, useRoute } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useRef } from "react";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { pullRequestComposerContext } from "../../lib/composerContext";
 import { uuidv4 } from "../../lib/uuid";
 import { solus } from "../../runtime";
@@ -150,7 +149,7 @@ export function usePullRequestThreads(
       Dialog.alert(
         gt("Couldn't open a thread"),
         error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
+          ? (errorDisplayMessage(error) ?? error.message)
           : gt("Try again."),
       );
     }

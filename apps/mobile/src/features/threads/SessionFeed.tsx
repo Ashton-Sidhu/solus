@@ -13,7 +13,7 @@ import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { CHAT_LIST_ANCHOR_OFFSET, resolveChatListAnchoredEndSpace } from "@solus-mobile/lib/shared/chatList";
 import { htmlRenderFrameHeight } from "@solus-mobile/lib/shared/htmlRender";
 import type { CodexArtifactTemplate } from "@solus-mobile/lib/shared/codexArtifactTemplates";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import {
   createContext,
   memo,
@@ -245,7 +245,6 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
   const [paged, setPaged] = useState(hasMoreHistory);
   if (hasMoreHistory && !paged) setPaged(true);
   const gt = useGT();
-  const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
@@ -399,7 +398,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
         if (!stillOnSourcePage()) return;
         Dialog.alert(
           gt("Could not confirm fork"),
-          errorDisplayMessage(error, m) ?? gt("Reconnect and check the thread list before trying again."),
+          errorDisplayMessage(error) ?? gt("Reconnect and check the thread list before trying again."),
         );
         return;
       }
@@ -409,7 +408,7 @@ export const SessionFeed = memo(function SessionFeed(props: SessionFeedProps) {
         params: { environmentId: hostId, threadId: targetSessionId },
       });
     },
-    [hostId, sessionId, gt, m, selectDetail],
+    [hostId, sessionId, gt, selectDetail],
   );
   useListened(app.connections.changes, () => canForkSessionResponse(hostId, sessionId));
   const canFork = useListened(app.threads.changes, () => canForkSessionResponse(hostId, sessionId));

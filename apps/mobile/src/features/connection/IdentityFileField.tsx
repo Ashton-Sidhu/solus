@@ -161,7 +161,7 @@ function KeyFileBrowser(props: { readonly hostId: string; readonly onChoose: (pa
       {listing && !listing.ok ? (
         <ErrorBanner
           message={
-            errorDisplayMessage(listing.error, m) ?? m(msg("The environment request failed."))
+            errorDisplayMessage(listing.error) ?? m(msg("The environment request failed."))
           }
         />
       ) : null}

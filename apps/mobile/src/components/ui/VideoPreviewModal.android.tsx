@@ -1,6 +1,6 @@
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { videoMimeType } from "@solus-mobile/lib/shared/video";
-import { T, useGT, useMessages } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -61,12 +61,11 @@ function useMediaPlayback(source: MediaVideoPreviewSource): PlaybackState {
 
 function useLocalPlayback(source: LocalVideoPreviewSource): PlaybackState {
   const gt = useGT();
-  const messages = useMessages();
   const { attachment } = source;
   const preview = useLocalAttachmentPreview(attachment);
   const { uri } = preview;
   const error = preview.error
-    ? errorDisplayMessage(preview.error, messages) || gt("Could not load this video.")
+    ? errorDisplayMessage(preview.error) || gt("Could not load this video.")
     : null;
   const mimeType = videoMimeType(attachment) ?? attachment.mimeType;
   return {

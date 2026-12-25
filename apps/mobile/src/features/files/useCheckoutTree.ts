@@ -50,6 +50,6 @@ export function useCheckoutTree(input: {
     tree,
     view,
     isPending: view.isPending || query !== activeQuery,
-    error: view.error && (errorDisplayMessage(view.error, m) ?? m(msg("Files unavailable"))),
+    error: view.error && (errorDisplayMessage(view.error) ?? m(msg("Files unavailable"))),
   };
 }

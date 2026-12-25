@@ -571,7 +571,7 @@ function IssueRoute({ params }: { readonly params: IssueParams }) {
   const scope = repository?.name ?? params.scope;
   const loadError =
     query.error && !query.isPending
-      ? (errorDisplayMessage(query.error, messages) ?? gt("Couldn't load this issue"))
+      ? (errorDisplayMessage(query.error) ?? gt("Couldn't load this issue"))
       : null;
   const links = view ? issuePullRequests(view) : [];
   const historyCursor = taskId === null ? null : view?.provider?.historyCursor;

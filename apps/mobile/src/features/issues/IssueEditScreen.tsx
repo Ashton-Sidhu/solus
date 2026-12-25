@@ -35,7 +35,7 @@ export function IssueEditScreen({ route }: StaticScreenProps<IssueEditParams>) {
   const unchanged = draft === null || draft === original;
   const invalid = isTitle && value.trim().length === 0;
   const loadError = query.error
-    ? (errorDisplayMessage(query.error, messages) ?? gt("Couldn't load this issue"))
+    ? (errorDisplayMessage(query.error) ?? gt("Couldn't load this issue"))
     : null;
   const save = async () => {
     if (!allowed || unchanged || invalid || inFlight.current || taskId === null) return;

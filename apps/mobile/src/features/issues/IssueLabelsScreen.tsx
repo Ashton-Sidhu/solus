@@ -13,7 +13,7 @@ import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
 import { isSelected, toggleSelection } from "@solus-mobile/lib/source-control/selection";
 import type { PrFilterChoice } from "@solus/contracts/providers";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -30,7 +30,6 @@ const LABEL_PAGE_SIZE = 50;
 
 export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
   const gt = useGT();
-  const messages = useMessages();
   const navigation = useNavigation();
   const { hostId, taskId, target } = issueOf(route.params);
   const view = useHostQuery(
@@ -75,7 +74,7 @@ export function IssueLabelsScreen({ route }: StaticScreenProps<IssueParams>) {
     label.value.toLowerCase().includes(filter),
   );
   const loadError = found.error
-    ? (errorDisplayMessage(found.error, messages) ?? gt("Couldn't load labels"))
+    ? (errorDisplayMessage(found.error) ?? gt("Couldn't load labels"))
     : null;
   const sendPicks = useEffectEvent(() => {
     if (!task || taskId === null) return;

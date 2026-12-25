@@ -6,7 +6,7 @@ import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
 import { useListened } from "@solus-mobile/app/app-context";
 import { isHomeFolder } from "@solus-mobile/features/workspace/folder-choices";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useRef, useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -97,7 +97,6 @@ function useWorkspaceChoices({ environmentId, recovery, scratch }: WorkspaceTarg
 export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarget>) {
   const { environmentId, threadId, recovery, scratch } = route.params;
   const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const state = useSessionWorkspace(environmentId, { sessionId: threadId });
@@ -123,7 +122,7 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
       setMoving(false);
     }
   };
-  const problem = error ?? (state.error ? (errorDisplayMessage(state.error, m) ?? state.error.message) : null);
+  const problem = error ?? (state.error ? (errorDisplayMessage(state.error) ?? state.error.message) : null);
   const browse = () => {
     if (!workspace) return;
     navigation.dispatch(StackActions.replace("AddProjectLocal", {

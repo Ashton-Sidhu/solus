@@ -6,7 +6,6 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
-import { m } from "../../i18n/messages";
 import { AppTextInput } from "../../components/ui/AppText";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -215,7 +214,7 @@ function JiraSettings({
       <SettingsSection title="Connection">
         {!jira ? (
           <Note>
-            {state.error ? errorDisplayMessage(state.error, m) ?? String(state.error) : "Checking connection…"}
+            {state.error ? errorDisplayMessage(state.error) ?? String(state.error) : "Checking connection…"}
           </Note>
         ) : (
           <>

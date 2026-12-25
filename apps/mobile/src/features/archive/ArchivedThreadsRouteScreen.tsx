@@ -4,7 +4,6 @@ import { settle } from "@solus-mobile/lib/settle";
 import { useCallback, useMemo, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import {
   forgetArchivedSession,
@@ -22,7 +21,7 @@ async function unarchiveSession(hostId: string, sessionId: string): Promise<void
   else {
     Dialog.alert(
       "Could not update the session",
-      errorDisplayMessage(result.error, m) ?? String(result.error),
+      errorDisplayMessage(result.error) ?? String(result.error),
     );
   }
 }

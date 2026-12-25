@@ -14,7 +14,6 @@ import { ScrollView, View } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
 import { AppText as Text } from "../../../components/ui/AppText";
-import { m } from "../../../i18n/messages";
 import { cn } from "../../../lib/cn";
 import { ConversationMedia } from "../ConversationMedia";
 import { THREAD_DISCLOSURE_TRANSITION_MS } from "../thread-work-log";
@@ -60,7 +59,7 @@ function useFullToolInput(store: ConversationStore | null, item: ToolItem) {
         if (active) setAnswer({ key, input });
       },
       (error: unknown) => {
-        if (active) setAnswer({ key, error: errorDisplayMessage(error, m) ?? String(error) });
+        if (active) setAnswer({ key, error: errorDisplayMessage(error) ?? String(error) });
       },
     );
     return () => {

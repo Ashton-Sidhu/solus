@@ -4,7 +4,7 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import type { MessageAttachment } from "@solus-mobile/features/conversation/lib/message-attachments";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { Image as ExpoImage } from "expo-image";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useResolveClassNames } from "uniwind";
@@ -411,7 +411,6 @@ export function MessageAttachmentFile(props: {
   readonly onPlaybackStart: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
   const sourceIdentifier = useId();
   const visible = useContext(ThreadMediaVisibleContext);
   const { attachment, store } = props;
@@ -459,7 +458,7 @@ export function MessageAttachmentFile(props: {
         });
         finish(null);
       } catch (error) {
-        finish(errorDisplayMessage(error, m) ?? gt("The attachment is unavailable."));
+        finish(errorDisplayMessage(error) ?? gt("The attachment is unavailable."));
       }
     })();
   };

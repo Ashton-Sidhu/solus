@@ -9,7 +9,6 @@ import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { Keyboard } from "react-native";
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { useBackgroundWorkIsServers } from "../running-servers/use-background-work-is-servers";
 import type { ThreadStatusLineModel } from "./thread-context-divider";
@@ -41,7 +40,7 @@ export function useBackgroundStatusLines(
       const result = await settle(() => store.controller.stopBackgroundWork());
       setStopping(false);
       if (!result.ok)
-        Dialog.alert(gt("Could not update thread"), errorDisplayMessage(result.error, m) ?? gt("Try again."));
+        Dialog.alert(gt("Could not update thread"), errorDisplayMessage(result.error) ?? gt("Try again."));
     };
     const onOpen = () => {
       Keyboard.dismiss();

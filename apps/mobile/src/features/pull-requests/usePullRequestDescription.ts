@@ -13,7 +13,6 @@ import { useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { solus } from "../../runtime";
 import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
-import { m } from "../../i18n/messages";
 
 export function usePullRequestDescription(
   params: PullRequestParams,
@@ -34,7 +33,7 @@ export function usePullRequestDescription(
     if (!result.ok) {
       Dialog.alert(
         gt("Could not save the description"),
-        errorDisplayMessage(result.error, m) ?? gt("Try again."),
+        errorDisplayMessage(result.error) ?? gt("Try again."),
       );
     }
   };

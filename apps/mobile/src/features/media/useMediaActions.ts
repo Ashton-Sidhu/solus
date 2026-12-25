@@ -70,7 +70,7 @@ export function useMediaActions(
               : kind === "attach-file"
                 ? m(msg("Could not attach file"))
                 : m(msg("Could not save image")),
-            errorDisplayMessage(error, m) ?? m(msg("Try again.")),
+            errorDisplayMessage(error) ?? m(msg("Try again.")),
           );
         }
       })

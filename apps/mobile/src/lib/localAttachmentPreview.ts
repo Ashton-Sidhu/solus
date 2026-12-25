@@ -96,7 +96,7 @@ export function useLocalAttachmentPreview(
       },
       (cause: unknown) => {
         if (controller.signal.aborted) return;
-        const message = errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable."));
+        const message = errorDisplayMessage(cause) ?? m(msg("The local file is unavailable."));
         setState({ key, value: { uri: null, error: new Error(message, { cause }) } });
       },
     );

@@ -23,7 +23,6 @@ import { PullRequestSheetContent as SheetContent } from "./PullRequestSheetConte
 import type { PullRequestParams } from "./pullRequestRef";
 import { usePullRequestAccess } from "./usePullRequestAccess";
 import { usePullRequestDetail } from "./usePullRequestDetail";
-import { m as resolveMessage } from "../../i18n/messages";
 
 function useActionSubmission() {
   const navigation = useNavigation();
@@ -44,7 +43,7 @@ function useActionSubmission() {
       return;
     }
     setError(
-      errorDisplayMessage(result.error, resolveMessage) ??
+      errorDisplayMessage(result.error) ??
         gt("The provider could not complete this action. Try again."),
     );
   };

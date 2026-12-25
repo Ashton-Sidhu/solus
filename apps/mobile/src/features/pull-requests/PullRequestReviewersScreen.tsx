@@ -28,7 +28,6 @@ import { PullRequestAvatar } from "./PullRequestPresentation";
 import { usePullRequestAccess } from "./usePullRequestAccess";
 import { usePullRequestDetail } from "./usePullRequestDetail";
 import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
-import { m as resolveMessage } from "../../i18n/messages";
 
 type Reviewer = {
   readonly id: string;
@@ -105,7 +104,7 @@ export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequ
             requesting
               ? gt("Couldn't request a review from {logins}", { logins })
               : gt("Couldn't remove the review request from {logins}", { logins }),
-            errorDisplayMessage(cause, resolveMessage) ?? gt("The provider refused the change."),
+            errorDisplayMessage(cause) ?? gt("The provider refused the change."),
           );
         };
         const send = async () => {

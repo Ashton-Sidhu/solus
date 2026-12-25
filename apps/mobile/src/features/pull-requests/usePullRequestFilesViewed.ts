@@ -2,7 +2,6 @@ import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import type { PullRequest } from "@solus/contracts/providers";
-import { useMessages } from "gt-react-native";
 import { useCallback, useMemo, useState } from "react";
 
 import { solus } from "../../runtime";
@@ -13,7 +12,6 @@ const NO_PATHS: ReadonlySet<string> = new Set();
 
 export function usePullRequestFilesViewed(params: PullRequestParams, pr: PullRequest | null) {
   const ref = usePullRequestRef(params);
-  const messages = useMessages();
   const supported = pr?.capabilities.viewedFiles === true;
   const viewedKey = solus.pullRequests.viewedKey(ref);
   const query = useHostQuery(solus.pullRequests.viewed, supported ? viewedKey : null);
@@ -44,7 +42,7 @@ export function usePullRequestFilesViewed(params: PullRequestParams, pr: PullReq
     actions.markFileViewed(ref, path, !isViewed(path));
   };
   const readError = query.error
-    ? (errorDisplayMessage(query.error, messages) ?? query.error.message)
+    ? (errorDisplayMessage(query.error) ?? query.error.message)
     : null;
   return {
     supported,

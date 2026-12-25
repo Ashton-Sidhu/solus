@@ -177,7 +177,7 @@ export function PullRequestMergeControls({ screen }: { readonly screen: PullRequ
     if (!result.ok)
       Dialog.alert(
         gt("Couldn't complete the merge action"),
-        errorDisplayMessage(result.error, m) ?? gt("Try again."),
+        errorDisplayMessage(result.error) ?? gt("Try again."),
       );
   };
   const confirm = (action: MergeAction) => {
@@ -361,7 +361,6 @@ function PullRequestQueueControls({
   const pr = screen.detail.overview.pullRequest;
   const entry = pr.mergeQueue?.entry;
   const gt = useGT();
-  const m = useMessages();
   const busy = running === "merge" || running === "auto-merge";
   const change = permissions.connected ? queueAction(pr) : null;
   const enqueue = change === "enqueue" && canMergeSingle;
@@ -369,7 +368,7 @@ function PullRequestQueueControls({
   const updateQueue = async () => {
     if (!change || solus.pullRequestActions.runningOf(target)) return;
     const result = await settle(() => solus.pullRequestActions.setMergeQueue(target, change, pr.headSha));
-    if (!result.ok) Dialog.alert(gt("Couldn't change the merge queue"), errorDisplayMessage(result.error, m) ?? gt("Try again."));
+    if (!result.ok) Dialog.alert(gt("Couldn't change the merge queue"), errorDisplayMessage(result.error) ?? gt("Try again."));
   };
   return (
     <View className="gap-2 border-t border-border-subtle p-3">

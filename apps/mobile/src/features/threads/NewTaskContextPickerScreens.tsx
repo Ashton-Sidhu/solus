@@ -29,7 +29,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -408,7 +408,7 @@ function HostBranchPicker(props: { environmentId: string; threadId: string }) {
       loading={debouncedQuery !== normalizedQuery || (read.isPending && !read.data)}
       error={
         controller
-          ? read.error && errorDisplayMessage(read.error, m)
+          ? read.error && errorDisplayMessage(read.error)
           : gt("Session unavailable")
       }
       refreshing={read.isLoadingMore}
@@ -434,7 +434,7 @@ function HostBranchPicker(props: { environmentId: string; threadId: string }) {
           if (!result.ok) {
             Dialog.alert(
               gt("Could not switch branch"),
-              errorDisplayMessage(result.error, m) ?? String(result.error),
+              errorDisplayMessage(result.error) ?? String(result.error),
             );
             return;
           }

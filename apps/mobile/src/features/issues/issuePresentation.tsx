@@ -132,7 +132,7 @@ export function useIssueFolderPath(
 
 export function issueCommandError(error: unknown, resolve: MessageResolver = m) {
   if (isIssueWriteRefused(error)) return resolve(WRITE_REFUSED);
-  return errorDisplayMessage(error, resolve) ?? resolve(msg("The tracker refused it."));
+  return errorDisplayMessage(error) ?? resolve(msg("The tracker refused it."));
 }
 
 export function IssueLabelPill({ name }: { readonly name: string }) {

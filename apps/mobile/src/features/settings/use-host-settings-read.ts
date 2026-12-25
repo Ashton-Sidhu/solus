@@ -56,7 +56,7 @@ export function useHostSettingsRead<T>(hostId: string, read: Read<T>, topic?: Ho
       if (id !== request.current) return;
       setState((current) => result.ok
         ? { api, data: result.value, error: undefined, loading: false }
-        : { api, data: current.api === api ? current.data : undefined, error: errorDisplayMessage(result.error, (text) => text) ?? "Could not load.", loading: false });
+        : { api, data: current.api === api ? current.data : undefined, error: errorDisplayMessage(result.error) ?? "Could not load.", loading: false });
     });
   }, [api, read, active]);
   useEffect(() => {

@@ -13,7 +13,7 @@ import { FitSheet } from "../../../components/ui/FitSheet";
 import { SheetHeader } from "../../../components/ui/SheetHeader";
 import { Button } from "../../../components/ui/Button";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { T, useGT, Var } from "gt-react-native";
 import { memo, useCallback, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { Pressable, View } from "react-native";
 import { formatDiffCount } from "@solus-mobile/lib/source-control/diff-count";
@@ -63,11 +63,10 @@ function Commit({
   controller: ConversationController;
   params: GitCommitSheetProps["route"]["params"];
 }) {
-  const m = useMessages();
   const target = useCheckoutGitTarget(controller, params);
   const { git, files } = useCheckoutCommit(controller, target);
   const selectionKey = JSON.stringify([solus.sessionCache.scope(), controller.hostId, target.cwd]);
-  const error = files.error ? (errorDisplayMessage(files.error, m) ?? String(files.error)) : git.error;
+  const error = files.error ? (errorDisplayMessage(files.error) ?? String(files.error)) : git.error;
   if (error)
     return (
       <EmptyState

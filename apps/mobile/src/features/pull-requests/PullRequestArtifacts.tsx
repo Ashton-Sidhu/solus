@@ -3,7 +3,7 @@ import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import type { PullRequestRef } from "@solus-mobile/features/prs/pull-request-directory";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { prArtifactIsOutdated, type PrArtifact } from "@solus/contracts/pr-artifacts";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -29,7 +29,6 @@ function htmlSource(html: string): string {
 
 function ArtifactBody(props: { readonly target: PullRequestRef; readonly artifact: PrArtifact }) {
   const gt = useGT();
-  const messages = useMessages();
   const artifacts = solus.pullRequestArtifacts;
   const key = artifacts.bodyKey(props.target, props.artifact.number);
   const query = useHostQuery(artifacts.bodies, key);
@@ -39,7 +38,7 @@ function ArtifactBody(props: { readonly target: PullRequestRef; readonly artifac
     return query.error ? (
       <View className="items-start gap-3">
         <Text selectable className="text-sm text-foreground-muted">
-          {errorDisplayMessage(query.error, messages) ?? query.error.message}
+          {errorDisplayMessage(query.error) ?? query.error.message}
         </Text>
         <Button label={gt("Retry")} tone="secondary" size="compact" onPress={query.refresh} />
       </View>
@@ -151,7 +150,6 @@ export function PullRequestArtifactsContent(props: {
   readonly visible: boolean;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const artifacts = solus.pullRequestArtifacts;
   const target = usePullRequestRef(props.params);
   const [wasShown, setWasShown] = useState(props.visible);
@@ -165,7 +163,7 @@ export function PullRequestArtifactsContent(props: {
   const [deletingName, setDeletingName] = useState<string | null>(null);
   const list = query.data;
   const error = query.error
-    ? (errorDisplayMessage(query.error, messages) ?? query.error.message)
+    ? (errorDisplayMessage(query.error) ?? query.error.message)
     : null;
   const confirmDelete = (artifact: PrArtifact) =>
     Dialog.confirm({

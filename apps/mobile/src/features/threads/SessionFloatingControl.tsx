@@ -10,7 +10,7 @@ import { memo, useLayoutEffect, useState } from "react";
 import { Keyboard } from "react-native";
 import type { SharedValue } from "react-native-reanimated";
 import * as Dialog from "../../components/ui/Dialog";
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { solus } from "../../runtime";
 import { threadDevicePreviews } from "../devices/threadDevicePreviews";
 import { FloatingWorkingControl } from "./floating-working-control";
@@ -91,7 +91,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
     setPending(true);
     const result = await settle(action);
     setPending(false);
-    if (!result.ok) Dialog.alert(title, errorDisplayMessage(result.error, m) ?? gt("Try again."));
+    if (!result.ok) Dialog.alert(title, errorDisplayMessage(result.error) ?? gt("Try again."));
   };
 
   const status = ((): FloatingWorkingStatus | null => {

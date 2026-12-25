@@ -10,7 +10,7 @@ import type { ConversationController } from "@solus-mobile/features/conversation
 import type { CheckoutTarget, GitActionInput } from "@solus-mobile/features/git/checkout-git";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -126,7 +126,6 @@ export function useCheckoutGit(
 ) {
   const navigation = useNavigation();
   const gt = useGT();
-  const m = useMessages();
   const hostId = controller.hostId;
   const repository = target?.repository;
   const folder = target?.folder;
@@ -141,7 +140,7 @@ export function useCheckoutGit(
       solus.connections.may(hostId, "host.git.write"),
   );
   const report = (error: unknown) =>
-    Dialog.alert(gt("Could not complete action"), errorDisplayMessage(error, m) ?? String(error));
+    Dialog.alert(gt("Could not complete action"), errorDisplayMessage(error) ?? String(error));
   const perform = async (input: GitActionInput) => {
     const result = await settle(() =>
       solus.git.runAction(sessionCheckout(controller, cwd, target), input),
@@ -165,7 +164,7 @@ export function useCheckoutGit(
   };
   const cancel = async () => {
     const result = await settle(() => solus.git.cancelAction(hostId, cwd));
-    if (!result.ok) Dialog.alert(gt("Couldn't cancel the push"), errorDisplayMessage(result.error, m) ?? String(result.error));
+    if (!result.ok) Dialog.alert(gt("Couldn't cancel the push"), errorDisplayMessage(result.error) ?? String(result.error));
   };
   const confirm = (input: GitActionInput, branch: string) =>
     navigation.navigate("GitConfirm", {
@@ -220,7 +219,7 @@ export function useCheckoutGit(
     status,
     pullRequest,
     refreshing: read.isRefreshing,
-    error: read.error ? (errorDisplayMessage(read.error, m) ?? String(read.error)) : null,
+    error: read.error ? (errorDisplayMessage(read.error) ?? String(read.error)) : null,
     refresh: () => solus.git.refreshCheckout(hostId, cwd),
     work,
     busy: work !== null,
@@ -291,7 +290,6 @@ export function CheckoutBranches({ route }: StaticScreenProps<GitTarget>) {
 
 function Branches({ controller }: { controller: ConversationController }) {
   const gt = useGT();
-  const m = useMessages();
   const cwd = controller.run.workingDirectory;
   const git = useCheckoutGit(controller, cwd);
   const branches = useCheckoutBranchList(controller.hostId, cwd);
@@ -304,18 +302,18 @@ function Branches({ controller }: { controller: ConversationController }) {
       if (!result.ok)
         Dialog.alert(
           gt("Could not change branch"),
-          errorDisplayMessage(result.error, m) ?? String(result.error),
+          errorDisplayMessage(result.error) ?? String(result.error),
         );
       return result.ok;
     },
-    [controller, cwd, gt, m],
+    [controller, cwd, gt],
   );
   const switchTo = useCallback((branch: BranchRef) => checkout(branch, false), [checkout]);
   const create = useCallback(
     (name: string) => checkout({ name, remoteOnly: false }, true),
     [checkout],
   );
-  const error = branches.error ? (errorDisplayMessage(branches.error, m) ?? null) : git.error;
+  const error = branches.error ? (errorDisplayMessage(branches.error) ?? null) : git.error;
   if (error)
     return (
       <EmptyState

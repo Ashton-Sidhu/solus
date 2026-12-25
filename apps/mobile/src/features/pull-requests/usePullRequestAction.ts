@@ -63,7 +63,7 @@ export function usePullRequestAction(
       if (!result.ok)
         Dialog.alert(
           gt("Couldn't update this pull request"),
-          errorDisplayMessage(result.error, m) ?? gt("Try again."),
+          errorDisplayMessage(result.error) ?? gt("Try again."),
         );
     };
     const confirm = (action: PullRequestStateAction, title: string, message: string) =>

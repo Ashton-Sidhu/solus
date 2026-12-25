@@ -291,7 +291,7 @@ export async function pickComposerFiles(input: {
   } catch (cause) {
     return {
       files: [],
-      error: errorDisplayMessage(cause, m) ?? m(msg("Could not open the file picker.")),
+      error: errorDisplayMessage(cause) ?? m(msg("Could not open the file picker.")),
     };
   }
   if (result.canceled || input.acceptSelection?.() === false) {
@@ -341,7 +341,7 @@ export async function pickComposerFiles(input: {
       }
       attachments.push(await ownedComposerImageAttachment({ fileUri, name, mimeType }));
     } catch (cause) {
-      error = errorDisplayMessage(cause, m) ?? m(msg("Could not read ''{name}''.", { name }));
+      error = errorDisplayMessage(cause) ?? m(msg("Could not read ''{name}''.", { name }));
     }
   }
   if (exceededAttachmentLimit) {
@@ -402,7 +402,7 @@ export async function pickComposerMedia(input: {
       attachments: [],
       error: source === "camera"
         ? m(msg("Could not open the camera. Check camera access in Settings or choose a photo from your library."))
-        : errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
+        : errorDisplayMessage(error) ?? m(msg("Could not open the photo library.")),
     };
   }
   if (!result) {
@@ -466,7 +466,7 @@ export async function pickComposerMedia(input: {
         } catch (cause) {
           return {
             error:
-              errorDisplayMessage(cause, m) ??
+              errorDisplayMessage(cause) ??
               m(msg("Could not read ''{name}''.", { name: asset.fileName ?? "video" })),
           };
         }
@@ -557,7 +557,7 @@ export async function pickComposerMedia(input: {
         });
         return { attachment };
       } catch (cause) {
-        return { error: errorDisplayMessage(cause, m) ?? m(msg("Failed to read ''{name}''.", { name })) };
+        return { error: errorDisplayMessage(cause) ?? m(msg("Failed to read ''{name}''.", { name })) };
       } finally {
         if (image.temporaryUri) {
           try {
@@ -805,7 +805,7 @@ export async function convertPastedMediaToAttachments(input: {
           return { attachment };
         } catch (cause) {
           return {
-            error: errorDisplayMessage(cause, m) ?? m(msg("Could not read a pasted video.")),
+            error: errorDisplayMessage(cause) ?? m(msg("Could not read a pasted video.")),
           };
         } finally {
           if (temporary) {

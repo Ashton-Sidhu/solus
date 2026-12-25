@@ -14,7 +14,6 @@ import { ComposerAttachmentStrip } from "../../components/ComposerAttachmentStri
 import { useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@solus/contracts/rpc";
-import { m } from "../../i18n/messages";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { VideoPreviewModal, type VideoPreviewSource } from "../../components/ui/VideoPreviewModal";
 import {
@@ -102,7 +101,7 @@ export function QuestionAttachments(props: {
       .catch((error) =>
         Dialog.alert(
           gt("Could not paste image"),
-          errorDisplayMessage(error, m) ?? gt("Try again."),
+          errorDisplayMessage(error) ?? gt("Try again."),
         ),
       );
   });
@@ -111,7 +110,7 @@ export function QuestionAttachments(props: {
     const scope = pickerScope.current;
     const picked = await settle(() => pickQuestionAttachments(scopeOf(scope), kind, MAX_ATTACHMENT_UPLOAD_BYTES));
     if (!picked.ok) {
-      Dialog.alert(gt("Could not attach file"), errorDisplayMessage(picked.error, m) ?? gt("Try again."));
+      Dialog.alert(gt("Could not attach file"), errorDisplayMessage(picked.error) ?? gt("Try again."));
     } else if (picked.value.error || picked.value.rejected > 0) {
       Dialog.alert(gt("Could not attach file"), picked.value.error ?? gt("Too many attachments."));
     }

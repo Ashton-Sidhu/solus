@@ -27,7 +27,6 @@ import { PullRequestSearchSheet } from "./PullRequestSearchSheet";
 import { usePullRequestAccess } from "./usePullRequestAccess";
 import { usePullRequestDetail } from "./usePullRequestDetail";
 import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
-import { m } from "../../i18n/messages";
 
 export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequestParams>) {
   const navigation = useNavigation();
@@ -70,7 +69,7 @@ export function PullRequestLabelsScreen({ route }: StaticScreenProps<PullRequest
           if (sent.ok) return;
           Dialog.alert(
             gt("Couldn't change the labels"),
-            errorDisplayMessage(sent.error, m) ?? gt("The provider refused the change."),
+            errorDisplayMessage(sent.error) ?? gt("The provider refused the change."),
           );
         });
       }),

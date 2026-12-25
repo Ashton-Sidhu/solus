@@ -16,7 +16,6 @@ import { PullRequestSheetContent } from "./PullRequestSheetContent";
 import { usePullRequestRef, type PullRequestParams } from "./pullRequestRef";
 import { usePullRequestAccess } from "./usePullRequestAccess";
 import { usePullRequestDetail } from "./usePullRequestDetail";
-import { m } from "../../i18n/messages";
 
 export type PullRequestEditParams = PullRequestParams & {
   readonly field: "title" | "body";
@@ -73,7 +72,7 @@ export function PullRequestEditScreen({
     setBusy(false);
     if (!result.ok) {
       setError(
-        errorDisplayMessage(result.error, m) ??
+        errorDisplayMessage(result.error) ??
           gt("The provider refused the change."),
       );
       return;

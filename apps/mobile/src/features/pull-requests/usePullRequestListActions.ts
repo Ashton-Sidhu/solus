@@ -5,7 +5,7 @@ import {
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
 import type { PrStateAction, PullRequest } from "@solus/contracts/providers";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import type { MenuProps } from "../../components/ui/Menu.types";
@@ -33,7 +33,6 @@ const allows = (pr: PullRequest, action: PrStateAction) =>
 
 export function usePullRequestListActions(writableHostIds: ReadonlySet<string>) {
   const gt = useGT();
-  const messages = useMessages();
   const selectDetail = useSelectWorkspaceDetail();
   const openDetail = useOpenWorkspaceDetail();
   const pending = useRef(false);
@@ -62,7 +61,7 @@ export function usePullRequestListActions(writableHostIds: ReadonlySet<string>) 
     if (!result.ok)
       Dialog.alert(
         gt("Couldn't update this pull request"),
-        errorDisplayMessage(result.error, messages) ?? gt("Try again."),
+        errorDisplayMessage(result.error) ?? gt("Try again."),
       );
   };
   const select = (row: PullRequestRow, action: string) => {

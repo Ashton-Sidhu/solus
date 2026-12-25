@@ -85,7 +85,7 @@ function useAttachmentText(source: AttachmentTextSource | null): AttachmentTextR
             : {
                 source,
                 content: null,
-                error: errorDisplayMessage(result.error, m) ?? m(msg("Could not read this file.")),
+                error: errorDisplayMessage(result.error) ?? m(msg("Could not read this file.")),
                 unreadable: false,
               },
       );
@@ -125,7 +125,7 @@ function useLocalPreview(attachment: FileBackedComposerAttachment | null) {
           key,
           uri: null,
           error: new Error(
-            errorDisplayMessage(cause, m) ?? m(msg("The local file is unavailable.")),
+            errorDisplayMessage(cause) ?? m(msg("The local file is unavailable.")),
             { cause },
           ),
         });
@@ -212,7 +212,7 @@ export function useAttachmentDocument(input: {
     : remote.error
       ? isHostUnreachable(remote.error)
         ? resolve(msg("Reconnect to this environment and try again."))
-        : (errorDisplayMessage(remote.error, m) ?? resolve(msg("The attachment is unavailable.")))
+        : (errorDisplayMessage(remote.error) ?? resolve(msg("The attachment is unavailable.")))
       : null;
   const share = async () => {
     if (!uri || sharing) return;
@@ -233,7 +233,7 @@ export function useAttachmentDocument(input: {
     if (!result.ok) {
       Dialog.alert(
         m(msg("Could not share file")),
-        errorDisplayMessage(result.error, m) ?? m(msg("Please try again.")),
+        errorDisplayMessage(result.error) ?? m(msg("Please try again.")),
       );
     }
   };

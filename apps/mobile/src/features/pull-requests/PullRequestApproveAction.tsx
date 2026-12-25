@@ -3,7 +3,7 @@ import { useListened } from "@solus-mobile/app/app-context";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
 import { viewerMayApprove } from "@solus/contracts/pull-request-merge";
-import { useGT, useMessages } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -17,7 +17,6 @@ export function PullRequestApproveAction({ screen }: { readonly screen: PullRequ
   const { ref, draft } = usePullRequestReviewDraft(params);
   const ready = useListened(solus.reviewDrafts.changes, () => solus.reviewDrafts.isLoaded(ref));
   const gt = useGT();
-  const m = useMessages();
   const navigation = useNavigation();
   if (!ready || !permissions.verdicts.includes("approve") || !viewerMayApprove(pr)) return null;
   const hasDraft = draft.comments.length > 0 || !!draft.summary.trim();
@@ -35,7 +34,7 @@ export function PullRequestApproveAction({ screen }: { readonly screen: PullRequ
         verdict: "approve", headSha: pr.headSha, baseSha: pr.baseSha, body: "",
       }),
     );
-    if (!result.ok) Dialog.alert(gt("Couldn't approve the pull request"), errorDisplayMessage(result.error, m) ?? gt("Try again."));
+    if (!result.ok) Dialog.alert(gt("Couldn't approve the pull request"), errorDisplayMessage(result.error) ?? gt("Try again."));
   };
   return (
     <Button
