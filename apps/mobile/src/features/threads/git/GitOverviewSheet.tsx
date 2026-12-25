@@ -20,6 +20,7 @@ import {
   buildMenuItems,
   getGitActionDisabledReason,
   requiresDefaultBranchConfirmation,
+  unpushedCommitCount,
 } from "./git-actions";
 import {
   CommonActions,
@@ -315,8 +316,8 @@ function GitOverviewSheetContent(
         count: fileCount,
       });
     }
-    if (item.dialogAction === "push" && (status.aheadCount ?? 0) > 0) {
-      const ahead = status.aheadCount ?? 0;
+    const ahead = unpushedCommitCount(status);
+    if (item.dialogAction === "push" && ahead > 0) {
       return gt("{count, plural, one {{count} commit ahead} other {{count} commits ahead}}", {
         count: ahead,
       });

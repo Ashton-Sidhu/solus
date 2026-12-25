@@ -42,6 +42,11 @@ export interface DefaultBranchActionDialogCopy {
 
 export type DefaultBranchConfirmableAction = Exclude<GitAction, "commit">;
 
+/** A branch without an upstream has no ahead count of its own, so its commits count from the default branch. */
+export function unpushedCommitCount(gitStatus: CheckoutStatus): number {
+  return gitStatus.hasUpstream ? gitStatus.aheadCount : (gitStatus.aheadOfDefaultCount ?? 0);
+}
+
 export function buildMenuItems(
   gitStatus: CheckoutStatus | null,
   isBusy: boolean,
@@ -55,7 +60,7 @@ export function buildMenuItems(
   const hasOpenPr = gitStatus.pr?.state === "open";
   const isBehind = gitStatus.behindCount > 0;
   const canUpdateRemote = !isBusy && hasBranch && !isBehind && (hasOriginRemote || gitStatus.hasUpstream);
-  const canPush = canUpdateRemote && !hasChanges && gitStatus.aheadCount > 0;
+  const canPush = canUpdateRemote && !hasChanges && unpushedCommitCount(gitStatus) > 0;
   const canCreatePr = canUpdateRemote && (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
 
   const commit: GitActionMenuItem = {
@@ -135,7 +140,7 @@ export function resolveQuickAction(
   const hasBranch = gitStatus.refName !== null;
   const hasChanges = gitStatus.hasWorkingTreeChanges;
   const hasOpenPr = gitStatus.pr?.state === "open";
-  const isAhead = gitStatus.aheadCount > 0;
+  const isAhead = unpushedCommitCount(gitStatus) > 0;
   const hasDefaultBranchDelta = (gitStatus.aheadOfDefaultCount ?? gitStatus.aheadCount) > 0;
   const isBehind = gitStatus.behindCount > 0;
   const isDiverged = isAhead && isBehind;
@@ -183,14 +188,14 @@ export function resolveQuickAction(
   }
 
   if (!gitStatus.hasUpstream) {
+    if (hasOpenPr) {
+      return {
+        label: resolve(msg("View {shortLabel}", { shortLabel: PULL_REQUEST_TERMS.shortLabel })),
+        disabled: false,
+        kind: "open_pr",
+      };
+    }
     if (!hasOriginRemote) {
-      if (hasOpenPr && !isAhead) {
-        return {
-          label: resolve(msg("View {shortLabel}", { shortLabel: PULL_REQUEST_TERMS.shortLabel })),
-          disabled: false,
-          kind: "open_pr",
-        };
-      }
       return {
         label: resolve(msg("Publish to GitHub…")),
         disabled: false,
@@ -198,13 +203,6 @@ export function resolveQuickAction(
       };
     }
     if (!isAhead) {
-      if (hasOpenPr) {
-        return {
-          label: resolve(msg("View {shortLabel}", { shortLabel: PULL_REQUEST_TERMS.shortLabel })),
-          disabled: false,
-          kind: "open_pr",
-        };
-      }
       return {
         label: resolve(msg("Push", { $context: "verb, git action" })),
         disabled: true,
@@ -212,7 +210,7 @@ export function resolveQuickAction(
         hint: resolve(msg("No local commits to push.")),
       };
     }
-    if (hasOpenPr || isDefaultBranch) {
+    if (isDefaultBranch) {
       return {
         label: resolve(msg("Push", { $context: "verb, git action" })),
         disabled: false,
@@ -304,7 +302,7 @@ export function getGitActionDisabledReason(
   const hasBranch = gitStatus.refName !== null;
   const hasChanges = gitStatus.hasWorkingTreeChanges;
   const hasOpenPr = gitStatus.pr?.state === "open";
-  const isAhead = gitStatus.aheadCount > 0;
+  const isAhead = unpushedCommitCount(gitStatus) > 0;
   const isBehind = gitStatus.behindCount > 0;
 
   if (item.id === "commit") {
