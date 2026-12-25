@@ -120,6 +120,7 @@ export class IssuesStore {
   private readonly lastHostRead = new Map<string, Promise<void>>()
   private readonly waitingHostReads = new Map<string, { taskIds: Set<string> | null; read: Promise<void> }>()
   private readonly failedServerIds = new Set<string>()
+  private readonly fullReadServerIds = new Set<string>()
   private readonly revisionByServerId = new Map<string, string>()
 
   constructor() {
@@ -200,6 +201,7 @@ export class IssuesStore {
   private async readHost(serverId: string, taskIds: Set<string> | null): Promise<void> {
     if (!this.canReadList(serverId)) return
     const issueIds = taskIds && taskIds.size <= MAX_SIDEBAR_ISSUE_IDS && !this.failedServerIds.has(serverId) ? [...taskIds] : null
+    if (!issueIds && this.fullReadServerIds.delete(serverId)) this.revisionByServerId.delete(serverId)
     const since = this.revisionByServerId.get(serverId)
     try {
       const api = serverConnections.apiFor(serverId)
@@ -484,7 +486,11 @@ export class IssuesStore {
     this.failedServerIds.clear()
     const load = (async () => {
       const serverIds = serverConnections.serverIds().filter((serverId) => this.canReadList(serverId))
-      await Promise.all(serverIds.map((serverId) => this.reloadHost(serverId)))
+      // A share can add or remove an issue without a new revision, so a load reads the full list.
+      await Promise.all(serverIds.map((serverId) => {
+        this.fullReadServerIds.add(serverId)
+        return this.reloadHost(serverId)
+      }))
       this.loaded = true
       this.refreshedAt = Date.now()
       this.loading = false
