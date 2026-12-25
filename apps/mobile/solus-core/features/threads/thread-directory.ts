@@ -1,5 +1,4 @@
 import type { SessionDirectoryPage } from '@solus/contracts/host-api'
-import type { MobileSessionCache } from './session-cache'
 import { isLiveProject } from '@solus/client-core/projects'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
@@ -8,7 +7,6 @@ import { Listeners } from '../../lib/listeners'
 import type { HostRegistry } from '../hosts/host-registry'
 import type { CloudSessions, CloudSessionRecord } from './cloud-sessions'
 import type { SessionRunHosts } from './session-run-hosts'
-import { ShareArrivals } from './shared-with-you'
 import { markStart } from '../../lib/start-trace'
 
 
@@ -44,7 +42,6 @@ export interface HostThreads {
 
 interface MergedThreads {
   readonly threads: readonly SolusThreadShell[]
-  readonly unlisted: readonly SolusThreadShell[]
   readonly folders: readonly SolusFolderShell[]
 }
 
@@ -103,11 +100,9 @@ export class ThreadDirectory {
   private hasCopies = false
   private visiblePositions = new Map<string, number>()
   private organizationId: string | null = null
-  private merged: MergedThreads = { threads: [], unlisted: [], folders: [] }
+  private merged: MergedThreads = { threads: [], folders: [] }
   private rememberedByKey = new Map<string, SolusThreadShell>()
   private shownRemembered: readonly SolusThreadShell[] | undefined
-  private readonly shareArrivals = new ShareArrivals()
-  private readonly shareListeners = new Set<(threads: readonly SolusThreadShell[]) => void>()
   private cloudShells = new Map<string, SolusThreadShell>()
   private readonly cloudShellOf = new WeakMap<CloudSessionRecord, SolusThreadShell>()
 
@@ -116,7 +111,6 @@ export class ThreadDirectory {
     private readonly nameOf: (hostId: string) => string | undefined,
     private readonly runHosts?: Pick<SessionRunHosts, 'turnsFor' | 'readOnce' | 'changes'>,
     private readonly cloud?: Pick<CloudSessions, 'onlyInCloud' | 'changes'>,
-    private readonly cache?: MobileSessionCache,
     private readonly isContainerRoot: (hostId: string, path: string) => boolean = () => false,
     private readonly restorePins?: (hostId: string, pins: readonly PinnedSession[]) => void,
     private readonly shell?: ThreadDirectoryShell,
@@ -147,17 +141,10 @@ export class ThreadDirectory {
     if (held) return held
     if (this.restoreSync(hostId, presumed)) return Promise.resolve()
     const host = this.registry.host(hostId) ?? presumed
-    const cache = this.cache
-    if (!host || (!cache && !this.shell)) return Promise.resolve()
+    if (!host || !this.shell) return Promise.resolve()
     if (host === presumed) this.presumed.set(hostId, presumed)
-    const savedShell = this.shell ? this.shell.restore(hostId).catch(() => null) : Promise.resolve(null)
-    const pending = savedShell.then(shell => {
-      markStart(`shell_read:${shell ? 'found' : 'none'}`)
-      return shell ?? cache?.forHost(hostId).directory().then(directory => {
-        markStart(`directory_read:${directory ? directory.threads.length : 'none'}`)
-        return directory
-      }) ?? null
-    }).then(cached => {
+    const pending = this.shell.restore(hostId).catch(() => null).then(cached => {
+      markStart(`shell_read:${cached ? 'found' : 'none'}`)
       const currentHost = this.registry.host(hostId) ?? this.presumed.get(hostId)
       if (!cached || this.restores.get(hostId) !== pending ||
           !currentHost || currentHost.hostId !== host.hostId ||
@@ -220,8 +207,6 @@ export class ThreadDirectory {
     return positions
   }
 
-  unlistedThreads = (): readonly SolusThreadShell[] => this.merged.unlisted
-
   folders = (): readonly SolusFolderShell[] => this.merged.folders
 
   followContainerRoots(): void {
@@ -229,11 +214,6 @@ export class ThreadDirectory {
     if (sameItems(folders, this.merged.folders)) return
     this.merged = { ...this.merged, folders }
     this.changes.notify()
-  }
-
-  subscribeShares(listener: (threads: readonly SolusThreadShell[]) => void): () => void {
-    this.shareListeners.add(listener)
-    return () => { this.shareListeners.delete(listener) }
   }
 
   remember(threads: readonly SolusThreadShell[]): void {
@@ -285,11 +265,6 @@ export class ThreadDirectory {
     const prior = this.stateOf(hostId)
     if (prior.kind === (live ? 'loaded' : 'loading') && this.shownValue(hostId) === value) return
     this.set(hostId, live ? { kind: 'loaded', value } : { kind: 'loading', previous: value })
-    if (!live) return
-    const threads = value.threads
-    const shared = this.shareArrivals.take(hostId, threads.map(thread => thread.record))
-      .map(record => threads.find(thread => thread.record === record)!)
-    if (shared.length) for (const listener of Array.from(this.shareListeners)) listener(shared)
   }
 
   shellFailed(hostId: string, message: string): void {
@@ -304,7 +279,6 @@ export class ThreadDirectory {
     this.openingByHost.delete(hostId)
     this.hosts.delete(hostId)
     this.positions.delete(hostId)
-    this.shareArrivals.forget(hostId)
     this.rememberedByKey = new Map([...this.rememberedByKey].filter(([, thread]) => thread.hostId !== hostId))
     this.remerge()
   }
@@ -395,21 +369,20 @@ export class ThreadDirectory {
       for (const thread of threads) if (this.rememberedByKey.has(thread.key)) this.rememberedByKey.set(thread.key, thread)
     }
     this.shownRemembered = undefined
-    unlisted.sort((a, b) => b.record.lastActivityAt - a.record.lastActivityAt)
     const folders = this.listedFolders()
     const held = this.merged
     this.hasCopies = false
     const shownThreads = this.oneRowPerSession(threads, held.threads)
-    const shownUnlisted = this.oneRowPerSession(unlisted, held.unlisted)
+    // Asks the hosts which copy of an unlisted session is newest.
+    this.oneRowPerSession(unlisted, [])
     this.lastReplacement = undefined
     const sameThreads = sameItems(shownThreads, held.threads)
-    if (onlyHostChoice && sameThreads && sameItems(shownUnlisted, held.unlisted)) return
+    if (onlyHostChoice && sameThreads) return
     if (!sameThreads) {
       this.visiblePositions = new Map(shownThreads.map((row, index) => [row.key, index]))
     }
     this.merged = {
       threads: sameThreads ? held.threads : shownThreads,
-      unlisted: sameItems(shownUnlisted, held.unlisted) ? held.unlisted : shownUnlisted,
       folders: sameItems(folders, held.folders) ? held.folders : folders,
     }
     this.changes.notify()

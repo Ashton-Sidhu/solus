@@ -5,7 +5,7 @@ import {
 } from "@solus-mobile/features/sessions/session-list-layout";
 import { Listeners } from "@solus-mobile/lib/listeners";
 
-import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+import { sessionListDeps } from "./session-list-deps";
 import {
   reconcilePendingSessionOrder,
   type PendingSessionOrder,
@@ -84,10 +84,7 @@ class SessionOrderState {
       orderedSessionSection(
         placements,
         pending.section,
-        {
-          pendingOrder: null,
-          queuedKeys: queuedRowKeys(new Set()),
-        },
+        { pendingOrder: null },
         sessionListDeps,
         now,
       ),

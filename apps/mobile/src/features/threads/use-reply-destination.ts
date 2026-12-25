@@ -10,7 +10,7 @@ import { sessionOrder } from "./session-order";
 import { useHomeListOptions } from "../home/home-list-options";
 import { readListFolderScope } from "../home/list-folder-filter";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+import { sessionListDeps } from "./session-list-deps";
 import { THREAD_LIST_V2_SETTLED_INITIAL_COUNT } from "./threadListV2";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 
@@ -45,7 +45,6 @@ export function useReplyDestination() {
         isSettledShelfExpanded: false,
         selectedKey: sourceKey,
         selectedPendingKey: null,
-        queuedKeys: queuedRowKeys(new Set()),
         pendingKeys: NO_KEYS,
       });
       return cardKeys(answer.items);

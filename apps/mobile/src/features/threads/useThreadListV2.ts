@@ -11,7 +11,7 @@ import { solus } from "../../runtime";
 import { usePendingSessionOrder } from "./session-order";
 import { readPendingDraftTitle, type PendingDraftTask } from "../home/pending-draft-tasks";
 import type { SessionSearchMatch } from "../keyboard/session-search";
-import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+import { sessionListDeps } from "./session-list-deps";
 
 const NO_PENDING: readonly PendingDraftTask[] = [];
 
@@ -53,7 +53,6 @@ export interface SessionListItems {
 export function useSessionListItems(input: SessionListItemsInput): SessionListItems {
   const [layout] = useState(() => new SessionListLayout(solus.sessionList, sessionListDeps));
   const pendingOrder = usePendingSessionOrder();
-  const queuedKeys = queuedRowKeys(new Set());
   const { hostId, folders, searchQuery } = input;
   const folderKeys = useMemo(
     () => folders && new Set(folders.map((folder) => folderKeyOf(folder.hostId, folder.folderPath))),
@@ -95,7 +94,6 @@ export function useSessionListItems(input: SessionListItemsInput): SessionListIt
     isSettledShelfExpanded: input.isSettledShelfExpanded,
     selectedKey: input.selectedKey,
     selectedPendingKey: input.selectedPendingKey,
-    queuedKeys,
     pendingKeys,
   };
   const answer = useSessionListLayout(layout, options, input.visible);

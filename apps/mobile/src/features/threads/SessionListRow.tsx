@@ -56,7 +56,6 @@ import {
   sessionReadAction,
   sessionIssueKeys,
 } from "./threadListV2";
-import { QueuedMessageIcon } from "./queued-message-icon";
 import { shouldRecedeThreadRow } from "./thread-row-emphasis";
 import { ThreadSearchMatchExcerpt } from "./thread-search-match";
 import { SessionListVisibleContext, useSessionListRowScope, type SessionListRowScope } from "./session-list-row-scope";
@@ -191,7 +190,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
       timeLabel,
       snoozeWakeLabel: snoozedRow ? snoozeWakeLabelText : undefined,
       providerNameLabel: null,
-      hasQueuedMessages: item.isQueued,
     },
     m,
   );
@@ -706,12 +704,7 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
     <ThreadRowLines
       content={rowItemContent}
       layout={rowLayout}
-      topTrailing={
-        <>
-          {automationMark}
-          {item.isQueued ? <QueuedMessageIcon selected={selected} /> : null}
-        </>
-      }
+      topTrailing={automationMark}
       status={rowStatus ?? undefined}
       belowTitle={
         searchMatch ? (
@@ -829,7 +822,6 @@ const SessionListRowBody = memo(function SessionListRowBody(props: {
           </View>
           {automationMark}
           {pinMark}
-          {item.isQueued ? <QueuedMessageIcon selected={selected} /> : null}
           {pinnedRow && variant === "card" ? prBadge : null}
           {pinnedRow && variant === "card" ? rowActivity : slimTimeLabel ? (
             <Text

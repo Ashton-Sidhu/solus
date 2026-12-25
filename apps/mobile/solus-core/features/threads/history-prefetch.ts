@@ -25,7 +25,7 @@ export function openingHistoryRequest(record: RecordSource, turnLimit = COLD_HIS
       provider: record.provider,
       projectPath: record.projectPath || record.cwd || undefined,
     },
-    () => true,
+    undefined,
     { turnLimit, ...compactFeedHistoryOptions },
   )
 }

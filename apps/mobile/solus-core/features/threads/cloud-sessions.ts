@@ -74,12 +74,6 @@ export class CloudSessions {
     }
   }
 
-  runningHostFor(sessionId: string): string | null {
-    const runningHostId = this.records.get(sessionId)?.runningHostId
-    const hostId = runningHostId ? this.deps.savedHostFor(runningHostId) : null
-    return hostId && this.deps.isReady(hostId) ? hostId : null
-  }
-
   onlyInCloud(isListedByHost: (sessionId: string) => boolean): CloudOnlySession[] {
     const sessions: CloudOnlySession[] = []
     if (this.records.size === 0) return sessions

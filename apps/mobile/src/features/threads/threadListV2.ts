@@ -139,7 +139,6 @@ export function threadListV2RowAccessibilityLabel(
     readonly timeLabel: string;
     readonly snoozeWakeLabel: string | undefined;
     readonly providerNameLabel: string | null;
-    readonly hasQueuedMessages: boolean;
   },
   resolve: MessageResolver = m,
 ): string {
@@ -153,7 +152,6 @@ export function threadListV2RowAccessibilityLabel(
     input.title,
     meta,
     input.providerNameLabel,
-    input.hasQueuedMessages ? resolve(msg("messages queued to send")) : null,
   ]
     .filter(Boolean)
     .join(", ");

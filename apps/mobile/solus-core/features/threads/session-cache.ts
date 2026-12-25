@@ -1,7 +1,6 @@
 import { MemoryByteLru } from '@solus/client-core/memory-byte-lru'
 import { utf8Length, type OfflineCache } from '@solus/client-core/offline-cache'
 import type { SessionHistoryPage } from '@solus/contracts/session-history'
-import type { HostThreads } from './thread-directory'
 
 const MAX_MEMORY_PAGES = 72
 const MAX_MEMORY_BYTES = 24 * 1024 * 1024
@@ -81,10 +80,6 @@ export class MobileSessionCache {
     const current = () => this.hosts.get(hostId) === host && this.scope() === scope
     const key = (parts: readonly string[]) => JSON.stringify(['sessions-v1', scope, ...parts])
     const id = (sessionId: string) => JSON.stringify([hostId, scope, sessionId])
-    const read = async <T>(parts: string[]) => {
-      const value = await this.storage.read<T>(hostId, key(parts))
-      return current() ? value : null
-    }
     const write = <T>(parts: string[], value: T) =>
       current() ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
     const memoryPage = (sessionId: string) => current() ? this.readMemory(scope, id(sessionId)) : null
@@ -134,16 +129,6 @@ export class MobileSessionCache {
       return persistHistory(sessionId, page)
     }
     return {
-      directory: () => read<HostThreads>(['directory']),
-      clearDirectory: () => write(['directory'], null),
-      saveDirectory: (directory: HostThreads) => {
-        const pins = new Set(directory.opening?.pins.map(pin => pin.sessionId))
-        const threads = directory.threads.filter((row, index) => index < 200 || pins.has(row.record.sessionId))
-        return write(['directory'], {
-          ...directory, revision: threads.length === directory.threads.length ? directory.revision : undefined,
-          threads, unlisted: directory.unlisted?.filter(row => pins.has(row.record.sessionId)) ?? [],
-        })
-      },
       readKeys: () => this.storage.readResponseKeys(hostId),
       hasHistoryKey: (sessionId: string) => {
         if (!current()) return false

@@ -70,7 +70,7 @@ export class CloudHistory {
     const hasSaved = cache.hasHistoryKey(sessionId) !== false
     const request = sessionLoadPageRequest(
       { sessionId, serverId: connection.hostId, source: 'cloud', provider },
-      () => hasSaved,
+      undefined,
       { turnLimit: COLD_HISTORY_TURNS, ...compactFeedHistoryOptions },
     )
     void cache.prefetchHistory(
@@ -208,7 +208,7 @@ export class CloudHistory {
     const hasSaved = syncCached !== null || cache.hasHistoryKey(copy.sessionId) !== false
     const request = sessionLoadPageRequest(
       { sessionId: copy.sessionId, serverId: connection.hostId, source: 'cloud', provider: copy.provider },
-      () => hasSaved,
+      undefined,
       { turnLimit: COLD_HISTORY_TURNS, ...compactFeedHistoryOptions },
     )
     const inFlight = cache.inFlightPrefetch(copy.sessionId, { provider: copy.provider, turnLimit: request.turnLimit })

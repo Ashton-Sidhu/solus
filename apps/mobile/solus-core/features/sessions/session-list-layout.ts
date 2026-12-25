@@ -31,7 +31,6 @@ export interface SessionListLayoutOptions {
   readonly isSettledShelfExpanded: boolean
   readonly selectedKey: string | null
   readonly selectedPendingKey: string | null
-  readonly queuedKeys: ReadonlySet<string>
   readonly pendingKeys: readonly string[]
 }
 
@@ -48,7 +47,6 @@ export interface SessionListSessionItem {
   readonly isSnoozed: boolean
   readonly isPinned: boolean
   readonly isLast: boolean
-  readonly isQueued: boolean
   readonly isSelected: boolean
   readonly hasTrailingDivider: boolean
 }
@@ -83,7 +81,7 @@ export interface SessionListLayoutAnswer {
 
 const OPTION_FIELDS = [
   'hostId', 'folders', 'searchQuery', 'matchedKeys', 'linkedKeys', 'settledLimit', 'pendingOrder', 'isWorkingShelfEnabled',
-  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedPendingKey', 'queuedKeys', 'pendingKeys',
+  'isWorkingShelfExpanded', 'isSnoozedShelfExpanded', 'isSettledShelfExpanded', 'selectedPendingKey', 'pendingKeys',
 ] as const satisfies readonly (keyof SessionListLayoutOptions)[]
 
 const MAX_TIMER_MS = 0x7fffffff
@@ -137,14 +135,14 @@ function withPendingOrder(placements: SessionPlacement[], section: SessionOrderS
 export function orderedSessionSection(
   placements: readonly SessionPlacement[],
   section: SessionOrderSection,
-  options: Pick<SessionListLayoutOptions, 'pendingOrder' | 'queuedKeys'>,
+  options: Pick<SessionListLayoutOptions, 'pendingOrder'>,
   deps: SessionListLayoutDeps,
   now: number,
 ): SessionPlacement[] {
   const members = placements.filter((placement) => {
     if (placement.archivedAt !== null || !placement.isListed) return false
     const isKnown = deps.isKnownHost(placement.hostId)
-    if (placement.pinnedAt === null && isKnown && placement.settledAt !== null && !options.queuedKeys.has(placement.key)) return false
+    if (placement.pinnedAt === null && isKnown && placement.settledAt !== null) return false
     if (isKnown && isSnoozedAt(placement, now)) return false
     return (placement.pinnedAt !== null) === (section === 'pinned')
   })
@@ -154,7 +152,7 @@ export function orderedSessionSection(
 function sameItem(left: SessionListItem, right: SessionListItem): boolean {
   if (left.kind === 'session') {
     return right.kind === 'session' && left.isSelected === right.isSelected && left.variant === right.variant && left.isSnoozed === right.isSnoozed && left.isPinned === right.isPinned &&
-      left.isLast === right.isLast && left.isQueued === right.isQueued && left.hasTrailingDivider === right.hasTrailingDivider
+      left.isLast === right.isLast && left.hasTrailingDivider === right.hasTrailingDivider
   }
   if (left.kind === 'pending') {
     return right.kind === 'pending' && left.isSelected === right.isSelected && left.hasLeadingDivider === right.hasLeadingDivider && left.hasTrailingDivider === right.hasTrailingDivider
@@ -261,7 +259,7 @@ export class SessionListLayout {
     const ranked = query ? deps.rankSearch(listed, query) : null
     const matching = ranked && new Set(ranked)
     const isSettled = (placement: SessionPlacement) =>
-      deps.isKnownHost(placement.hostId) && placement.settledAt !== null && !options.queuedKeys.has(placement.key)
+      deps.isKnownHost(placement.hostId) && placement.settledAt !== null
     const contentOnlyKeys = new Set<string>()
     const pinned: SessionPlacement[] = []
     const active: SessionPlacement[] = []
@@ -305,7 +303,6 @@ export class SessionListLayout {
           isSnoozed: isSnoozedOf(placement),
           isPinned: isPinnedOf(placement),
           isLast: false,
-          isQueued: options.queuedKeys.has(placement.key),
           hasTrailingDivider: false,
         })
       }

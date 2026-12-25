@@ -30,7 +30,7 @@ import {
 } from "./session-order";
 import { hostRows } from "../layout/workspace/host-stores";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+import { sessionListDeps } from "./session-list-deps";
 import { threadDragGapOffset } from "./threadDragGap";
 import {
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
@@ -109,7 +109,6 @@ export function buildArrangementSections(
   placements: readonly SessionPlacement[],
   options: {
     readonly pendingOrder: SessionPendingOrder | null;
-    readonly queuedKeys: ReadonlySet<string>;
     readonly returnedAt: ((key: string) => number | undefined) | null;
   },
   deps: SessionListLayoutDeps,
@@ -235,13 +234,12 @@ function createSectionsReader() {
   let held: ArrangementSections | null = null;
   return (
     pendingOrder: SessionPendingOrder | null,
-    queuedKeys: ReadonlySet<string>,
     isWorkingShelfEnabled: boolean,
     wakeAt: number | null,
     hasWoken: boolean,
   ): ArrangementSections => {
     const placements = solus.sessionList.placements();
-    const next = [placements, pendingOrder, queuedKeys, isWorkingShelfEnabled, wakeAt, hasWoken];
+    const next = [placements, pendingOrder, isWorkingShelfEnabled, wakeAt, hasWoken];
     if (held !== null && next.every((value, index) => value === inputs[index])) return held;
     inputs = next;
     const now = Date.now();
@@ -252,7 +250,7 @@ function createSectionsReader() {
       held,
       buildArrangementSections(
         placements,
-        { pendingOrder, queuedKeys, returnedAt },
+        { pendingOrder, returnedAt },
         sessionListDeps,
         now,
       ),
@@ -450,7 +448,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     baseFontSize: appearance.baseFontSize,
     fontScale,
   });
-  const queuedKeys = queuedRowKeys(new Set());
   const pendingOrder = usePendingSessionOrder();
   const dropBusy = useSessionDropBusy();
   const holding = useListened(solus.sessionList.placementChanges, solus.sessionList.isHolding);
@@ -468,7 +465,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const hasWoken = useDeadlinePassed(wakeAt);
   const [readSections] = useState(createSectionsReader);
   const sections = useListened(solus.sessionList.placementChanges, () =>
-    readSections(pendingOrder, queuedKeys, workingShelfEnabled, wakeAt, hasWoken),
+    readSections(pendingOrder, workingShelfEnabled, wakeAt, hasWoken),
   );
   if (sections.nextWakeAt !== wakeAt) setWakeAt(sections.nextWakeAt);
   const [expanded, setExpanded] = useState({ snoozed: false, settled: false });

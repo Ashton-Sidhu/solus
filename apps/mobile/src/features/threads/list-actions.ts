@@ -10,7 +10,7 @@ import {
   sessionDropLifecycle,
   type SessionMoveDestination,
 } from "./threadOrder";
-import { queuedRowKeys, sessionListDeps } from "./session-list-deps";
+import { sessionListDeps } from "./session-list-deps";
 import { hostRows } from "../layout/workspace/host-stores";
 import { queuedEditDraftKey } from "./queued-edit";
 import { abortComposerDraftOperationsWhere } from "./composer-drafts";
@@ -94,7 +94,7 @@ async function move(row: SessionRow, destination: SessionMoveDestination): Promi
   const ordered = orderedSessionSection(
     placements,
     section,
-    { pendingOrder: null, queuedKeys: queuedRowKeys(new Set()) },
+    { pendingOrder: null },
     sessionListDeps,
     now,
   );

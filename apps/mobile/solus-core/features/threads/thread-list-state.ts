@@ -21,7 +21,6 @@ import { resolveThreadListV2Status, type ThreadListV2Facts } from "./threadListV
 export interface ThreadListConnection {
   readonly api: Pick<
     HostApi,
-    | "listAttention"
     | "pinnedSessionsList"
     | "togglePinnedSession"
     | "sessionPullRequests"
@@ -39,24 +38,6 @@ export interface ThreadListConnection {
   onReset(listener: () => void): () => void;
 }
 
-export interface ThreadListShelfExpansion {
-  readonly snoozed: boolean;
-  readonly settled: boolean;
-}
-
-const SHELF_EXPANSION_KEY = "solus.mobile.threadListShelves";
-
-function readShelfExpansion(raw: string | null): ThreadListShelfExpansion {
-  try {
-    const value: unknown = raw ? JSON.parse(raw) : null;
-    if (value && typeof value === "object" && "snoozed" in value && "settled" in value) {
-      return { snoozed: value.snoozed === true, settled: value.settled === true };
-    }
-  } catch {
-  }
-  return { snoozed: false, settled: false };
-}
-
 const EMPTY_FACTS: ThreadListV2Facts = {
   states: new Map(),
   views: new Map(),
@@ -70,7 +51,6 @@ export class ThreadListState {
   readonly changes = new Listeners();
   private readonly pins = new Map<string, PinnedSession>();
   private readonly attention = new Map<string, AttentionEntry>();
-  private readonly attentionReads = new Map<string, symbol>();
   private readonly prReads = new Map<string, symbol>();
   private readonly pinRequests = new Map<string, number>();
   private readonly states = new Map<string, SessionState>();
@@ -85,16 +65,14 @@ export class ThreadListState {
   private readonly watched = new WeakSet<ThreadListConnection>();
   private snapshot: ThreadListV2Facts = EMPTY_FACTS;
   private lastRowChange?: { previous: ThreadListV2Facts; keys: string[] };
-  private expansion: ThreadListShelfExpansion;
   private readonly outbox: SessionListOutbox;
   private readonly sendingTo = new Set<string>();
 
   constructor(
     private readonly connectionFor: (hostId: string) => ThreadListConnection | null,
-    private readonly storage: KeyValueStore,
+    storage: KeyValueStore,
     private readonly isReady: (hostId: string) => boolean = (hostId) => connectionFor(hostId) !== null,
   ) {
-    this.expansion = readShelfExpansion(storage.getItem(SHELF_EXPANSION_KEY));
     this.outbox = new SessionListOutbox(() => storage);
   }
 
@@ -103,27 +81,6 @@ export class ThreadListState {
   changedKeys(previous: ThreadListV2Facts): readonly string[] | undefined {
     if (previous === this.snapshot) return [];
     return previous === this.lastRowChange?.previous ? this.lastRowChange.keys : undefined;
-  }
-
-  shelfExpansion = (): ThreadListShelfExpansion => this.expansion;
-
-  toggleShelf(shelf: keyof ThreadListShelfExpansion): void {
-    this.expansion = { ...this.expansion, [shelf]: !this.expansion[shelf] };
-    this.storage.setItem(SHELF_EXPANSION_KEY, JSON.stringify(this.expansion));
-    this.changes.notify();
-  }
-
-  follow(hostId: string, opening?: Promise<readonly AttentionEntry[] | undefined>): void {
-    const connection = this.connectionFor(hostId);
-    if (!connection) return;
-    this.watch(hostId, connection);
-    const read = Symbol();
-    this.attentionReads.set(hostId, read);
-    const attention = opening ? opening.then(entries => entries ?? connection.api.listAttention()) : connection.api.listAttention();
-    void attention.then(entries => {
-      if (this.attentionReads.get(hostId) === read && this.connectionFor(hostId) === connection)
-        this.receiveAttention(hostId, entries);
-    }, () => {});
   }
 
   private readonly pendingResetHosts = new Set<string>();
@@ -200,7 +157,6 @@ export class ThreadListState {
   }
 
   private receiveAttention(hostId: string, entries: readonly AttentionEntry[]): void {
-    this.attentionReads.delete(hostId);
     const prior = this.snapshot.attention;
     const keys = new Set<string>();
     for (const key of this.attention.keys()) {
@@ -288,10 +244,6 @@ export class ThreadListState {
       await this.setSettled(hostId, sessionId, true);
       return [{ serverId: hostId, sessionId }];
     }
-  }
-
-  isQueued(hostId: string, sessionId: string): boolean {
-    return this.outbox.pending(hostId, sessionId) !== undefined;
   }
 
   async sendQueued(hostId: string): Promise<void> {
@@ -493,7 +445,6 @@ export class ThreadListState {
     this.dropHostEntries(this.pullRequests, hostId);
     this.dropHostEntries(this.prReads, hostId);
     this.dropHostEntries(this.attention, hostId);
-    this.attentionReads.delete(hostId);
     this.dropHostEntries(this.liveStatus, hostId);
     this.dropHostEntries(this.executions, hostId);
     this.dropHostEntries(this.pendingQuestions, hostId);
@@ -570,7 +521,6 @@ export class ThreadListState {
       if (this.connectionFor(hostId) !== connection) return;
       this.pinRequests.set(hostId, (this.pinRequests.get(hostId) ?? 0) + 1);
       this.dropHostEntries(this.prReads, hostId);
-      this.attentionReads.delete(hostId);
       this.pendingResetHosts.add(hostId);
     });
   }
