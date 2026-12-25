@@ -1,10 +1,6 @@
-import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
 import { useGT } from "gt-react-native";
 import { useAndroidFloatingTabs } from "../../settings/appearance/AppearancePreferencesProvider";
-import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
-import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { NAVIGATION_TAB_ORDER } from "./navigation-tab-order";
-import type { ReactNode } from "react";
 import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { NativeStackScreenOptions } from "../../../native/StackHeader";
@@ -17,7 +13,6 @@ import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { ListSearchToolbar } from "./ListSearchToolbar.android";
 import { IssuesScreen } from "../../issues/IssuesScreen";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
-import { WorkspaceSettledContentWidthContext } from "../workspace-content-width";
 import { AndroidWorkspaceNavigation, FloatingWorkspaceTabs } from "./AndroidWorkspaceNavigation";
 import { FLOATING_TABS } from "./floating-workspace-tabs";
 import { WorkspaceTabsContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
@@ -38,9 +33,8 @@ export function WorkspaceRootScreen() {
 function WorkspaceRoot() {
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
-  const { layout, startNewTask, workspacePageWidth } = useAdaptiveWorkspaceLayout();
+  const { layout, startNewTask } = useAdaptiveWorkspaceLayout();
   const workspace = useWorkspaceTabs()!;
-  const enabled = useEnabledNavigationTabs();
   const insets = useSafeAreaInsets();
   const { fabClearance, fabSize } = useAndroidControlSizing();
   const context = {
@@ -57,7 +51,6 @@ function WorkspaceRoot() {
   const selectTab = useSelectWorkspaceTab();
   useHardwareBack(
     tab !== "threads" &&
-      enabled.includes("threads") &&
       workspace.state.tabs[tab].searchMode === "resting",
     () => {
       selectTab("threads");
@@ -73,69 +66,51 @@ function WorkspaceRoot() {
         ) : null}
         <SafeAreaInsetsContext
           value={
-            layout.usesSplitView
-              ? insets
-              : floatingTabsEnabled
-                ? tab === "usage"
-                  ? { ...insets, bottom: context.bottomClearance }
-                  : insets
-                : { ...insets, bottom: 0 }
+            layout.usesSplitView || floatingTabsEnabled ? insets : { ...insets, bottom: 0 }
           }
         >
-          {enabled.length === 0 ? (
-            layout.usesSplitView ? (
-              <View className="flex-1 bg-screen" />
-            ) : (
-              <WorkspaceNoTabs />
-            )
-          ) : (
-            <WorkspaceAppBarScope enabled={!layout.usesSplitView}>
-              <WorkspaceTabPanes
-                tabs={TABS}
-                selected={tab}
-                renderTab={(tab) =>
-                  tab === "threads" ? (
-                    <HomeRouteScreen />
-                  ) : tab === "usage" ? (
-                    <WorkspacePageFrame width={workspacePageWidth ?? null}>
-                      <WorkspaceExtraTab tab="usage" />
-                    </WorkspacePageFrame>
-                  ) : layout.usesSplitView ? (
-                    <>
-                      <NativeStackScreenOptions options={{ headerShown: false }} />
-                      <AppBar
-                        embedded
-                        title={
-                          tab === "issues"
-                            ? gt("Issues", { $context: "screen title, list of issues" })
-                            : gt("Pull requests")
-                        }
-                      />
-                      <WorkspaceEmptyDetail tab={tab} />
-                    </>
-                  ) : tab === "issues" ? (
-                    <IssuesScreen
-                      renderFrame={(filters, list) => (
-                        <>
-                          <ListSearchToolbar tab="issues" filters={filters} />
-                          <ScreenContent>{list}</ScreenContent>
-                        </>
-                      )}
+          <WorkspaceAppBarScope enabled={!layout.usesSplitView}>
+            <WorkspaceTabPanes
+              tabs={TABS}
+              selected={tab}
+              renderTab={(tab) =>
+                tab === "threads" ? (
+                  <HomeRouteScreen />
+                ) : layout.usesSplitView ? (
+                  <>
+                    <NativeStackScreenOptions options={{ headerShown: false }} />
+                    <AppBar
+                      embedded
+                      title={
+                        tab === "issues"
+                          ? gt("Issues", { $context: "screen title, list of issues" })
+                          : gt("Pull requests")
+                      }
                     />
-                  ) : (
-                    <PullRequestsScreen
-                      renderFrame={(filters, list) => (
-                        <>
-                          <ListSearchToolbar tab="pullRequests" filters={filters} />
-                          <ScreenContent>{list}</ScreenContent>
-                        </>
-                      )}
-                    />
-                  )
-                }
-              />
-            </WorkspaceAppBarScope>
-          )}
+                    <WorkspaceEmptyDetail tab={tab} />
+                  </>
+                ) : tab === "issues" ? (
+                  <IssuesScreen
+                    renderFrame={(filters, list) => (
+                      <>
+                        <ListSearchToolbar tab="issues" filters={filters} />
+                        <ScreenContent>{list}</ScreenContent>
+                      </>
+                    )}
+                  />
+                ) : (
+                  <PullRequestsScreen
+                    renderFrame={(filters, list) => (
+                      <>
+                        <ListSearchToolbar tab="pullRequests" filters={filters} />
+                        <ScreenContent>{list}</ScreenContent>
+                      </>
+                    )}
+                  />
+                )
+              }
+            />
+          </WorkspaceAppBarScope>
         </SafeAreaInsetsContext>
         {layout.usesSplitView ? null : floatingTabsEnabled ? (
           <FloatingWorkspaceTabs fillWidth onNewThread={startNewTask} />
@@ -144,18 +119,5 @@ function WorkspaceRoot() {
         )}
       </View>
     </WorkspaceTabsContext>
-  );
-}
-
-
-function WorkspacePageFrame(props: {
-  readonly width: number | null;
-  readonly children: ReactNode;
-}) {
-  if (props.width === null) return props.children;
-  return (
-    <WorkspaceSettledContentWidthContext value={props.width}>
-      <View style={{ flex: 1, width: props.width }}>{props.children}</View>
-    </WorkspaceSettledContentWidthContext>
   );
 }

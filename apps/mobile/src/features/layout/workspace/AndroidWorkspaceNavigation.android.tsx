@@ -1,7 +1,6 @@
 import {
   NAVIGATION_TAB_LABELS,
   selectedNavigationTab,
-  visibleNavigationTabs,
 } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
 import { msg, useGT, useMessages } from "gt-react-native";
@@ -30,7 +29,7 @@ import { useAppearancePreferences } from "../../settings/appearance/AppearancePr
 import { useSoftKeyboardShowing } from "../../keyboard/useSoftKeyboardShowing";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 import { useAndroidWorkspaceRoot } from "./AndroidWorkspaceTabsProvider";
-import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
+import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { FLOATING_TABS, floatingTabsMetrics } from "./floating-workspace-tabs";
 
@@ -88,8 +87,7 @@ export function AndroidWorkspaceNavigation(props: {
   const workspace = useWorkspaceTabs()!;
   const gt = useGT();
   const m = useMessages();
-  const order = useNavigationTabOrder();
-  const hidden = useHiddenNavigationTabs();
+  const enabled = useEnabledNavigationTabs();
   const root = useAndroidWorkspaceRoot();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -103,15 +101,13 @@ export function AndroidWorkspaceNavigation(props: {
   const window = useWindowDimensions();
   const rail = Boolean(props.rail);
   const floating = !rail && Boolean(props.floating);
-  const tabs = [...visibleNavigationTabs(order, hidden, rail ? 5 : 4), "settings" as const];
+  const tabs = [...enabled, "settings" as const];
   const { containerColor, indicatorColor, selectedColor, unselectedColor } =
     androidWorkspaceNavigationColors(colors, rail, floating);
   const selectedTab = selectedNavigationTab(
-    order,
     workspace.state.selectedTab,
     root?.settingsOpen ?? false,
-    hidden,
-    rail ? 5 : 4,
+    enabled,
   );
   const barWidth =
     (props.paneWidth ?? window.width) -

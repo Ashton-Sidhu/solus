@@ -1,10 +1,7 @@
-import { WorkspaceExtraTab } from "./WorkspaceExtraTab";
-import { WorkspaceNoTabs } from "./WorkspaceNoTabs";
 import { isSharedSlotTab } from "./navigation-tab-order";
 import { SharedSlotTitle } from "./SharedSlotTitle";
-import { WORKSPACE_TAB_LABELS, useEnabledNavigationTabs } from "./navigation-tabs";
+import { WORKSPACE_TAB_LABELS } from "./navigation-tabs";
 import { WorkspaceSettingsList } from "../../settings/SettingsRouteScreen";
-import { WorkspaceSectionToolbar } from "./WorkspaceSectionToolbar";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { use, useSyncExternalStore } from "react";
@@ -47,7 +44,6 @@ import {
 } from "./useSystemWorkspaceTabBar";
 import { openSettings } from "../../settings/settings-navigation";
 
-const TAB_TITLES = WORKSPACE_TAB_LABELS;
 const KEYBOARD_STATE_EVENTS = ["keyboardWillShow", "keyboardDidShow", "keyboardDidHide"] as const;
 function subscribeKeyboardState(onChange: () => void) {
   const subscriptions = KEYBOARD_STATE_EVENTS.map((event) =>
@@ -69,12 +65,7 @@ function WorkspaceRootTitle(props: {
   const m = useMessages();
   const { selectedTab, settingsOpen } = useWorkspaceTabControls()!;
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
-  const enabled = useEnabledNavigationTabs();
-  const tabTitle = settingsOpen
-    ? gt("Settings")
-    : enabled.length
-      ? m(TAB_TITLES[selectedTab])
-      : gt("Navigation", { $context: "screen title when every navigation tab is hidden" });
+  const tabTitle = settingsOpen ? gt("Settings") : m(WORKSPACE_TAB_LABELS[selectedTab]);
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
@@ -107,7 +98,6 @@ function WorkspaceRootContent() {
   const deviceType = useDeviceType();
   const systemTabBar = useSystemWorkspaceTabBar();
   const compactTabs = useCompactWorkspaceTabs();
-  const enabled = useEnabledNavigationTabs();
   const sidebarTabs = useSidebarWorkspaceTabs();
   const sidebarPicker = sidebarTabs === "picker" || (deviceType === "pad" && layout.usesSplitView);
   const sidebarNavigation =
@@ -137,81 +127,50 @@ function WorkspaceRootContent() {
     deviceType === "pad" || headerOnly ? undefined : settingsOpen ? "settings" : selectedTab,
   );
   const bottomClearance =
-    layout.variant === "medium" && selectedTab === "usage"
-      ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
-      : isDuoDevice(deviceType)
-        ?
-          Math.max(insets.bottom + (sidebarPicker ? 64 : 0), keyboardHeight) + 16
-        : compactTabs || deviceType === "pad"
-          ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
-          : Math.max(insets.bottom, keyboardHeight) +
-            (systemTabBar || sidebarTabs || searchMode !== "resting"
-              ? sidebarPicker
-                ? 80
-                : 16
-              : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
+    isDuoDevice(deviceType)
+      ? Math.max(insets.bottom + (sidebarPicker ? 64 : 0), keyboardHeight) + 16
+      : compactTabs || deviceType === "pad"
+        ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
+        : Math.max(insets.bottom, keyboardHeight) +
+          (systemTabBar || sidebarTabs || searchMode !== "resting"
+            ? sidebarPicker
+              ? 80
+              : 16
+            : WORKSPACE_DOCK.height + WORKSPACE_DOCK.bottomGap + 16);
   const context = { ...workspace, bottomClearance };
 
   return (
     <WorkspaceTabsContext value={context}>
       <View className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}>
         <NativeStackScreenOptions
-          optionsVersion={[
-            settingsOpen,
-            selectedTab,
-            width,
-            sidebarNavigation,
-            enabled.length,
-          ]}
+          optionsVersion={[settingsOpen, selectedTab, width, sidebarNavigation]}
           options={{
-            title: settingsOpen
-              ? gt("Settings")
-              : enabled.length
-                ? m(TAB_TITLES[selectedTab])
-                : gt("Navigation", {
-                    $context: "screen title when every navigation tab is hidden",
-                  }),
+            title: settingsOpen ? gt("Settings") : m(WORKSPACE_TAB_LABELS[selectedTab]),
             headerShown: true,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
               ? { backgroundColor: "transparent" }
               : undefined,
             contentStyle: undefined,
-            ...(enabled.length === 0
-              ? { headerSearchBarOptions: undefined, unstable_headerRightItems: () => [] }
-              : {}),
             unstable_headerLeftItems: () => [],
-            headerTitle:
-              sidebarNavigation || (!settingsOpen && selectedTab !== "usage")
-                ? renderHeaderTitle
-                : undefined,
+            headerTitle: sidebarNavigation || !settingsOpen ? renderHeaderTitle : undefined,
           }}
         />
         <SafeAreaInsetsContext value={compactTabs ? { ...insets, bottom: 0 } : insets}>
-          { }
-          {headerOnly && (settingsOpen || selectedTab !== "usage") ? null : settingsOpen ? (
+          {headerOnly ? null : settingsOpen ? (
             <WorkspaceSettingsList />
-          ) : enabled.length === 0 ? (
-            <WorkspaceNoTabs />
           ) : selectedTab === "threads" ? (
             <HomeRouteScreen />
           ) : selectedTab === "pullRequests" ? (
             <PullRequestsScreen />
-          ) : selectedTab === "issues" ? (
-            <IssuesScreen />
           ) : (
-            <WorkspaceExtraTab tab="usage" />
+            <IssuesScreen />
           )}
         </SafeAreaInsetsContext>
         {deviceType !== "pad" && deviceType !== "phone" && sidebarPicker ? (
           <WorkspaceTabDock placement="column" />
         ) : null}
-        {enabled.length === 0 && !settingsOpen ? null : settingsOpen ||
-          selectedTab !== "usage" ? (
-          <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
-        ) : (
-          <WorkspaceSectionToolbar onNewTask={startNewTask} showCompose={false} />
-        )}
+        <WorkspaceToolbar sidebar={sidebarNavigation} onNewTask={startNewTask} />
       </View>
     </WorkspaceTabsContext>
   );

@@ -266,9 +266,7 @@ export function workspaceTabNavigationState<
   }
   const home = state.routes.find((route) => route.name === "Home") ?? { name: "Home" };
   const detail =
-    options.columns && tab !== "usage"
-      ? detailRoute(state, tab, selections, options.check)
-      : undefined;
+    options.columns ? detailRoute(state, tab, selections, options.check) : undefined;
   const routes = [keyed(home), ...(detail ? [keyedPage(detail)] : []), ...overlays];
   return { ...state, index: routes.length - 1, routes };
 }

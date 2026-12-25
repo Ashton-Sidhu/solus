@@ -1,10 +1,10 @@
-import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
+import { selectedNavigationTab } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
 import { View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
-import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
+import { useEnabledNavigationTabs } from "./navigation-tabs";
 import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
@@ -29,9 +29,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const { width: windowWidth } = useWindowDimensions();
-  const order = useNavigationTabOrder();
-  const hidden = useHiddenNavigationTabs();
-  const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
+  const enabled = useEnabledNavigationTabs();
+  const tabs = [...enabled, "settings" as const];
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
@@ -61,10 +60,9 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         key={tabBarKey}
         tabs={tabs}
         selectedTab={selectedNavigationTab(
-          order,
           workspace.selectedTab,
           workspace.settingsOpen,
-          hidden,
+          enabled,
         )}
         selectedColor={colors["--color-primary-text"]}
         appearance={colorScheme}

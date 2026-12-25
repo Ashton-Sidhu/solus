@@ -1,6 +1,5 @@
 import {
   hiddenNavigationTabsPreference,
-  navigationTabOrderPreference,
   sharedSlotTabPreference,
   type SharedSlotTab,
 } from "@solus-mobile/features/preferences/device-preference-fields";
@@ -19,11 +18,10 @@ import { solus } from "../../../runtime";
 import {
   isSharedSlotTab,
   effectiveHiddenNavigationTabs,
-  resolveSelectedNavigationTab,
+  enabledNavigationTabs,
 } from "./navigation-tab-order";
 import {
   initialWorkspaceTabsState,
-  resolveWorkspaceTabOrder,
   workspaceTabsReducer,
   type WorkspaceSearchTab,
   type WorkspaceTab,
@@ -71,7 +69,6 @@ export function useWorkspaceTabs() {
 }
 
 const TAB_PREFERENCES = [
-  navigationTabOrderPreference,
   hiddenNavigationTabsPreference,
   sharedSlotTabPreference,
 ] as const;
@@ -81,7 +78,6 @@ class WorkspaceTabsModel {
   private stored: WorkspaceTabsState;
   private shown: {
     readonly stored: WorkspaceTabsState;
-    readonly order: readonly string[] | undefined;
     readonly hidden: readonly string[] | undefined;
     readonly sharedSlotTab: SharedSlotTab | undefined;
     readonly value: WorkspaceTabsState;
@@ -90,7 +86,6 @@ class WorkspaceTabsModel {
     threads: 0,
     pullRequests: 0,
     issues: 0,
-    usage: 0,
     settings: 0,
   };
 
@@ -99,28 +94,23 @@ class WorkspaceTabsModel {
   }
 
   resolved = (): WorkspaceTabsState => {
-    const order = solus.devicePreferences.get(navigationTabOrderPreference);
     const hidden = solus.devicePreferences.get(hiddenNavigationTabsPreference);
     const sharedSlotTab = solus.devicePreferences.get(sharedSlotTabPreference);
     const shown = this.shown;
     if (
       shown?.stored === this.stored &&
-      shown.order === order &&
       shown.hidden === hidden &&
       shown.sharedSlotTab === sharedSlotTab
     )
       return shown.value;
-    const effectiveHidden = effectiveHiddenNavigationTabs(hidden, this.stored.selectedTab, sharedSlotTab);
-    const selected = resolveSelectedNavigationTab(
-      resolveWorkspaceTabOrder(order),
-      effectiveHidden,
-      this.stored.selectedTab,
+    const { selectedTab } = this.stored;
+    const enabled = enabledNavigationTabs(
+      effectiveHiddenNavigationTabs(hidden, selectedTab, sharedSlotTab),
     );
-    const value =
-      selected && selected !== this.stored.selectedTab
-        ? workspaceTabsReducer(this.stored, { type: "select", tab: selected })
-        : this.stored;
-    this.shown = { stored: this.stored, order, hidden, sharedSlotTab, value };
+    const value = enabled.includes(selectedTab)
+      ? this.stored
+      : workspaceTabsReducer(this.stored, { type: "select", tab: "threads" });
+    this.shown = { stored: this.stored, hidden, sharedSlotTab, value };
     return value;
   };
 

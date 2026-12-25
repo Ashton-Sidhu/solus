@@ -230,8 +230,7 @@ export function AdaptiveWorkspaceLayout(props: {
   const workspace = useWorkspaceTabControls();
   const androidSettingsOpen = useAndroidWorkspaceRoot()?.settingsOpen ?? false;
   const safeAreaInsets = useSafeAreaInsets();
-  const workspacePage =
-    Platform.OS === "android" && (androidSettingsOpen || workspace?.selectedTab === "usage");
+  const workspacePage = Platform.OS === "android" && androidSettingsOpen;
   const navigation = useNavigation();
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [fileInspectorPreferredVisible, setFileInspectorPreferredVisible] = useState(true);
@@ -604,16 +603,6 @@ export function AdaptiveWorkspaceLayout(props: {
           inspectorColumnTargetWidth -
           contentEndGap,
       );
-  const workspacePageWidth = !layout.usesSplitView
-    ? null
-    : workspacePage
-      ? contentTargetWidth
-      : Math.max(
-          0,
-          viewportWidth -
-            (shouldRenderNavigationRail ? ANDROID_WORKSPACE_RAIL_WIDTH : 0) -
-            contentEndGap,
-        );
   const [listPaneSizing, setListPaneSizing] = useState({
     viewportWidth,
     workspacePage,
@@ -843,8 +832,8 @@ export function AdaptiveWorkspaceLayout(props: {
       setNativeInspectorWidthFraction(inspectorWidthFor(width / viewportWidth) / viewportWidth),
   });
   const contextValue = useMemo(
-    () => ({ ...actions, layout, nativeInspectorWidth, workspacePageWidth }),
-    [actions, layout, nativeInspectorWidth, workspacePageWidth],
+    () => ({ ...actions, layout, nativeInspectorWidth }),
+    [actions, layout, nativeInspectorWidth],
   );
   const sidebarToggleable = layout.usesSplitView && !primarySidebarPinned && !workspacePage;
   const paneState = useMemo(

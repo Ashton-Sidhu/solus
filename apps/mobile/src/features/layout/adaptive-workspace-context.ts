@@ -36,7 +36,6 @@ export interface AdaptiveWorkspaceActions {
 interface AdaptiveWorkspaceLayoutValue extends AdaptiveWorkspaceActions {
   readonly layout: Layout;
   readonly nativeInspectorWidth: number;
-  readonly workspacePageWidth?: number | null;
 }
 
 interface WorkspacePaneStateValue {

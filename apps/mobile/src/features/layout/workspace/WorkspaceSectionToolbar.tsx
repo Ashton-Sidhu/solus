@@ -1,17 +1,14 @@
 import { useGT, useMessages } from "gt-react-native";
-import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
+import { selectedNavigationTab } from "./navigation-tab-order";
 import { Toolbar } from "../../../components/ui/Toolbar";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
-import { useDeviceType } from "../../../native/native-layout-metrics";
 import {
   NAVIGATION_TAB_ICONS,
   WORKSPACE_TAB_LABELS,
-  useNavigationTabOrder,
-  useHiddenNavigationTabs,
+  useEnabledNavigationTabs,
 } from "./navigation-tabs";
 import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
-import { useCompactWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -19,20 +16,18 @@ const ISSUE_ICON = require("../../../../assets/icons/issue.png");
 export function WorkspaceTabToolbarButtons() {
   const gt = useGT();
   const m = useMessages();
-  const order = useNavigationTabOrder();
-  const hidden = useHiddenNavigationTabs();
+  const enabled = useEnabledNavigationTabs();
   const workspace = useWorkspaceTabControls()!;
   const selectTab = useSelectWorkspaceTab();
   const selected = selectedNavigationTab(
-    order,
     workspace.selectedTab,
     workspace.settingsOpen,
-    hidden,
+    enabled,
   );
   const selectedTint = useControlTheme().colors["--color-primary-text"];
   return (
     <>
-      {visibleNavigationTabs(order, hidden).map((tab) => (
+      {enabled.map((tab) => (
         <Toolbar.Button
           key={tab}
           identifier={`workspace-tab-${tab}`}
@@ -55,37 +50,6 @@ export function WorkspaceTabToolbarButtons() {
         tintColor={selected === "settings" ? selectedTint : undefined}
         onPress={() => selectTab("settings")}
       />
-    </>
-  );
-}
-
-export function WorkspaceSectionToolbar({
-  onNewTask,
-  showCompose = true,
-}: {
-  readonly onNewTask: () => void;
-  readonly showCompose?: boolean;
-}) {
-  const gt = useGT();
-  const sidebarTabs = useSidebarWorkspaceTabs();
-  const compactTabs = useCompactWorkspaceTabs();
-  const deviceType = useDeviceType();
-  return (
-    <>
-      {showCompose && sidebarTabs !== "picker" && deviceType !== "duo-unfolded" && !compactTabs ? (
-        <Toolbar placement="right">
-          <Toolbar.Button
-            accessibilityLabel={gt("New chat")}
-            icon="square.and.pencil"
-            onPress={onNewTask}
-          />
-        </Toolbar>
-      ) : null}
-      {sidebarTabs === "toolbar" ? (
-        <Toolbar placement="bottom">
-          <WorkspaceTabToolbarButtons />
-        </Toolbar>
-      ) : null}
     </>
   );
 }

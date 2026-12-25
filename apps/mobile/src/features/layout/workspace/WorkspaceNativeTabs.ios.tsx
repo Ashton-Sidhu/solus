@@ -21,7 +21,6 @@ import type { NavigationTab } from "./navigation-tab-order";
 import {
   NATIVE_WORKSPACE_TAB_SLOTS,
   workspaceTabForNativeSlot,
-  workspaceUsesColumns,
 } from "./workspace-tabs-state";
 import {
   NativeWorkspaceTabActivityContext,
@@ -46,7 +45,7 @@ function RetainedWorkspaceTab(props: {
   readonly prewarm: boolean;
   readonly setMountedSlots: Dispatch<SetStateAction<ReadonlySet<string>>>;
   readonly setPrewarmRequests: Dispatch<SetStateAction<ReadonlyMap<string, number>>>;
-  readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
+  readonly children: (headerOnly: boolean) => ReactNode;
 }) {
   const workspace = useWorkspaceTabControls()!;
   const activeRef = useRef(props.active);
@@ -116,26 +115,22 @@ function RetainedWorkspaceTab(props: {
     <NativeWorkspaceTabActivityContext value={activity}>
       <WorkspaceSlotOptionsContext value={slotOptions}>
         <WorkspaceTabsContext value={content.workspace}>
-          {content.children(content.workspace, content.headerOnly)}
+          {content.children(content.headerOnly)}
         </WorkspaceTabsContext>
       </WorkspaceSlotOptionsContext>
     </NativeWorkspaceTabActivityContext>
   ) : null;
 }
 
-type SlotWorkspace = NonNullable<ReturnType<typeof useWorkspaceTabControls>>;
-
 export function WorkspaceNativeTabs(props: {
-  readonly children: (workspace: SlotWorkspace, headerOnly: boolean) => ReactNode;
+  readonly children: (headerOnly: boolean) => ReactNode;
   readonly hidden: boolean;
   readonly tabsInSidebarColumn?: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
   const workspace = useWorkspaceTabControls()!;
-  const order = useEnabledNavigationTabs();
-  const primaryTabs = order.slice(0, 4);
-  const overflow = order[4];
+  const tabs = useEnabledNavigationTabs();
   const selectTab = useSelectWorkspaceTab();
   const [provenance, setProvenance] = useState(0);
   const systemTabBar = useSystemWorkspaceTabBar();
@@ -146,11 +141,10 @@ export function WorkspaceNativeTabs(props: {
   const hiddenWithSidebar =
     deviceType === "pad" &&
     layout.usesSplitView &&
-    workspaceUsesColumns(workspace.selectedTab, workspace.settingsOpen) &&
     !panes.primarySidebarVisible;
   const { colors } = useControlTheme();
   const selectedTab = workspace.selectedTab;
-  const selectedSlot = workspace.settingsOpen ? -1 : primaryTabs.indexOf(selectedTab);
+  const selectedSlot = workspace.settingsOpen ? -1 : tabs.indexOf(selectedTab);
   const selectedScreenKey =
     selectedSlot === -1 ? "settings" : NATIVE_WORKSPACE_TAB_SLOTS[selectedSlot]!;
   const [mountedSlots, setMountedSlots] = useState<ReadonlySet<string>>(() => new Set());
@@ -196,13 +190,13 @@ export function WorkspaceNativeTabs(props: {
           onTabSelected={({ nativeEvent }: NativeSyntheticEvent<TabSelectedEvent>) => {
             setProvenance(nativeEvent.provenance);
             if (nativeEvent.actionOrigin === "programmaticJs") return;
-            const tab = workspaceTabForNativeSlot(primaryTabs, nativeEvent.selectedScreenKey);
+            const tab = workspaceTabForNativeSlot(tabs, nativeEvent.selectedScreenKey);
             if (tab) selectTab(tab);
           }}
         >
           {NATIVE_WORKSPACE_TAB_SLOTS.map((slot, index) => {
             const settings = slot === "settings";
-            const tab = settings ? (overflow ?? selectedTab) : primaryTabs[index];
+            const tab = settings ? selectedTab : tabs[index];
             if (!tab) return null;
             return (
               <Tabs.Screen
@@ -252,10 +246,7 @@ export function WorkspaceNativeTabs(props: {
           })}
         </Tabs.Host>
       </WorkspaceColumnMetricsContext>
-      {(deviceType === "pad" ||
-        compactTabs ||
-        (layout.variant === "medium" &&
-          !workspaceUsesColumns(selectedTab, workspace.settingsOpen))) &&
+      {(deviceType === "pad" || compactTabs) &&
       !props.hidden &&
       !props.tabsInSidebarColumn &&
       !hiddenWithSidebar ? (

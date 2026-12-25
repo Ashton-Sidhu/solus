@@ -1,14 +1,6 @@
 import { McpStartupServers } from "./agent-profile/McpStartupServers";
-import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
-import {
-  NAVIGATION_TAB_ICONS,
-  WORKSPACE_TAB_LABELS,
-  useNavigationTabOrder,
-  useHiddenNavigationTabs,
-} from "../layout/workspace/navigation-tabs";
 import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
 import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
-import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -18,7 +10,6 @@ import { Platform, View } from "react-native";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus } from "../../runtime";
 import { SettingsRow } from "./components/SettingsRow";
@@ -150,12 +141,10 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
   const workspace = useWorkspaceTabs();
   const query = workspace?.state.tabs.settings.query ?? "";
-  const overflowRows = useOverflowRows();
   const registered = useListened(solus.registry.changes, solus.registry.hosts);
   const indexSections = useSettingsIndexSections();
   const sections = filterSettingsSections(
     [
-      { rows: overflowRows },
       { title: gt("Connections"), rows: props.connections },
       ...indexSections,
     ],
@@ -262,20 +251,4 @@ function useSettingsIndexSections(): SettingsListSection[] {
       ],
     },
   ];
-}
-
-function useOverflowRows(): SettingsListRow[] {
-  const m = useMessages();
-  const order = useNavigationTabOrder();
-  const hidden = useHiddenNavigationTabs();
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const tabs =
-    Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
-  const selectTab = useSelectWorkspaceTab();
-  return tabs.map((tab) => ({
-    id: tab,
-    icon: NAVIGATION_TAB_ICONS[tab],
-    label: m(WORKSPACE_TAB_LABELS[tab]),
-    onPress: () => selectTab(tab),
-  }));
 }

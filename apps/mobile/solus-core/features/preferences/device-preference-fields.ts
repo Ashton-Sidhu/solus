@@ -10,7 +10,6 @@ import type { DevicePreferenceField } from './device-preferences'
 
 const strings = z.array(z.string())
 
-export const navigationTabOrderPreference: DevicePreferenceField<readonly string[]> = { key: 'navigationTabOrder', schema: strings }
 export const hiddenNavigationTabsPreference: DevicePreferenceField<readonly string[]> = { key: 'hiddenNavigationTabs', schema: strings }
 
 export type SharedSlotTab = 'pullRequests' | 'issues'

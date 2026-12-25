@@ -148,9 +148,7 @@ function UsageEmptyState({
   );
 }
 
-export function UsageSettings({
-  workspace = false,
-}: { workspace?: boolean } = {}) {
+export function UsageSettings() {
   const envMenu = useSettingsEnvironmentMenu();
   const { scopedHosts } = useSolusSettingsFilter();
   const nav = useNavigation();
@@ -294,7 +292,7 @@ export function UsageSettings({
     (sectionProviders.length === 0 && nonMeteredAccounts.length === 0 && !showsGenericSkeleton);
 
   return (
-    <SettingsScreen title="Usage" workspaceRoot={workspace} menus={[envMenu, usageFilterMenu]}>
+    <SettingsScreen title="Usage" menus={[envMenu, usageFilterMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}

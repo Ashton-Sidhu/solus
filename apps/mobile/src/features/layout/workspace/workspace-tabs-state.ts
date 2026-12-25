@@ -1,23 +1,8 @@
-import {
-  NAVIGATION_TAB_ORDER,
-  navigationCustomizationAvailable,
-  resolveNavigationTabOrder,
-  type NavigationTab,
-} from "./navigation-tab-order";
-
-export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) {
-  return navigationCustomizationAvailable()
-    ? resolveNavigationTabOrder(saved)
-    : NAVIGATION_TAB_ORDER;
-}
+import type { NavigationTab } from "./navigation-tab-order";
 
 export type WorkspaceTab = NavigationTab;
 export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
-
-export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
-  return settingsOpen || tab !== "usage";
-}
 
 export interface WorkspaceTabState {
   readonly query: string;
@@ -28,7 +13,6 @@ export interface WorkspaceTabState {
 
 export interface WorkspaceTabsState {
   readonly selectedTab: WorkspaceTab;
-  readonly selectionRevision: number;
   readonly tabs: Readonly<Record<WorkspaceSearchTab, WorkspaceTabState>>;
 }
 
@@ -46,12 +30,10 @@ export function initialWorkspaceTabsState(
 ): WorkspaceTabsState {
   return {
     selectedTab,
-    selectionRevision: 0,
     tabs: {
       threads: emptyTab(),
       pullRequests: emptyTab(),
       issues: emptyTab(),
-      usage: emptyTab(),
       settings: emptyTab(),
     },
   };
@@ -75,10 +57,8 @@ export function workspaceTabsReducer(
       : {
           ...state,
           selectedTab: action.tab,
-          selectionRevision: state.selectionRevision + 1,
         };
   const tab = action.tab ?? state.selectedTab;
-  if (tab === "usage") return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
   switch (action.type) {
