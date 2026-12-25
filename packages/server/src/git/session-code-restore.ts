@@ -3,8 +3,8 @@ import { realpathSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import type { GitCheckout, TurnSnapshot } from '@solus/contracts/types'
-import { runAsync } from './exec'
-import { createRestoredSessionWorktree, getWorkingBranch, listProjectWorktrees } from './worktree-manager'
+import { gitIsAncestor, runAsync } from './exec'
+import { createRestoredSessionWorktree, getWorkingBranch, listProjectWorktrees, restoredSessionBranch } from './worktree-manager'
 import { snapshotIndexTree, snapshotLiveTree, writeRestoredSessionSnapshots } from './session-snapshots'
 
 export type CodeRestoreStep = 'fetch' | 'worktree' | 'restore' | 'check'
@@ -39,6 +39,7 @@ export interface RestoredSessionCode {
   treeSha: string
   fetchedBundles: number
   reusedWorktree: boolean
+  note?: string
 }
 
 async function applyTree(worktreePath: string, headSha: string, treeSha: string, indexTreeSha: string | undefined, patchFile: string, signal?: AbortSignal): Promise<void> {
@@ -111,11 +112,13 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     }
     input.onProgress?.('worktree')
     const prior = input.previousWorktree
-    const desiredBranch = await getWorkingBranch(projectRoot) === input.branch ? `solus/session-${sessionId}` : input.branch
+    const desiredBranch = await restoredSessionBranch(projectRoot, sessionId, input.branch, input.headSha)
+    let note: string | undefined
     const registered = prior && (await listProjectWorktrees(projectRoot)).some(entry => realpathSync(entry.path) === realpathSync(prior.path))
     if (prior && registered && realpathSync(prior.path) !== realpathSync(projectRoot) &&
       await snapshotLiveTree(prior.path, projectRoot) === prior.treeSha &&
-      await getWorkingBranch(prior.path) === desiredBranch) {
+      await getWorkingBranch(prior.path) === desiredBranch &&
+      await gitIsAncestor(prior.path, 'HEAD', input.headSha)) {
       previousHead = await runAsync('git', ['rev-parse', 'HEAD'], prior.path, { signal })
       previousTree = prior.treeSha
       previousIndexTree = await snapshotIndexTree(prior.path, projectRoot)
@@ -123,6 +126,9 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     } else {
       checkout = await createRestoredSessionWorktree(projectRoot, sessionId, input.branch, input.headSha, prior?.path, signal)
       madeWorktree = true
+      if (checkout.branch !== input.branch) {
+        note = `${input.branch} is in use or has other commits on this host, so it stays as it is. The session works on ${checkout.branch}.`
+      } else if (prior && registered) note = `The session has a new worktree. The earlier one stays at ${prior.path}.`
     }
     signal?.throwIfAborted()
     const worktreePath = checkout.worktreePath!
@@ -145,7 +151,7 @@ export async function restoreSessionCode(input: RestoreSessionCodeInput): Promis
     if (restoredIndexTree !== targetIndexTree) throw new CodeRestoreError('tree-mismatch', `Restored staged tree ${restoredIndexTree} differs from expected tree ${targetIndexTree}`)
     signal?.throwIfAborted()
     await writeRestoredSessionSnapshots(projectRoot, sessionId, input.baseSha, input.snapshots, input.sessionPaths, targetTree)
-    return { worktreePath, checkout, treeSha, fetchedBundles, reusedWorktree: !madeWorktree }
+    return { worktreePath, checkout, treeSha, fetchedBundles, reusedWorktree: !madeWorktree, note }
   } catch (error) {
     if (madeWorktree && checkout?.worktreePath) await runAsync('git', ['worktree', 'remove', '--force', checkout.worktreePath], projectRoot).catch(() => {})
     if (!madeWorktree && checkout?.worktreePath && previousHead && previousTree) {

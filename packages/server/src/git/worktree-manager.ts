@@ -6,7 +6,7 @@ import { isTaskFolderPath } from '@solus/contracts/projects'
 import { isSolusWorktreePath, type BranchRef, type GitCheckout, type GitDiscardResult, type GitSyncResult, type WorktreeEntry } from '@solus/contracts/types'
 import { createLogger } from '../logger'
 import { dispatchStep } from '../execution/observability/session-emitter'
-import { gitCommitExists, gitOutputPath, runAsync, runStreamed } from './exec'
+import { gitCommitExists, gitIsAncestor, gitOutputPath, runAsync, runStreamed } from './exec'
 import { GitProcessError } from './git-process'
 import { gitName } from './git-name'
 import { progressPercent } from '../execution/sessions/dispatch-repository'
@@ -152,11 +152,25 @@ async function otherWorktreeHoldingBranch(projectPath: string, branch: string): 
   })
 }
 
+async function losesCommitsAt(projectPath: string, branch: string, headSha: string): Promise<boolean> {
+  const ref = `refs/heads/${branch}`
+  return await gitCommitExists(projectPath, ref) && !await gitIsAncestor(projectPath, ref, headSha)
+}
+
+/** The branch a restored session works on. It is not `branch` when that one is checked out in the project folder or has commits that `headSha` does not contain. */
+export async function restoredSessionBranch(projectPath: string, sessionId: string, branch: string, headSha: string): Promise<string> {
+  const sessionBranch = `solus/session-${sessionId}`
+  const isFree = async (name: string) =>
+    !!await otherWorktreeHoldingBranch(projectPath, name) || !await losesCommitsAt(projectPath, name, headSha)
+  const mainBranch = await getWorkingBranch(projectPath)
+  if (mainBranch !== branch && await isFree(branch)) return branch
+  return await isFree(sessionBranch) ? sessionBranch : `${sessionBranch}-${randomBytes(4).toString('hex')}`
+}
+
 export async function createRestoredSessionWorktree(
   projectPath: string, sessionId: string, branch: string, headSha: string, occupiedPath?: string, signal?: AbortSignal,
 ): Promise<GitCheckout> {
-  const mainBranch = await getWorkingBranch(projectPath)
-  if (mainBranch === branch) branch = `solus/session-${sessionId}`
+  branch = await restoredSessionBranch(projectPath, sessionId, branch, headSha)
   const holder = await otherWorktreeHoldingBranch(projectPath, branch)
   if (holder && (!occupiedPath || realpathSync(holder.path) !== realpathSync(occupiedPath))) throw new Error(`Branch ${branch} is in another worktree: ${holder.path}`)
   if (holder) {
@@ -194,9 +208,14 @@ export async function fetchPrHead(
   return { branch: prCheckoutBranch(prNumber, source), headSha }
 }
 
+function pushedCopyBranch(branch: string, attempt: number): string {
+  return `solus/pushed${attempt === 1 ? '' : `-${attempt}`}/${branch}`
+}
+
 export async function ensureBranchWorktree(
   projectPath: string,
   branch: string,
+  onNote?: (note: string) => void,
 ): Promise<GitCheckout> {
   await runAsync('git', ['check-ref-format', '--branch', branch], projectPath)
   const existing = await otherWorktreeHoldingBranch(projectPath, branch)
@@ -217,21 +236,42 @@ export async function ensureBranchWorktree(
   await runAsync('git', ['fetch', 'origin', branch], projectPath)
   await runAsync('git', ['rev-parse', '--verify', remoteRef], projectPath)
 
-  const worktreePath = worktreePathFor(projectPath, branch.replace(/\//g, '-'))
-  const hasLocalBranch = await runAsync(
-    'git',
-    ['show-ref', '--verify', `refs/heads/${branch}`],
-    projectPath,
-  ).then(() => true, () => false)
-  if (hasLocalBranch) {
-    await runAsync('git', ['branch', '--force', branch, remoteRef], projectPath)
-    await runAsync('git', ['worktree', 'add', worktreePath, branch], projectPath)
+  let workBranch = branch
+  for (let attempt = 1; ; attempt++) {
+    const localRef = `refs/heads/${workBranch}`
+    if (!await gitCommitExists(projectPath, localRef)) break
+    if (workBranch !== branch) {
+      const holder = await otherWorktreeHoldingBranch(projectPath, workBranch)
+      if (holder) {
+        onNote?.(divergedNote(branch, workBranch))
+        return { repoRoot: projectPath, branch: workBranch, targetBranch: branch, worktreePath: holder.path }
+      }
+    }
+    if (await gitIsAncestor(projectPath, localRef, remoteRef)) {
+      await runAsync('git', ['branch', '--force', ...workBranch === branch ? [] : ['--no-track'], workBranch, remoteRef], projectPath)
+      break
+    }
+    if (await gitIsAncestor(projectPath, remoteRef, localRef)) {
+      onNote?.(`${workBranch} has commits on this host that are not on ${remoteRef}. The session continues from them.`)
+      break
+    }
+    workBranch = pushedCopyBranch(branch, attempt)
+  }
+
+  const worktreePath = worktreePathFor(projectPath, workBranch.replace(/\//g, '-'))
+  if (await gitCommitExists(projectPath, `refs/heads/${workBranch}`)) {
+    await runAsync('git', ['worktree', 'add', worktreePath, workBranch], projectPath)
   } else {
-    await runAsync('git', ['worktree', 'add', '--track', '-b', branch, worktreePath, remoteRef], projectPath)
+    await runAsync('git', ['worktree', 'add', workBranch === branch ? '--track' : '--no-track', '-b', workBranch, worktreePath, remoteRef], projectPath)
   }
   await copyIncludedWorktreeFiles(projectPath, worktreePath)
-  log.info('dispatch_branch_worktree_ready', { branch, worktreePath, remoteRef })
-  return { repoRoot: projectPath, branch, targetBranch: branch, worktreePath }
+  if (workBranch !== branch) onNote?.(divergedNote(branch, workBranch))
+  log.info('dispatch_branch_worktree_ready', { branch: workBranch, worktreePath, remoteRef })
+  return { repoRoot: projectPath, branch: workBranch, targetBranch: branch, worktreePath }
+}
+
+function divergedNote(branch: string, workBranch: string): string {
+  return `${branch} on this host and origin/${branch} have different commits. ${branch} stays as it is, and the session works on ${workBranch}, which starts from origin/${branch}.`
 }
 
 function throwIfAborted(signal?: AbortSignal): void {

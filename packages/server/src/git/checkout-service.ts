@@ -78,8 +78,8 @@ export class CheckoutService {
     }
   }
 
-  async ensureBranch(projectRoot: string, branch: string): Promise<GitCheckout> {
-    const checkout = await ensureBranchWorktree(resolveHomePath(projectRoot), branch)
+  async ensureBranch(projectRoot: string, branch: string, onNote?: (note: string) => void): Promise<GitCheckout> {
+    const checkout = await ensureBranchWorktree(resolveHomePath(projectRoot), branch, onNote)
     if (!checkout.worktreePath) return checkout
     return this.commit(checkout.worktreePath, checkout, 'observed').checkout!
   }

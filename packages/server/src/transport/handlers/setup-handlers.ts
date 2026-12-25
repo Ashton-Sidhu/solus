@@ -491,7 +491,7 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       if (worktreePath) return resolveDispatchWorktree(path, worktreePath)
       if (newWorktree) return path
       const branch = baseBranch ?? await getDefaultBranch(path)
-      return (await checkouts!.ensureBranch(path, branch)).worktreePath ?? path
+      return (await checkouts!.ensureBranch(path, branch, (note) => progress.onOutput(note, false))).worktreePath ?? path
     }
     const prepare = async (path: string): Promise<string> => {
       if (files.length === 0) return choose(path)

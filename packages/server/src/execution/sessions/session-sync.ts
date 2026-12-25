@@ -237,6 +237,7 @@ export class SessionSync {
       let gitCheckout: GitCheckout | null = null
       const previousManifest = local?.head ? await this.deps.repositories.named(local.repository, signal).readManifest(local.head).catch(() => null) : null
       const members: string[] = []
+      const notes: string[] = []
       for (const entry of [...manifest.repositories].sort((a, b) => Number(b.working) - Number(a.working))) {
         const root = await this.checkoutOf(entry, request, actor, deviceId, signal)
         if (!root) {
@@ -245,6 +246,7 @@ export class SessionSync {
         }
         const restored = await this.restore(manifest, entry, staged, root, join(scratch, `code-${entry.name}`), signal, sessionId,
           entry.working ? await this.previousWorktree(sessionId, manifest.session.organizationId, previousManifest, entry.name, !!local?.head) : undefined)
+        if (restored.note) notes.push(restored.note)
         if (!restored.reusedWorktree) newWorktrees.push({ projectRoot: root, path: restored.worktreePath })
         if (entry.working) {
           projectRoot = root
@@ -266,7 +268,7 @@ export class SessionSync {
       }
       if (!working) await this.restoreFolder(manifest, staged, cwd, join(scratch, 'folder'))
       signal.throwIfAborted()
-      set('checkout', 'done')
+      set('checkout', notes.length > 0 ? 'warning' : 'done', notes.join('\n'))
 
       currentStep = 'thread'
       set('thread', 'active')

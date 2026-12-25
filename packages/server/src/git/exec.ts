@@ -67,6 +67,10 @@ export function gitOutputPath(cwd: string, output: string): string {
   return resolvePath(cwd, output.trim())
 }
 
+export function gitIsAncestor(cwd: string, ancestor: string, descendant: string): Promise<boolean> {
+  return runAsync('git', ['merge-base', '--is-ancestor', ancestor, descendant], cwd).then(() => true, () => false)
+}
+
 export function gitCommitExists(cwd: string, revision: string): Promise<boolean> {
   return runAsync('git', ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], cwd)
     .then(() => true, () => false)
