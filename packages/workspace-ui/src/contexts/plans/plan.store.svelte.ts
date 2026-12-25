@@ -33,7 +33,6 @@ type DiskPlanLoadOptions = {
 
 export class PlanStore {
   plans = $state<Record<string, Plan>>({})
-  previewPlanId = $state<string | null>(null)
   previewDescriptor = $state<PlanDescriptor | null>(null)
 
   private _saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -53,11 +52,6 @@ export class PlanStore {
       ?? this.hostByPlanId.get(planId)
     if (!ownerServerId) throw new Error(`Plan host is missing: ${planId}`)
     return serverConnections.apiFor(ownerServerId)
-  }
-
-  get previewPlan(): Plan | null {
-    if (!this.previewPlanId) return null
-    return this.plans[this.previewPlanId] ?? null
   }
 
   get(planId: string): Plan | undefined {
@@ -305,14 +299,8 @@ export class PlanStore {
     }
   }
 
-  openPreview(planId: string): void {
-    this.previewPlanId = planId
-    void this.hydrateAnnotations(planId)
-  }
-
   dismissPreview(): void {
     this.previewDescriptor = null
-    this.previewPlanId = null
   }
 
 

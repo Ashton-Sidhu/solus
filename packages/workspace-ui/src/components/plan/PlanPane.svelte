@@ -14,7 +14,7 @@
   const pane = paneActions(() => paneId);
 
   const activePlan = $derived.by(() => {
-    const plan = params.planId ? planStore.get(params.planId) : planStore.previewPlan;
+    const plan = params.planId ? planStore.get(params.planId) : null;
     if (!plan?.content.trim()) return null;
     return plan;
   });

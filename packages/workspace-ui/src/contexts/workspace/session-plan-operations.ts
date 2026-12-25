@@ -338,7 +338,7 @@ export async function openPlanFromDescriptor(ctx: WorkspaceContext, d: PlanDescr
   await loadDescriptorPlan(ctx, d)
 
   if (ctx.router.params('plan')?.planId !== planId) return
-  if (ctx.planStore.plans[planId]?.content?.trim()) ctx.planStore.openPreview(planId)
+  if (ctx.planStore.plans[planId]?.content?.trim()) void ctx.planStore.hydrateAnnotations(planId)
   else closePlanPreview(ctx)
 }
 
