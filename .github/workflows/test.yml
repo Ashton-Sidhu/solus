@@ -75,7 +75,8 @@ jobs:
         name: Install desktop libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
-      - run: bun install --frozen-lockfile
+      # Windows links the isolated layout in about 40 seconds and the default one in about 100.
+      - run: bun install --frozen-lockfile ${{ runner.os == 'Windows' && '--linker isolated' || '' }}
       - name: Read the runner image family
         id: voice-image
         run: echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
