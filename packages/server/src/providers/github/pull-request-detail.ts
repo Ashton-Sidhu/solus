@@ -60,7 +60,11 @@ const PULL_REQUEST_DETAIL_QUERY = `
         reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login avatarUrl } } } }
         latestReviews(first: 100) { totalCount nodes { state isMinimized author { login avatarUrl } } }
         latestOpinionatedReviews(first: 100) { pageInfo { hasNextPage } nodes { commit { oid } state isMinimized author { login avatarUrl } } }
-        commits(first: ${COMMITS_PER_PAGE}) { ${COMMIT_FIELDS} }
+        commits(first: ${COMMITS_PER_PAGE}) {
+          ${COMMIT_FIELDS}
+          totalCount
+          nodes { commit { parents(first: 2) { nodes { oid } } } }
+        }
         baseRef {
           branchProtectionRule { requiresLinearHistory requiredApprovingReviewCount }
           rules(first: 100) {
@@ -87,10 +91,12 @@ const PULL_REQUEST_COMMITS_QUERY = `
 `
 
 interface GqlCommitPage {
+  totalCount?: number
   pageInfo: { hasNextPage: boolean; endCursor: string | null }
   nodes: Array<{
     commit: {
       oid: string
+      parents?: { nodes: Array<{ oid: string } | null> }
       message: string
       committedDate: string
       changedFilesIfAvailable?: number | null
@@ -166,6 +172,22 @@ const missingPullRequestSchema = z.object({
 
 export interface GithubPullRequestDetail extends PullRequestOverview {
   commitsCursor: string | null
+  diffBaseSha?: string
+}
+
+// GitHub lists the commits reachable from the head but absent from the base.
+// For a complete linear chain the oldest commit's parent is the merge base.
+function linearDiffBase(pr: GqlDetailPullRequest): string | undefined {
+  const { nodes, pageInfo, totalCount } = pr.commits
+  if (pr.state !== 'OPEN' || pageInfo.hasNextPage || !nodes.length || totalCount !== nodes.length) return
+  let current = pr.headRefOid
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const commit = nodes[i]?.commit
+    const parents = commit?.parents?.nodes
+    if (commit?.oid !== current || parents?.length !== 1 || !parents[0]) return
+    current = parents[0].oid
+  }
+  return current
 }
 
 export async function readGithubPullRequestDetail(
@@ -184,6 +206,7 @@ export async function readGithubPullRequestDetail(
   rememberGithubRepositoryFacts(client, repo, repository)
 
   return {
+    diffBaseSha: linearDiffBase(pr),
     pullRequest: toDetailPullRequest(pr, repo, response.viewer.login, repository),
     commits: commitsOf(pr.commits),
     reviewers: reviewersOf(pr),

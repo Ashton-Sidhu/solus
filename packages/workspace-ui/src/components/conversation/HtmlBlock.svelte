@@ -19,6 +19,7 @@
   import { getHtmlBlockOrigin } from "./lib/html-block-origin";
   import { HtmlWithLocalImages } from "./lib/html-local-images.svelte";
   import { getMarkdownImageContext } from "./lib/markdown-image";
+  import { findableVisual } from "./lib/find-highlight";
 
   interface Props {
     html: string;
@@ -40,8 +41,8 @@
   );
 
   const replyMessage = getReplyFrameMessage();
+  const layout = $derived(replyFrameLayoutOf(replyMessage?.(), html));
   const storedSizes = $derived.by(() => {
-    const layout = replyFrameLayoutOf(replyMessage?.(), html);
     if (!layout) return undefined;
     const heights = layout.heights ?? [];
     const report = frameHeightReporter(heights, async (width, height) => {
@@ -113,8 +114,9 @@
 {/snippet}
 
 <div
-  class="html-block {origin ? 'w-full' : ''}"
+  class="html-block rounded-xl outline-offset-4 data-[conversation-find=match]:outline-2 data-[conversation-find=match]:outline-[color:var(--solus-diff-find-bg)] data-[conversation-find=active]:outline-2 data-[conversation-find=active]:outline-[color:var(--solus-diff-find-active-bg)] {origin ? 'w-full' : ''}"
   data-testid="html-block"
+  {@attach findableVisual(layout?.text)}
   data-conversation-preview={origin ? true : undefined}
 >
   {#snippet rail(pill?: Snippet<[Snippet]>, controls?: Snippet<[Snippet]>)}

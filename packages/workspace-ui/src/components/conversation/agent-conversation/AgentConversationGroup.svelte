@@ -63,7 +63,7 @@
 
   const disclosure = getTranscriptDisclosure();
   const view = $derived(disclosure.forKey(`agents:${cards[0]?.id}`));
-  const expanded = $derived(view.openedByUser ?? summary.needsPerson);
+  const expanded = $derived(view.openedByUser ?? false);
 
   $effect(() => {
     if (!isBatch) return;
@@ -96,6 +96,7 @@
   <div class="@container/agents">
     <TranscriptCard
       title={summary.title}
+      target={summary.status}
       {expanded}
       bodyLayout="rows"
       failed={summary.failed && !summary.live}

@@ -8,18 +8,18 @@ import type {
 } from "@solus/client-core/usage-limits";
 
 export function usageBarColor(tone: UsageTone, provider: AgentId): string {
-  if (tone === "spent") return "var(--solus-art-negative)";
-  if (tone === "low") return "var(--solus-art-2)";
+  if (tone === "spent") return "var(--solus-danger)";
+  if (tone === "low") return "var(--solus-warning)";
   if (provider === "claude-code") return "var(--brand-claude)";
   if (provider === "codex") return "var(--brand-codex)";
-  if (provider === "antigravity") return "var(--solus-art-positive)";
-  return "var(--solus-art-positive)";
+  if (provider === "antigravity") return "var(--brand-antigravity)";
+  return "var(--solus-success)";
 }
 
 export function usagePaceTextClass(pace: UsagePace | null, suppressed: boolean): string {
-  if (suppressed) return "font-medium text-(--solus-art-negative)";
-  if (pace === "ahead") return "font-medium text-(--solus-art-2)";
-  if (pace === "under") return "text-(--solus-art-positive)";
+  if (suppressed) return "font-medium text-(--solus-danger)";
+  if (pace === "ahead") return "font-medium text-(--solus-warning)";
+  if (pace === "under") return "text-(--solus-success)";
   return "text-muted-foreground";
 }
 

@@ -25,11 +25,17 @@ export class MobileSessionCache {
     maxBytes: MAX_MEMORY_BYTES,
     maxEntryBytes: MAX_MEMORY_ENTRY_BYTES,
   })
+  private readonly hosts = new Map<string, symbol>()
+  private readonly deferred = new Map<string, SessionHistoryPage>()
   private readonly serializedBytes = new WeakMap<SessionHistoryPage, number>()
   private readonly historyReads = new Map<string, Promise<SessionHistoryPage | null>>()
   private readonly historyFetches = new Map<string, ActivePrefetch>()
 
-  constructor(private readonly storage: OfflineCache, readonly scope: () => string) {}
+  constructor(
+    private readonly storage: OfflineCache,
+    readonly scope: () => string,
+    readonly waitForIdle?: () => Promise<void> | undefined,
+  ) {}
 
   pageBytes(page: SessionHistoryPage): number | undefined {
     return this.serializedBytes.get(page)
@@ -37,7 +43,7 @@ export class MobileSessionCache {
 
   private readMemory(scope: string, entryId: string): SessionHistoryPage | null {
     this.historyMemory.ensureScope(scope)
-    return this.historyMemory.get(entryId) ?? null
+    return this.deferred.get(entryId) ?? this.historyMemory.get(entryId) ?? null
   }
 
   private writeMemory(scope: string, entryId: string, page: SessionHistoryPage | null, knownBytes?: number): void {
@@ -48,40 +54,50 @@ export class MobileSessionCache {
     }
     const bytes = knownBytes ?? this.serializedBytes.get(page) ?? utf8Length(JSON.stringify(page))
     this.serializedBytes.set(page, bytes)
-    this.historyMemory.set(entryId, page, bytes)
+    if (!this.historyMemory.set(entryId, page, bytes)) this.historyMemory.delete(entryId)
+  }
+
+  reset(): void {
+    this.hosts.clear()
+    this.historyMemory.clear()
+    this.historyReads.clear()
+    this.historyFetches.clear()
+    this.deferred.clear()
+  }
+
+  forgetHost(hostId: string): void {
+    this.hosts.delete(hostId)
+    const prefix = `[${JSON.stringify(hostId)},`
+    this.historyMemory.deleteMatching((_, key) => key.startsWith(prefix))
+    for (const pending of [this.historyReads, this.historyFetches, this.deferred]) {
+      for (const key of pending.keys()) if (key.startsWith(prefix)) pending.delete(key)
+    }
   }
 
   forHost(hostId: string) {
     const scope = this.scope()
+    const host = this.hosts.get(hostId) ?? Symbol()
+    this.hosts.set(hostId, host)
+    const current = () => this.hosts.get(hostId) === host && this.scope() === scope
     const key = (parts: readonly string[]) => JSON.stringify(['sessions-v1', scope, ...parts])
-    const id = (sessionId: string) => JSON.stringify([scope, hostId, sessionId])
+    const id = (sessionId: string) => JSON.stringify([hostId, scope, sessionId])
     const read = async <T>(parts: string[]) => {
       const value = await this.storage.read<T>(hostId, key(parts))
-      return this.scope() === scope ? value : null
+      return current() ? value : null
     }
     const write = <T>(parts: string[], value: T) =>
-      this.scope() === scope ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
-    const historySync = (sessionId: string) => {
-      if (this.scope() !== scope) return null
-      const mem = this.readMemory(scope, id(sessionId))
-      if (mem) return mem
-      if (!this.storage.supportsSyncRead) return null
-      const cacheKey = key(['history-items', sessionId])
-      if (this.storage.hasResponseKey(hostId, cacheKey) === false) return null
-      const readResult = this.storage.readWithSizeSync<SessionHistoryPage | null>(hostId, cacheKey)
-      if (!readResult?.value || this.scope() !== scope) return null
-      this.serializedBytes.set(readResult.value, readResult.bytes)
-      this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
-      return readResult.value
-    }
+      current() ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
+    const memoryPage = (sessionId: string) => current() ? this.readMemory(scope, id(sessionId)) : null
     const diskHistory = (sessionId: string) => {
-      const mem = historySync(sessionId)
+      if (!current()) return Promise.resolve(null)
+      const mem = memoryPage(sessionId)
       if (mem) return Promise.resolve(mem)
       const pending = this.historyReads.get(id(sessionId))
       if (pending) return pending
+      if (this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) === false) return Promise.resolve(null)
       const result = this.storage.readWithSize<SessionHistoryPage | null>(hostId, key(['history-items', sessionId])).then(readResult => {
-        if (!readResult?.value || this.scope() !== scope) return null
-        this.serializedBytes.set(readResult.value, readResult.bytes)
+        if (this.historyReads.get(id(sessionId)) !== result) return memoryPage(sessionId)
+        if (!readResult?.value || !current()) return null
         this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
         return readResult.value
       }).finally(() => {
@@ -90,20 +106,33 @@ export class MobileSessionCache {
       this.historyReads.set(id(sessionId), result)
       return result
     }
-    const persistHistory = (sessionId: string, page: SessionHistoryPage | null): Promise<void> => {
-      this.historyReads.delete(id(sessionId))
-      if (this.scope() !== scope) return Promise.resolve()
+    const persistHistory = async (sessionId: string, page: SessionHistoryPage | null): Promise<void> => {
+      if (!current()) return
+      const entryId = id(sessionId)
+      this.historyReads.delete(entryId)
+      this.deferred.delete(entryId)
       if (!page) {
         this.writeMemory(scope, id(sessionId), null)
         return write(['history-items', sessionId], null)
       }
+      const idle = this.waitForIdle?.()
+      if (idle) {
+        this.deferred.set(entryId, page)
+        await idle
+        if (this.deferred.get(entryId) !== page) return
+        this.deferred.delete(entryId)
+        if (!current()) return
+      }
       const payload = JSON.stringify(page)
       const bytes = utf8Length(payload)
-      this.serializedBytes.set(page, bytes)
       this.writeMemory(scope, id(sessionId), page, bytes)
       return this.storage.writePayload(hostId, key(['history-items', sessionId]), payload, bytes)
     }
-    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => persistHistory(sessionId, page)
+    const saveHistory = (sessionId: string, page: SessionHistoryPage | null) => {
+      if (!current()) return Promise.resolve()
+      this.historyFetches.delete(id(sessionId))
+      return persistHistory(sessionId, page)
+    }
     return {
       directory: () => read<HostThreads>(['directory']),
       clearDirectory: () => write(['directory'], null),
@@ -117,36 +146,37 @@ export class MobileSessionCache {
       },
       readKeys: () => this.storage.readResponseKeys(hostId),
       hasHistoryKey: (sessionId: string) => {
-        if (this.scope() === scope) {
-          this.historyMemory.ensureScope(scope)
-          if (this.historyMemory.has(id(sessionId))) return true
-        }
+        if (!current()) return false
+        this.historyMemory.ensureScope(scope)
+        if (this.deferred.has(id(sessionId)) || this.historyMemory.has(id(sessionId))) return true
         return this.historyFetches.has(id(sessionId)) ||
           this.storage.hasResponseKey(hostId, key(['history-items', sessionId]))
       },
       historySavedAt: (sessionId: string) =>
         this.storage.responseWrittenAt(hostId, key(['history-items', sessionId])),
-      hasSyncRead: this.storage.supportsSyncRead,
-      historySync,
+      memoryPage,
       warmMemory: diskHistory,
       hydrateMemory: async (sessionIds: readonly string[]) => {
         await this.storage.readResponseKeys(hostId)
-        if (this.scope() !== scope) return
+        if (!current()) return
         let loaded = 0
         for (const sessionId of sessionIds) {
-          if (loaded >= HYDRATE_MEMORY_PAGES || this.scope() !== scope) break
-          if (historySync(sessionId)) {
+          if (loaded >= HYDRATE_MEMORY_PAGES || !current()) break
+          if (memoryPage(sessionId)) {
             loaded++
             continue
           }
           if (this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) !== true) continue
+          const idle = this.waitForIdle?.()
+          if (idle) await idle
           await diskHistory(sessionId).catch(() => null)
           loaded++
           if (loaded % 2 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0))
         }
       },
       history: (sessionId: string) => {
-        const mem = historySync(sessionId)
+        if (!current()) return Promise.resolve(null)
+        const mem = memoryPage(sessionId)
         if (mem) return Promise.resolve(mem)
         return this.historyFetches.get(id(sessionId))?.promise ?? diskHistory(sessionId)
       },
@@ -163,12 +193,13 @@ export class MobileSessionCache {
         isCurrent: () => boolean,
         match?: PrefetchMatch,
       ) => {
+        if (!current()) return Promise.resolve(null)
         const held = this.historyFetches.get(id(sessionId))
         if (held) return held.promise
         const entry: ActivePrefetch = {
           match,
           promise: readPage(() => diskHistory(sessionId)).then(page => {
-            if (!isCurrent() || this.scope() !== scope) return null
+            if (!isCurrent() || !current() || this.historyFetches.get(id(sessionId)) !== entry) return null
             void persistHistory(sessionId, page).catch(() => {})
             return page
           }, () => null).finally(() => {
@@ -177,6 +208,31 @@ export class MobileSessionCache {
         }
         this.historyFetches.set(id(sessionId), entry)
         return entry.promise
+      },
+      olderPage: async (
+        sessionId: string, revision: string | undefined, cursor: string,
+        load: () => Promise<SessionHistoryPage | null>, active: () => boolean,
+      ) => {
+        if (!revision) return load()
+        const parts = ['older-turns', sessionId, revision, cursor]
+        const entry = JSON.stringify([hostId, scope, ...parts])
+        const memory = current() && this.readMemory(scope, entry)
+        if (memory) return memory
+        const saved = this.storage.hasResponseKey(hostId, key(parts)) === false ? null
+          : await this.storage.readWithSize<SessionHistoryPage>(hostId, key(parts))
+        if (!current() || !active()) return null
+        if (saved) {
+          this.writeMemory(scope, entry, saved.value, saved.bytes)
+          return saved.value
+        }
+        const page = await load()
+        if (page && active() && current()) {
+          const payload = JSON.stringify(page)
+          const bytes = utf8Length(payload)
+          this.writeMemory(scope, entry, page, bytes)
+          void this.storage.writePayload(hostId, key(parts), payload, bytes)
+        }
+        return page
       },
       saveHistory,
     }

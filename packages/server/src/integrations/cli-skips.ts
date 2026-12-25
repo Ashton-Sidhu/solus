@@ -20,6 +20,7 @@ export type CliSkipProvider = IntegrationCliSkip['provider']
 
 export interface RunCliSkip {
   servers: CliSkip[]
+  all: boolean
   report(provider: CliSkipProvider, applied: AppliedCliSkip[]): void
 }
 

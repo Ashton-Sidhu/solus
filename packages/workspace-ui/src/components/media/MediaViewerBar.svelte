@@ -40,7 +40,8 @@
       <span class="mx-1 h-5 w-px shrink-0 bg-white/15 @max-[28rem]:hidden"></span>
     {/if}
     {#if label}
-      <span class="max-w-80 min-w-0 truncate px-2 font-medium {isGallery ? '@max-[28rem]:hidden' : ''}" title={label}>{label}</span>
+      <!-- A gallery's name has a fixed width so the arrows stay put as you step through it. -->
+      <span class="min-w-0 truncate px-2 font-medium {isGallery ? 'w-64 text-center @max-[28rem]:hidden' : 'max-w-80'}" title={label}>{label}</span>
     {/if}
     {#if detail}
       <span class="max-w-64 min-w-0 truncate pr-2 text-white/70 @max-[64rem]:hidden">{detail}</span>

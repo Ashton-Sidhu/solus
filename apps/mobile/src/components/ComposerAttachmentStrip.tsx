@@ -41,6 +41,12 @@ interface AnnotateImageAction {
   open(attachment: DraftComposerAttachment): void;
 }
 
+function annotationAction(attachment: DraftComposerAttachment, editor?: AnnotateImageAction) {
+  return !attachment.uploading && !attachment.uploadFailure && editor?.canEdit(attachment)
+    ? () => editor.open(attachment)
+    : undefined;
+}
+
 export interface ComposerAttachmentStripProps {
   readonly onRetryHostAttachment?: (attachmentId: string) => void;
   readonly environmentId?: string;
@@ -142,10 +148,9 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
   );
   const percent = hostPercent;
   const isUploading = failure === undefined && hostUploading;
-  const annotateImage = isUploading || failure !== undefined ? undefined : props.annotateImage;
   return (
     <View style={{ width: props.size, height: props.size }}>
-      <ComposerAttachmentContent {...props} annotateImage={annotateImage} showsProgress={isUploading} />
+      <ComposerAttachmentContent {...props} showsProgress={isUploading} />
       {failure !== undefined ? (
         <View
           pointerEvents="none"
@@ -235,39 +240,28 @@ function ComposerImageAttachment(
     settledUri !== previewUri &&
     loadedDraftImage(attachment.id)?.uri !== previewUri;
   const sourceIdentifier = `draft-image:${attachment.id}`;
-  const annotate = props.annotateImage?.canEdit(props.originalAttachment)
-    ? () => props.annotateImage?.open(props.originalAttachment)
-    : undefined;
+  const onAnnotate = annotationAction(props.originalAttachment, props.annotateImage);
   const preview = () =>
     props.onPressPreview?.(
       withGallery(
         isFileBackedComposerAttachment(attachment)
-          ? { kind: "image", attachment, name: attachment.name, sourceIdentifier }
+          ? { kind: "image", attachment, name: attachment.name, sourceIdentifier, onAnnotate }
           : {
               kind: "image",
               uri: attachment.dataUrl ?? attachment.previewUri,
               name: attachment.name,
               sourceIdentifier,
+              onAnnotate,
             },
       ),
     );
-  const previewOnHold = annotate && props.onPressPreview ? preview : undefined;
   return (
     <PresentationSource identifier={sourceIdentifier}>
       <Pressable
         accessibilityRole="imagebutton"
-        accessibilityLabel={
-          annotate
-            ? gt("Annotate {name}", { name: attachment.name })
-            : gt("Open {name}", { name: attachment.name })
-        }
-        disabled={!annotate && !props.onPressPreview}
-        onPress={annotate ?? preview}
-        onLongPress={previewOnHold}
-        accessibilityActions={previewOnHold ? [{ name: "preview", label: gt("Preview") }] : undefined}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === "preview") previewOnHold?.();
-        }}
+        accessibilityLabel={gt("Open {name}", { name: attachment.name })}
+        disabled={!props.onPressPreview}
+        onPress={preview}
       >
         <Image
           source={previewUri === null ? undefined : { uri: previewUri }}
@@ -404,7 +398,9 @@ const ATTACHMENT_TILE_LAYOUT = LinearTransition.duration(180).reduceMotion(Reduc
 
 export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
   const gt = useGT();
-  const gallery = composerImageGallery(props.attachments);
+  const gallery = composerImageGallery(props.attachments, undefined, (attachment) =>
+    annotationAction(attachment, props.annotateImage),
+  );
   const size = props.imageSize ?? 72;
   const radius = props.imageBorderRadius ?? 16;
   const removeButtonPlacement = props.removeButtonPlacement ?? "overlay";

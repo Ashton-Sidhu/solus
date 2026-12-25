@@ -10,6 +10,7 @@ export interface FeedRowScope {
   readonly items: TranscriptItemSource;
   readonly feed: ConversationFeed;
   readonly store: ConversationStore | null;
+  readonly revealWork?: (ids: readonly string[]) => Promise<boolean>;
 }
 
 const FeedRowScopeContext = createContext<FeedRowScope | null>(null);

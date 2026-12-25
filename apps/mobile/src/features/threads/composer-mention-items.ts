@@ -1,5 +1,7 @@
 import type { SessionRow } from "@solus-mobile/features/sessions/session-row";
 import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
+import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
+import { hostPathBaseName } from "@solus/contracts/host-path";
 import { foldSearchQuery } from "@solus-mobile/lib/shared/paletteSearch";
 
 import type { ComposerCommandItem } from "./ComposerCommandPopover";
@@ -42,11 +44,11 @@ export function matchRepositoryItems(input: {
 }): ComposerCommandItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
-  return input.repositories
-    .filter(
-      ({ name, path }) =>
-        foldSearchQuery(name).includes(query) || foldSearchQuery(path).includes(query),
-    )
+  const matches = input.repositories.filter(
+    ({ name, path }) =>
+      foldSearchQuery(name).includes(query) || foldSearchQuery(path).includes(query),
+  );
+  return exactNameMatchesFirst(matches, input.query, ({ name, path }) => [name, hostPathBaseName(path)])
     .slice(0, REPOSITORY_RESULT_LIMIT)
     .map(({ name, path }) => ({
       id: `folder:${path}`,

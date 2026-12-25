@@ -43,7 +43,7 @@
       {/each}
       <DropdownMenu.Separator />
       <DropdownMenu.Item closeOnSelect={false} onSelect={() => onChange(showAll && selected.length !== options.length ? options.map((option) => option.value) : [])}>
-        {showAll ? selected.length === options.length ? "Show none" : "Show all" : "Show all projects"}
+        {showAll && selected.length === options.length ? "Show none" : "Show all"}
       </DropdownMenu.Item>
     {:else}
       <DropdownMenu.RadioGroup value={selected[0]} onValueChange={(value) => {

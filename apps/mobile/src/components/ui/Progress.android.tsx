@@ -10,6 +10,7 @@ export function Progress(props: ProgressProps) {
   const value = clampProgress(props.value);
   const reducedMotion = useReducedMotion();
   const { colors } = useControlTheme();
+  const color = props.tone ? colors[`--color-${props.tone}-foreground`] : colors["--color-primary"];
   return (
     <View
       className={props.className}
@@ -28,7 +29,7 @@ export function Progress(props: ProgressProps) {
           <NativeThemeHost matchContents={{ vertical: true }} style={{ width: "100%" }}>
             <LinearProgressIndicator
               progress={value}
-              color={colors["--color-primary"]}
+              color={color}
               trackColor={colors["--color-subtle"]}
               modifiers={[fillMaxWidth()]}
             />

@@ -9,7 +9,6 @@
     Check as CheckIcon,
     ChevronDown as CaretDownIcon,
     Folder as FolderIcon,
-    GitFork as WorktreeIcon,
     Globe as GlobeIcon,
     Laptop as LaptopIcon,
     Smartphone as SmartphoneIcon,
@@ -17,7 +16,6 @@
   import { SvelteSet } from "svelte/reactivity";
   import {
     projectsStore,
-    getSettingsContext,
     getSessionEnvironmentStore,
     getPullRequestsContext,
     getWorkspaceContext,
@@ -39,9 +37,10 @@
   import { isTaskFolderPath } from "@solus/contracts/projects";
   import { worktreeProjectRoot } from "@solus/contracts/types";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { sessionLocationRows } from "@solus/client-core/project-panel";
-  import { checkoutPlace, pendingClone, projectIdOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
-  import { checkoutRow, projectRow } from "./lib/project-row";
+  import PanelRows from "./PanelRows.svelte";
+  import { useUsageRows } from "./lib/usage-rows.svelte";
+  import { checkoutPlace, projectIdOf, projectRoot as runProjectRoot, runHost, isChatRun } from "../../contexts/workspace/run-location";
+  import { projectRow } from "./lib/project-row";
   import {
     ENVIRONMENT_VIEWS,
     ENVIRONMENT_VIEW_LABELS,
@@ -64,12 +63,7 @@
   }
   let { sourceId, active = true, onOpenFiles, hiddenItems }: Props = $props();
 
-  const settings = getSettingsContext();
-  const locationRows = $derived(sessionLocationRows(settings.projectPanelCheckoutFirst).filter((row) => isPanelItemShown(hiddenItems, row.id)));
-  const projectShown = $derived(isPanelItemShown(hiddenItems, "environment.folders"));
-  const terminalShown = $derived(isPanelItemShown(hiddenItems, "environment.terminal"));
   const viewShown = $derived(isPanelItemShown(hiddenItems, "environment.view"));
-  const mcpShown = $derived(isPanelItemShown(hiddenItems, "environment.mcp"));
   const usageShown = $derived(isPanelItemShown(hiddenItems, "environment.usage"));
 
   const environmentStore = getSessionEnvironmentStore();
@@ -95,16 +89,18 @@
   const runServer = $derived(host ?? serversStore.hostFor(detailServerId));
   const runHostLabel = $derived(runServer?.label);
 
+  const usageFor = useUsageRows({
+    get serverId() { return detailServerId; },
+    get active() { return active && usageShown; },
+    get hiddenItems() { return hiddenItems; },
+    get antigravityModelId() { return sectionRun?.provider === "antigravity" ? sectionRun.modelConfig.modelId : null; },
+  });
+
   const projectId = $derived(projectIdOf(sectionRun));
   const project = $derived(projectId ? projectsStore.projectOf(projectId) : undefined);
   const projectInfo = $derived(projectRow(projectDirLabel(projectRoot), project?.name));
-  const checkout = $derived(inChat || !sectionRun ? null : checkoutRow(env, pendingClone(sectionRun)));
-  const CheckoutTypeIcon = $derived(checkout?.kind === "worktree" || checkout?.kind === "pending"
-    ? WorktreeIcon : FolderIcon);
   const HostIcon = $derived(hostAffinity?.icon ?? LaptopIcon);
   const hostLabel = $derived((sectionRun && runHostLabel) || "Host unavailable");
-  const hostBadge = $derived(locationRows.length === 1 ? checkout?.label : undefined);
-  const hostHint = $derived([hostAffinity?.tooltip ?? hostLabel, hostBadge].filter(Boolean).join(" · "));
 
   const fileManager = $derived(
     me?.may("host.local.window") ? hosts.get(detailServerId)?.capabilityRecord?.fileManager : undefined,
@@ -161,137 +157,120 @@
 </script>
 
 <div class="env">
-  {#if !inChat && projectShown && projectRoot && projectRoot !== "~"}
-    {@const hasNoFolder = !mayReadFiles}
-    {#snippet projectFavicon()}
-      <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {projectId} class="size-4" />
-    {/snippet}
-    <div class="split-row">
-      <MenuRow
-        split
-        item={{
-          key: "project",
-          label: projectInfo.label,
-          icon: FolderIcon,
-          hint: comboHint("global.toggle-files"),
-          phase: folderWork.size > 0 ? "loading" : "idle",
-          disabled: hasNoFolder || !onOpenFiles,
-          tooltip: projectInfo.tooltip,
-        }}
-        iconSnippet={projectFavicon}
-        onActivate={() => onOpenFiles?.()}
-      />
-      <button
-        type="button"
-        class="split-caret"
-        class:is-open={openInMenuOpen}
-        aria-label="Open in"
-        title="Open in"
-        aria-haspopup="menu"
-        aria-expanded={openInMenuOpen}
-        disabled={hasNoFolder || (!onOpenFiles && !fileManager)}
-        onclick={(event) => {
-          if (openInMenuOpen) {
-            openInMenuOpen = false;
-            return;
-          }
-          openInAnchor = event.currentTarget;
-          openInMenuOpen = true;
-          if (projectId) void projectsStore.refreshMembers(projectId);
-        }}
-      >
-        <CaretDownIcon size={11} />
-      </button>
-    </div>
-    <EnvironmentFoldersMenu
-      {sourceId}
-      {active}
-      bind:open={openInMenuOpen}
-      anchor={openInAnchor}
-      serverId={detailServerId}
-      host={{ label: runHostLabel, isLocal: !!runServer?.local }}
-      {projectRoot}
-      projectName={projectDirLabel(projectRoot)}
-      {fileManager}
-      {onOpenFiles}
-      busy={folderWork}
-    />
-    {#if hasStarted && isTaskFolderPath(env.cwd) && !env.repoRoot}
-      {#snippet plainFolderNote()}<p class="m-0 text-pretty">{PLAIN_MEMBER_LINKS_NOTE}</p>{/snippet}
-      <div class="px-2 pb-1 text-chrome-dense"><MarkdownAlert alertType="note" content={plainFolderNote} /></div>
-    {/if}
-  {/if}
-  {#each locationRows as row (row.id)}
-    {#if row.id === "environment.host"}
-      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={hostHint}>
-        <span class="relative inline-flex shrink-0" aria-hidden="true">
-          <HostIcon size={16} />
-          {#if hostBadge}
-            <span class="absolute -right-1.5 -bottom-1 rounded-sm bg-(--solus-container-bg) p-px">
-              <CheckoutTypeIcon size={11} />
-            </span>
-          {/if}
-        </span>
-        <span class="sr-only">Host</span>
-        <span class="truncate">{hostLabel}</span>
-        {#if hostBadge}<span class="sr-only">{hostBadge}</span>{/if}
-      </div>
-    {:else if checkout}
-      <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={checkout.path ?? checkout.label}>
-        <CheckoutTypeIcon size={16} class="shrink-0" aria-hidden="true" />
-        <span class="truncate">{checkout.name ?? checkout.label}</span>
-        {#if checkout.name}
-          <span class="ml-auto shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{checkout.label}</span>
+  <PanelRows section="environment" {hiddenItems}>
+    {#snippet children(id)}
+      {#if id === "environment.folders" && !inChat && projectRoot && projectRoot !== "~"}
+        {@const hasNoFolder = !mayReadFiles}
+        {#snippet projectFavicon()}
+          <ProjectFavicon projectKey={groupKeyFor(detailServerId, projectRoot)} {projectId} class="size-4" />
+        {/snippet}
+        <div class="split-row">
+          <MenuRow
+            split
+            item={{
+              key: "project",
+              label: projectInfo.label,
+              icon: FolderIcon,
+              hint: comboHint("global.toggle-files"),
+              phase: folderWork.size > 0 ? "loading" : "idle",
+              disabled: hasNoFolder || !onOpenFiles,
+              tooltip: projectInfo.tooltip,
+            }}
+            iconSnippet={projectFavicon}
+            onActivate={() => onOpenFiles?.()}
+          />
+          <button
+            type="button"
+            class="split-caret"
+            class:is-open={openInMenuOpen}
+            aria-label="Open in"
+            title="Open in"
+            aria-haspopup="menu"
+            aria-expanded={openInMenuOpen}
+            disabled={hasNoFolder || (!onOpenFiles && !fileManager)}
+            onclick={(event) => {
+              if (openInMenuOpen) {
+                openInMenuOpen = false;
+                return;
+              }
+              openInAnchor = event.currentTarget;
+              openInMenuOpen = true;
+              if (projectId) void projectsStore.refreshMembers(projectId);
+            }}
+          >
+            <CaretDownIcon size={11} />
+          </button>
+        </div>
+        <EnvironmentFoldersMenu
+          {sourceId}
+          {active}
+          bind:open={openInMenuOpen}
+          anchor={openInAnchor}
+          serverId={detailServerId}
+          host={{ label: runHostLabel, isLocal: !!runServer?.local }}
+          {projectRoot}
+          projectName={projectDirLabel(projectRoot)}
+          {fileManager}
+          {onOpenFiles}
+          busy={folderWork}
+        />
+        {#if hasStarted && isTaskFolderPath(env.cwd) && !env.repoRoot}
+          {#snippet plainFolderNote()}<p class="m-0 text-pretty">{PLAIN_MEMBER_LINKS_NOTE}</p>{/snippet}
+          <div class="px-2 pb-1 text-chrome-dense"><MarkdownAlert alertType="note" content={plainFolderNote} /></div>
         {/if}
-      </div>
-    {/if}
-  {/each}
-  <div class="menu-list">
-    {#if !inChat && terminalShown}
-      <OpenInRow {sourceId} {active} openTerminal={() => actions.openTerminal()} />
-    {/if}
-    {#if viewShown}
-    <div class="split-row">
-      <MenuRow
-        split
-        item={{
-          key: "view",
-          label: ENVIRONMENT_VIEW_LABELS[view],
-          icon: VIEW_ICON[view],
-          badge: view === "artifacts" && artifactCount > 1 ? String(artifactCount) : undefined,
-          phase: "idle",
-          disabled: !mayUseHost,
-        }}
-        onActivate={() => openView(view)}
-      />
-      <button
-        type="button"
-        class="split-caret"
-        class:is-open={viewMenuOpen}
-        aria-label="Choose what to show"
-        title="Choose what to show"
-        aria-haspopup="menu"
-        aria-expanded={viewMenuOpen}
-        disabled={!mayUseHost}
-        onclick={(event) => {
-          if (viewMenuOpen) {
-            viewMenuOpen = false;
-            return;
-          }
-          viewMenuAnchor = event.currentTarget;
-          viewMenuOpen = true;
-        }}
-      >
-        <CaretDownIcon size={11} />
-      </button>
-    </div>
-    {/if}
-    {#if !inChat && mcpShown && active && (projectId || runProjectRoot(sectionRun))}
-      {#await loadMcpRow() then { default: EnvironmentMcpRow }}
-        <EnvironmentMcpRow serverId={detailServerId} place={projectId ? { projectId } : { projectPath: runProjectRoot(sectionRun)! }} />
-      {/await}
-    {/if}
-  </div>
+      {:else if id === "environment.host"}
+        <div class="flex min-h-8 min-w-0 items-center gap-2 px-2 text-(--solus-text-secondary)" title={hostAffinity?.tooltip ?? hostLabel}>
+          <HostIcon size={16} class="shrink-0" aria-hidden="true" />
+          <span class="sr-only">Host</span>
+          <span class="truncate">{hostLabel}</span>
+        </div>
+      {:else if id === "environment.terminal" && !inChat}
+        <OpenInRow {sourceId} {active} openTerminal={() => actions.openTerminal()} />
+      {:else if id === "environment.view"}
+        <div class="split-row">
+          <MenuRow
+            split
+            item={{
+              key: "view",
+              label: ENVIRONMENT_VIEW_LABELS[view],
+              icon: VIEW_ICON[view],
+              badge: view === "artifacts" && artifactCount > 1 ? String(artifactCount) : undefined,
+              phase: "idle",
+              disabled: !mayUseHost,
+            }}
+            onActivate={() => openView(view)}
+          />
+          <button
+            type="button"
+            class="split-caret"
+            class:is-open={viewMenuOpen}
+            aria-label="Choose what to show"
+            title="Choose what to show"
+            aria-haspopup="menu"
+            aria-expanded={viewMenuOpen}
+            disabled={!mayUseHost}
+            onclick={(event) => {
+              if (viewMenuOpen) {
+                viewMenuOpen = false;
+                return;
+              }
+              viewMenuAnchor = event.currentTarget;
+              viewMenuOpen = true;
+            }}
+          >
+            <CaretDownIcon size={11} />
+          </button>
+        </div>
+      {:else if id === "environment.mcp" && !inChat && active && (projectId || runProjectRoot(sectionRun))}
+        {#await loadMcpRow() then { default: EnvironmentMcpRow }}
+          <EnvironmentMcpRow serverId={detailServerId} place={projectId ? { projectId } : { projectPath: runProjectRoot(sectionRun)! }} />
+        {/await}
+      {:else if id.startsWith("environment.usage.")}
+        {@const usage = usageFor(id)}
+        {#if usage}<UsageMeters {sourceId} row={usage} />{/if}
+      {/if}
+    {/snippet}
+  </PanelRows>
   <DropdownMenu.Root bind:open={viewMenuOpen}>
     <DropdownMenu.Content
       customAnchor={viewMenuAnchor?.parentElement ?? viewMenuAnchor}
@@ -323,15 +302,6 @@
       {/each}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
-  {#if usageShown}
-    <UsageMeters
-      serverId={detailServerId}
-      {active}
-      {sourceId}
-      {hiddenItems}
-      antigravityModelId={sectionRun?.provider === "antigravity" ? sectionRun.modelConfig.modelId : null}
-    />
-  {/if}
 </div>
 
 <style>
@@ -342,11 +312,6 @@
     margin-bottom: 0.5rem;
   }
 
-  .menu-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0.0625rem;
-  }
   .split-row {
     display: flex;
     align-items: stretch;

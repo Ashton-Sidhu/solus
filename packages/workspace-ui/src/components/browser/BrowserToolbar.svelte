@@ -53,6 +53,7 @@
     onToggleAnnotating: () => void;
     capture?: Snippet;
     profile?: Snippet;
+    control: Snippet;
   }
 
   let {
@@ -74,6 +75,7 @@
     onToggleAnnotating,
     capture,
     profile,
+    control,
   }: Props = $props();
 
   let editing = $state(false);
@@ -256,6 +258,7 @@
     </TooltipUI.Root>
   {/if}
 
+  {@render control()}
   </div>
   <div class="flex min-w-0 items-center gap-1.5 @max-[46rem]/toolbar:h-9 @max-[46rem]/toolbar:basis-full @max-[46rem]/toolbar:pb-1.5">
   <BrowserViewportChip

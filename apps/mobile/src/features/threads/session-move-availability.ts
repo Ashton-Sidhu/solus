@@ -60,10 +60,12 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function useSessionMoveAvailability(key: string, isWorkingShelfEnabled: boolean): number {
+const subscribeNever = () => () => {};
+
+export function useSessionMoveAvailability(key: string, isWorkingShelfEnabled: boolean, visible: boolean): number {
   const read = useCallback(() => {
     const availability = sessionMoveAvailability(isWorkingShelfEnabled).get(key);
     return (availability?.canMoveUp ? MOVE_UP : 0) | (availability?.canMoveDown ? MOVE_DOWN : 0);
   }, [key, isWorkingShelfEnabled]);
-  return useSyncExternalStore(subscribe, read, read);
+  return useSyncExternalStore(visible ? subscribe : subscribeNever, read, read);
 }

@@ -6,7 +6,6 @@ import { projectDetailsSchema, type ProjectDetails } from './shared-projects'
 export const PROJECT_ROOTS_MAX = 128
 export const PROJECT_ROOTS_MIN = 1
 export const CONTAINER_REPOSITORIES_MIN = 2
-export const PROJECT_WORKTREE_DEFAULT_MAX = 8
 
 export const projectRootSchema = z.object({
   hostId: z.string().min(1).max(200),

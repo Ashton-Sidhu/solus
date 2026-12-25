@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { getWorkspaceContext, serversStore } from "../../../contexts";
+  import { getPullRequestsContext, getWorkspaceContext, serversStore } from "../../../contexts";
   import { highlightWordRuns, type TextRun } from "../../../lib/searchHighlight";
   import { folderLabel, relativeTime as automationRelativeTime, triggerSummary } from "../../automations/lib/automation-format";
   import { scheduleCardState } from "../../automations/lib/schedule-card";
@@ -22,6 +22,18 @@
   let { record, query = "" }: Props = $props();
 
   const session = getWorkspaceContext();
+  const pullRequests = getPullRequestsContext();
+  const preview = $derived.by(() => {
+    if (record.type !== "pullRequest") return null;
+    const { serverId, projectRoot, pullRequest } = record.found;
+    return pullRequests.projects.at(serverId, projectRoot)?.prFor(pullRequest.number) ?? null;
+  });
+  $effect(() => {
+    const pr = preview;
+    if (!pr?.listSummary) return;
+    const timer = setTimeout(() => void pr.loadDetail().catch(() => {}), 250);
+    return () => clearTimeout(timer);
+  });
 
   let loadedWork = $state<{ id: string; content: string } | null>(null);
   let failedWorkId = $state<string | null>(null);
@@ -104,7 +116,8 @@
       <p class="text-workspace-chrome leading-[1.7] text-muted-foreground opacity-70">No preview text.</p>
     {/if}
   {:else if record.type === "pullRequest"}
-    {@const pullRequest = record.found.pullRequest}
+    {@const pullRequest = preview ?? record.found.pullRequest}
+    {@const stats = pullRequest.listSummary ? preview?.listStat : pullRequest}
     {@const badge = prStatusBadge(pullRequest)}
     <div class="mb-3 flex flex-wrap items-center gap-2.5 text-micro text-muted-foreground">
       {#if badge}
@@ -125,9 +138,11 @@
     <h3 class="mb-2.5 text-[1.1875rem] leading-[1.3] font-semibold tracking-[-0.014em] text-pretty text-foreground">{@render marked(highlightWordRuns(pullRequest.title, query))}</h3>
     <div class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-micro text-muted-foreground">
       <span class="min-w-0 truncate font-mono" title="{pullRequest.headRef} into {pullRequest.baseRef}">{pullRequest.headRef} → {pullRequest.baseRef}</span>
-      <span class="shrink-0 font-mono tabular-nums"><span class={PR_ADDITIONS_TONE}>+{pullRequest.additions}</span> <span class={PR_DELETIONS_TONE}>−{pullRequest.deletions}</span></span>
-      {#if pullRequest.changedFiles !== null}
-        <span class="shrink-0 tabular-nums">{pullRequest.changedFiles} {pullRequest.changedFiles === 1 ? "file" : "files"}</span>
+      {#if stats}
+        <span class="shrink-0 font-mono tabular-nums"><span class={PR_ADDITIONS_TONE}>+{stats.additions}</span> <span class={PR_DELETIONS_TONE}>−{stats.deletions}</span></span>
+        {#if stats.changedFiles !== null}
+          <span class="shrink-0 tabular-nums">{stats.changedFiles} {stats.changedFiles === 1 ? "file" : "files"}</span>
+        {/if}
       {/if}
       {#each pullRequest.labels as label (label.name)}
         <LabelChip label={label.name} color={label.color} />
@@ -135,7 +150,7 @@
     </div>
     {#if pullRequest.body.trim()}
       <div class="prose min-w-0"><GithubMarkdown source={previewBody(pullRequest.body)} lineBreaks /></div>
-    {:else}
+    {:else if !pullRequest.listSummary}
       <p class="text-workspace-chrome leading-[1.7] text-muted-foreground opacity-70">No description.</p>
     {/if}
   {:else if record.type === "automation"}

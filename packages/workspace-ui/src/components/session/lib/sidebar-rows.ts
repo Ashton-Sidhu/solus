@@ -198,6 +198,7 @@ export interface SidebarSession {
   title: string
   automationId?: string
   automationName?: string
+  serviceName?: string
   projectKey: string
   projectLabel: string
   groupKey: string
@@ -208,6 +209,7 @@ export interface SidebarSession {
   provider?: AgentId
   status: SidebarStatus
   attention: AttentionState
+  waitingForAgents?: boolean
   unread: boolean
   createdAt: number
   runStartedAt: number
@@ -265,7 +267,7 @@ export function filterSidebarSessions(
   const needle = query.trim().toLocaleLowerCase()
   if (!needle) return tasks
   return tasks.filter((task) =>
-    `${task.title} ${task.automationName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle) || matchesChild?.(task),
+    `${task.title} ${task.automationName ?? ''} ${task.serviceName ?? ''} ${task.projectLabel}`.toLocaleLowerCase().includes(needle) || matchesChild?.(task),
   )
 }
 
@@ -340,6 +342,7 @@ export function reconcileSidebarSessions(
       previous.title === next.title &&
       previous.automationId === next.automationId &&
       previous.automationName === next.automationName &&
+      previous.serviceName === next.serviceName &&
       previous.projectKey === next.projectKey &&
       previous.projectLabel === next.projectLabel &&
       previous.branchName === next.branchName &&
@@ -347,6 +350,7 @@ export function reconcileSidebarSessions(
       previous.serverId === next.serverId &&
       previous.provider === next.provider &&
       previous.status === next.status &&
+      previous.waitingForAgents === next.waitingForAgents &&
       previous.attention === next.attention &&
       previous.unread === next.unread &&
       previous.createdAt === next.createdAt &&
@@ -380,16 +384,14 @@ export function sortSidebarRowsByCreation(tasks: SidebarSession[]): SidebarSessi
 
 export type RowActivity = (task: SidebarSession) => number
 
-export function isWorkingStatus(status: SidebarStatus): boolean {
-  return status === 'starting' || status === 'running' || status === 'background' || status === 'limit'
-}
-
-export function isInWorkingSection(row: Pick<SidebarSession, 'status' | 'share'>): boolean {
-  return !row.share && isWorkingStatus(row.status)
+export function isInWorkingSection(row: Pick<SidebarSession, 'status' | 'share' | 'waitingForAgents'>): boolean {
+  if (row.share) return false
+  if (row.status === 'background') return !row.waitingForAgents
+  return row.status === 'starting' || row.status === 'running' || row.status === 'limit'
 }
 
 export function sidebarSectionOf(
-  row: Pick<SidebarSession, 'status' | 'share' | 'lifecycle' | 'isCloudCopy'>,
+  row: Pick<SidebarSession, 'status' | 'share' | 'waitingForAgents' | 'lifecycle' | 'isCloudCopy'>,
   isPinned: boolean,
 ): SidebarSection {
   if (isPinned) return 'pinned'

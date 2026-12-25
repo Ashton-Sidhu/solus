@@ -16,9 +16,9 @@ const TASK_STATUS_ICON = {
 } satisfies Record<IssueStatusCategory, ListIcon>
 
 const TASK_STATUS_TONE = {
-  open: 'text-emerald-600 dark:text-emerald-300/90',
+  open: 'text-(--solus-success)',
   active: 'text-(--running)',
-  done: 'text-violet-600 dark:text-violet-300/90',
+  done: 'text-(--review)',
 } satisfies Record<IssueStatusCategory, string>
 
 export function taskStatusGlyph(category: IssueStatusCategory): TaskStatusGlyph {

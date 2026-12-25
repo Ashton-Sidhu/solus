@@ -10,7 +10,7 @@ import {
   type MessageMatches,
   type VisibleMatchCount,
 } from "./find";
-import { changesMessageContent, ConversationFindHighlighter } from "./find-highlight";
+import { changesMessageContent, ConversationFindHighlighter, onFindableVisualChange } from "./find-highlight";
 
 export class ConversationFind {
   isOpen = $state(false);
@@ -139,16 +139,18 @@ export class ConversationFind {
       if (!this.paintFrame && changes.some(changesMessageContent)) schedule();
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true });
+    const stopVisuals = onFindableVisualChange(schedule);
     schedule();
     return () => {
       observer.disconnect();
+      stopVisuals();
       cancelAnimationFrame(this.paintFrame);
       this.paintFrame = 0;
       this.highlighter.clear();
     };
   }
 
-  paint(root: HTMLElement | null, active = this.active): Range | null {
+  paint(root: HTMLElement | null, active = this.active): Range | HTMLElement | null {
     this.active = active;
     cancelAnimationFrame(this.paintFrame);
     this.paintFrame = 0;

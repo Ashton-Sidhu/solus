@@ -18,7 +18,7 @@ import type { WorkLiveManager } from '../../work-live/work-live-manager'
 import { registerCapabilityHandlers } from '../handlers/capability-handlers'
 import type { RecordScope } from '../../admission/principal'
 import { readVisibleSessionRecord, readVisibleSessionRecords } from '../../data/sessions/session-records'
-import { findTranscriptHistory, readTranscript, readTranscriptPage } from '../../data/sessions/transcript-reads'
+import { findTranscriptHistory, readTranscript, readTranscriptPage, readTranscriptPreview } from '../../data/sessions/transcript-reads'
 import { personMirrorScope, readerMirrorScope } from '../../data/sessions/mirror-scope'
 import { turnDiffsEndedIn, turnDiffsOfPage } from '../../data/sessions/turn-diffs'
 import { HistoryPageManifests } from '../../data/sessions/history-blocks'
@@ -102,8 +102,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     return { lineage: null, meta: record ? sessionMetaFromRecord(record) : null }
   })
   server.register('loadSessionPreview', async ([sessionId], ctx) => {
-    const messages = await readTranscript(await readableScope('loadSessionPreview', ctx, sessionId), sessionId)
-    return { head: messages.slice(0, 5), tail: messages.slice(5).slice(-5), totalMessages: messages.length }
+    return readTranscriptPreview(await readableScope('loadSessionPreview', ctx, sessionId), sessionId)
   })
   const sessionActivity = (scope: RecordScope, sessionId: string, window: ActivityWindow) => activityFor(scope, { kind: 'session', id: sessionId }, { window })
   server.register('loadSession', async ([sessionId, _path, _context, _provider, limit, options], ctx) => {
@@ -123,7 +122,7 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
     if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
     const page = find?.page ?? await readHistoryThroughEntry(
-      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId,
+      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId, request.compactTurns,
     )
     const until = find?.until ?? cursor.at
     const [turnDiffs, activity] = await Promise.all([

@@ -4,32 +4,69 @@ import { ThreadMcpApp } from "@solus-mobile/features/threads/ThreadMcpApp";
 import { useTranscriptItem, useTranscriptItems } from "@solus-mobile/features/threads/use-transcript-items";
 import { openLineAudio, openLineLeftOut } from "@solus/client-core/tool-outputs";
 import { ThreadToolAudio } from "@solus-mobile/features/threads/ThreadToolAudio";
-import { memo } from "react";
-import { Pressable, View } from "react-native";
+import { memo, useState } from "react";
+import { FlatList, Pressable, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { useSelectWorkspaceDetail } from "../../layout/workspace/useSelectWorkspaceDetail";
 import { InlineHtmlRender } from "../HtmlRenderWebView";
-import { ConversationCard } from "../ConversationCard";
+import { ConversationCard, conversationImageProps } from "../ConversationCard";
+import { ConversationMedia } from "../ConversationMedia";
 import { ReviewCard } from "./ReviewCard";
 import { AnswerCard } from "./ActivityCards";
 import { AutomationCard } from "./WorkCards";
 import { useFeedRowScope } from "./feed-row-scope";
 import type { MessageRowEnvironment } from "./message-environment";
 
-export function GalleryRow({ ids }: { ids: readonly string[] }) {
+const SLIDE_GAP = 8;
+
+export function GalleryRow({ ids, contentWidth }: { ids: readonly string[]; contentWidth: number }) {
   const { store, items } = useFeedRowScope();
   const gallery = useTranscriptItems(items, ids);
-  if (!store) return null;
+  const [index, setIndex] = useState(0);
+  if (!store || contentWidth <= 0) return null;
+  const slides = gallery
+    .filter((item) => item.kind === "image" || item.kind === "browser_snapshot")
+    .map((item) => ({ id: item.id, ...conversationImageProps(item) }));
+  if (!slides.length) return null;
+  if (slides.length === 1) {
+    return (
+      <View className="py-1">
+        <ConversationMedia store={store} {...slides[0]!} />
+      </View>
+    );
+  }
+  const width = Math.round(contentWidth * 0.9);
+  const stride = width + SLIDE_GAP;
+  const height = Math.min(320, Math.round(width * 0.625));
+  const current = Math.max(0, Math.min(index, slides.length - 1));
   return (
-    <View className="flex-row flex-wrap py-1">
-      {gallery.map((item) =>
-        item.kind === "image" || item.kind === "browser_snapshot" ? (
-          <View key={item.id} className={ids.length > 1 ? "w-1/2 p-1" : "w-full"}>
-            <ConversationCard store={store} item={item} />
+    <View className="gap-1 py-1">
+      <FlatList
+        key={stride}
+        horizontal
+        data={slides}
+        initialScrollIndex={current}
+        initialNumToRender={2}
+        windowSize={3}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        directionalLockEnabled
+        snapToInterval={stride}
+        decelerationRate="fast"
+        disableIntervalMomentum
+        contentContainerStyle={{ paddingEnd: Math.max(0, contentWidth - stride) }}
+        getItemLayout={(_, i) => ({ index: i, length: stride, offset: i * stride })}
+        onMomentumScrollEnd={({ nativeEvent }) => setIndex(Math.round(nativeEvent.contentOffset.x / stride))}
+        renderItem={({ item }) => (
+          <View style={{ width, marginEnd: SLIDE_GAP }}>
+            <ConversationMedia store={store} source={item.source} label={item.label} height={height} gallery={slides} />
           </View>
-        ) : null,
-      )}
+        )}
+      />
+      <AppText className="text-center text-xs tabular-nums text-foreground-muted">
+        {current + 1} / {slides.length}
+      </AppText>
     </View>
   );
 }
@@ -77,19 +114,6 @@ export const CardRow = memo(function CardRow({
   if (item.kind === "answer" || item.kind === "tool") return <AnswerCard item={item} />;
   if (item.kind === "automation") return <AutomationCard item={item} env={env} />;
   if (item.kind === "task") return <TaskCard item={item} env={env} />;
-  if (item.kind === "update")
-    return (
-      <Pressable
-        accessibilityRole="button"
-        disabled={!env.onOpenSession}
-        onPress={() => env.onOpenSession?.(item.line.sessionId, item.line.serverId)}
-        className="min-h-11 justify-center px-1 py-2"
-      >
-        <AppText className="text-sm text-foreground-muted">
-          <AppText className="font-t3-medium">{item.line.title}</AppText> {item.line.text}
-        </AppText>
-      </Pressable>
-    );
   if (!store && item.kind === "plan") return <AppText selectable>{item.content}</AppText>;
   return store ? <ConversationCard store={store} item={item} /> : null;
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { SystemAlertTarget } from './notifications'
 import type { HostOperatingSystem, SetupAgent } from './types'
 
 
@@ -75,6 +76,18 @@ export type PairApprovalWait =
   | { status: 'denied' }
   | { status: 'expired' }
   | { status: 'approved'; sessionToken: string; hostId: string; os?: HostOperatingSystem; identityKey?: string }
+
+const PAIR_APPROVAL_ALERT_SOURCE = 'pair-approval:'
+
+export function pairApprovalAlertTarget(serverId: string, requestId: string): SystemAlertTarget {
+  return { sourceId: `${PAIR_APPROVAL_ALERT_SOURCE}${serverId}`, eventId: requestId }
+}
+
+export function pairApprovalOfAlert(target: SystemAlertTarget): { serverId: string; requestId: string } | null {
+  if (!target.sourceId.startsWith(PAIR_APPROVAL_ALERT_SOURCE)) return null
+  const serverId = target.sourceId.slice(PAIR_APPROVAL_ALERT_SOURCE.length)
+  return serverId ? { serverId, requestId: target.eventId } : null
+}
 
 export const PAIR_APPROVAL_TTL_MS = 5 * 60 * 1000
 export const PAIR_APPROVAL_WAIT_MS = 25 * 1000

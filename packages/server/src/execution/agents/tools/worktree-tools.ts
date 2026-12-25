@@ -2,8 +2,11 @@ import { z } from 'zod'
 import type { BranchRef } from '@solus/contracts/git-types'
 import type { AgentTool } from './agent-tool'
 import { HOST_ACTOR, type Actor } from '../../../admission/actor'
+import { toolCallActor } from '../../../admission/workspace-tool-authority'
 import { runAsync } from '../../../git/exec'
 import { listBranchRefs } from '../../../git/worktree-manager'
+import { resolveRepositoryKey } from '../../../git/git-helpers'
+import { serviceRunRepositoryProblem } from '../../service-runs/service-run-tools'
 import { resolveHomePath } from '../../../platform/paths'
 import { sessionSettings } from '../../sessions/session-settings'
 import type { AgentMoveResult, WorktreeMover, WorktreeStatus } from '../../sessions/worktree-move'
@@ -16,15 +19,14 @@ export function setWorktreeMover(mover: WorktreeMover, sessionActor: (sessionId:
 }
 
 const MOVE_CHECKOUT_DESC = [
-  'Say where THIS session works next: a checkout of its repository, and the branch that checkout must be on. Solus works out the Git steps and binds the session there, so the diff, Git status, changed files, and branch follow. Use this, not `git worktree add`, `git switch` in another checkout, `cd`, or EnterWorktree, to start isolated work in a worktree or to leave one. Get the paths and branches from `solus_checkout_status` first.',
-  'Call last in your turn. Your process stays in the old folder until the turn ends; the next turn starts in the new one with the conversation kept. Put the work that remains in `continue_with`: it starts that turn. Leave it out only when you must stop for the user\'s input; then the session waits for the next message.',
-  'Git steps that change a checkout run when the turn ends, and the result lists them. A checkout they change must have no uncommitted changes, and no other session can work in it. A branch checked out in the worktree you leave is freed only with `remove_worktree`.',
-  'From a chat: pass the folder of a project as `checkout`, with no `branch`. When the turn ends, the chat becomes a session of that project and the conversation continues there. Decide from the conversation if the person wants to continue in that project, for example one that you made with `solus_project_create`.',
+  'Move THIS session to another project on this host or to a checkout of its current repository. Call last in your turn. Put the work that remains in `continue_with` so the next turn starts there with the conversation kept. Omit it when waiting for the person to reply.',
+  'To change projects or move a chat into a project, pass the absolute folder path from solus_project_read as `checkout`. Omit branch, base_branch, and remove_worktree. Solus moves the session when the turn ends. Files and branches stay in place. To work in an extra folder without moving, use attach_folder.',
+  'Within this repository, get paths and branches from solus_checkout_status first. Solus handles Git and updates the diff, status, and branch. Use this tool to enter or leave a worktree. Git changes run at turn end and require a clean checkout with no other sessions working there. To free the branch of the worktree you leave, pass `remove_worktree`.',
 ].join('\n\n')
 
 const moveCheckoutFields = {
-  checkout: z.string().min(1).describe('The checkout to work in: its path as solus_checkout_status lists it (the project folder or a worktree), or "new_worktree" to make a new worktree. From a chat: the folder of a project.'),
-  branch: z.string().min(1).optional().describe('The branch that checkout must be on: an existing branch, or a new one to make. Required for an existing checkout; pass the branch it is on to keep it. Optional only for "new_worktree": omitted, the naming settings name a new branch. Omit it when a chat moves into a project folder.'),
+  checkout: z.string().trim().min(1).describe('An absolute project folder on this host, a path from solus_checkout_status, or "new_worktree" to create a worktree.'),
+  branch: z.string().min(1).optional().describe('Required for an existing checkout of this repository. For "new_worktree", omit to use naming settings. For another project, omit to keep its current branch. If supplied, it must match.'),
   base_branch: z.string().min(1).optional().describe('Only for a branch that does not exist yet: the branch it starts from. Default: the target branch.'),
   remove_worktree: z.boolean().optional().describe('Remove the worktree you leave when the turn ends. Its branch and commits stay. Default false.'),
   continue_with: z.string().max(120_000).optional().describe('The work that remains, which starts your next turn in the new checkout. Pass it unless you must stop for the user\'s input; omitted, the session waits.'),
@@ -44,6 +46,9 @@ export const moveCheckoutAgentTool: AgentTool = {
     const sessionId = context.sessionId()
     if (!sessionId) return { ok: false, text: 'solus_checkout_move needs a Solus session. A sub-agent cannot move its parent session.' }
     if (!worktreeMover) return { ok: false, text: 'Checkout moves are not available on this host.' }
+    const target = resolveHomePath(input.checkout === 'new_worktree' ? context.cwd : input.checkout)
+    const problem = serviceRunRepositoryProblem(sessionId, await resolveRepositoryKey(target).catch(() => null))
+    if (problem) return { ok: false, text: problem }
     const result = await worktreeMover.moveForAgent({
       sessionId,
       cwd: resolveHomePath(context.cwd),
@@ -52,7 +57,7 @@ export const moveCheckoutAgentTool: AgentTool = {
       baseBranch: input.base_branch,
       removeWorktree: input.remove_worktree,
       continueWith: input.continue_with,
-      actor: actorOfSession(sessionId) ?? HOST_ACTOR,
+      actor: toolCallActor() ?? actorOfSession(sessionId) ?? HOST_ACTOR,
       preferences: sessionSettings(sessionId)?.preferences,
       signal: context.abortSignal,
     })
@@ -74,7 +79,7 @@ function moveResultText(result: AgentMoveResult, continues: boolean): string {
 }
 
 const CHECKOUT_STATUS_DESC = [
-  'Report where Solus binds THIS session and every checkout of its repository: the project folder first, then each worktree, with its branch, uncommitted changes, and the other sessions that work there. Check before `solus_checkout_move`.',
+  'Report where Solus binds THIS session and every checkout of its repository: the project folder first, then each worktree, with its branch, uncommitted changes, and the other sessions that work there. Check before moving within this repository. For a different project, find its folder with solus_project_read.',
   'Pass `branches` to also list branches, each with the checkout that holds it. The list does not fetch unless `refresh` is true.',
 ].join('\n\n')
 

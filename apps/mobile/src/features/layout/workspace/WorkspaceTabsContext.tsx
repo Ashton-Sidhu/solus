@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { NativeWorkspaceTabActivityContext } from "../../../native/v5-workspace-context";
 import { solus } from "../../../runtime";
 import {
   isSharedSlotTab,
@@ -31,7 +32,8 @@ import {
 } from "./workspace-tabs-state";
 
 export const WorkspaceTabsContext = createContext<{
-  readonly state: WorkspaceTabsState;
+  readonly selectedTab: WorkspaceTab;
+  readonly model: WorkspaceTabsModel;
   readonly dispatch: Dispatch<WorkspaceTabsAction>;
   readonly isTabActive: (tab: WorkspaceTab) => boolean;
   readonly bottomClearance: number;
@@ -41,8 +43,31 @@ export const WorkspaceTabsContext = createContext<{
   readonly cancelSearch: (tab: WorkspaceSearchTab) => void;
 } | null>(null);
 
-export function useWorkspaceTabs() {
+export function useWorkspaceTabControls() {
   return use(WorkspaceTabsContext);
+}
+
+const subscribeToNothing = () => () => {};
+
+export function useWorkspaceSearchMode(tab: WorkspaceSearchTab | undefined) {
+  const model = useWorkspaceTabControls()?.model;
+  const read = () => (tab && model ? model.resolved().tabs[tab].searchMode : undefined);
+  return useSyncExternalStore(tab && model ? model.changes.subscribe : subscribeToNothing, read, read);
+}
+
+export function useWorkspaceTabs() {
+  const controls = useWorkspaceTabControls();
+  const model = controls?.model;
+  const read = () => model?.resolved();
+  const active = use(NativeWorkspaceTabActivityContext)?.active !== false;
+  const state = useSyncExternalStore(
+    active && model ? model.changes.subscribe : subscribeToNothing,
+    read,
+    read,
+  );
+  if (!controls || !state) return null;
+  // Retained native slots keep their own selection while sharing the search model.
+  return { ...controls, state: { ...state, selectedTab: controls.selectedTab } };
 }
 
 const TAB_PREFERENCES = [
@@ -126,10 +151,12 @@ export function WorkspaceTabsProvider(props: {
   readonly initialTab?: WorkspaceTab;
 }) {
   const [model] = useState(() => new WorkspaceTabsModel(props.initialTab));
-  const state = useSyncExternalStore(model.subscribe, model.resolved, model.resolved);
+  const selection = () => model.resolved().selectedTab;
+  const selectedTab = useSyncExternalStore(model.subscribe, selection, selection);
   const dispatch = (action: WorkspaceTabsAction) => model.dispatch(action);
   const context = {
-    state,
+    selectedTab,
+    model,
     dispatch,
     isTabActive: (tab: WorkspaceTab) => model.resolved().selectedTab === tab,
     bottomClearance: 0,

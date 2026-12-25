@@ -1,9 +1,10 @@
 import type { TurnFoldRow as TurnFoldFeedRow } from "@solus-mobile/features/conversation/feed/feed-rows";
 import { formatDuration } from "@solus-mobile/lib/shared/orchestrationTimingCopy";
 import { useGT, useMessages } from "gt-react-native";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { Pressable, View } from "react-native";
 
+import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ThreadDisclosureChevron } from "../thread-work-log";
 import { useFeedRowScope } from "./feed-row-scope";
@@ -25,6 +26,7 @@ function SettledTurnFold({ row, env }: TurnFoldProps) {
   const gt = useGT();
   const messages = useMessages();
   const scope = useFeedRowScope();
+  const [request, setRequest] = useState<"idle" | "loading" | "failed">("idle");
   const duration = row.durationMs === null ? null : formatDuration(row.durationMs, messages);
   const label = row.hasRunningWork
     ? gt("Working")
@@ -37,7 +39,17 @@ function SettledTurnFold({ row, env }: TurnFoldProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: row.isExpanded }}
-        onPress={() => {
+        disabled={request === "loading"}
+        onPress={async () => {
+          if (row.deferredIds.length) {
+            setRequest("loading");
+            const load = scope.store
+              ? scope.store.controller.revealWork(row.deferredIds)
+              : scope.revealWork?.(row.deferredIds);
+            const ready = await load?.catch(() => false);
+            setRequest(ready ? "idle" : "failed");
+            if (!ready) return;
+          }
           env.onWillToggleRow(row.key);
           scope.feed.expansion.setOpen(row.turnKey, !row.isExpanded);
         }}
@@ -50,14 +62,14 @@ function SettledTurnFold({ row, env }: TurnFoldProps) {
           numberOfLines={1}
           className="shrink font-t3-medium text-sm tabular-nums text-foreground-muted"
         >
-          {label}
+          {request === "failed" ? gt("Try again") : label}
         </Text>
-        <ThreadDisclosureChevron
+        {request === "loading" ? <AppActivityIndicator size="small" /> : <ThreadDisclosureChevron
           expanded={row.isExpanded}
           collapsedDirection="right"
           size={15}
           tintColor={env.iconSubtleColor}
-        />
+        />}
       </Pressable>
     </View>
   );
@@ -66,7 +78,7 @@ function SettledTurnFold({ row, env }: TurnFoldProps) {
 export const TurnFoldRow = memo(function TurnFoldRow(props: TurnFoldProps) {
   return (
     <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
-      {props.row.isLive ? <LiveTurnFold {...props} /> : <SettledTurnFold {...props} />}
+      {props.row.isLive ? <LiveTurnFold {...props} /> : <SettledTurnFold key={props.row.key} {...props} />}
       {props.env.renderTurnFoldAccessory?.(props.row)}
     </View>
   );

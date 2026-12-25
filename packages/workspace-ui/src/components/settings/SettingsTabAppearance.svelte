@@ -26,6 +26,8 @@
   import SettingsSelect from "./SettingsSelect.svelte";
   import SettingsSection from "./SettingsSection.svelte";
   import ThemeModeTiles from "./ThemeModeTiles.svelte";
+  import ColorThemeTiles from "./ColorThemeTiles.svelte";
+  import { colorThemePreview } from "./lib/theme-preview";
   import ThemeCssField from "./ThemeCssField.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import InterfaceFontPreview from "./InterfaceFontPreview.svelte";
@@ -119,7 +121,22 @@
 <SettingsSection {...settingsDefinitions["appearance.section-theme"]} visible={isVisible("theme")} plain>
   <ThemeModeTiles
     value={theme.themeMode}
+    light={colorThemePreview(theme.colorTheme.light, "light")}
+    dark={colorThemePreview(theme.colorTheme.dark, "dark")}
     onSelect={(mode) => theme.setPersonal("themeMode", mode)}
+  />
+</SettingsSection>
+
+<SettingsSection {...settingsDefinitions["appearance.section-color-theme"]} visible={isVisible("color-theme")} plain>
+  <ColorThemeTiles
+    searching={searchQuery.trim().length > 0}
+    value={theme.colorTheme}
+    onSelect={(colorTheme, appearance) => {
+      const active = theme.isDark ? "dark" : "light";
+      theme.personal.setMany(appearance && appearance !== active
+        ? { colorTheme, themeMode: appearance }
+        : { colorTheme });
+    }}
   />
 </SettingsSection>
 
@@ -275,12 +292,12 @@
     visible={isVisible("project-panel-items")}
   >
     {#snippet control()}
-      {#if theme.projectPanelCheckoutFirst || !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
+      {#if theme.projectPanelOrder.length || !isDefaultPanelHiddenItems(theme.projectPanelHiddenItems)}
         <Button
           variant="outline"
           size="sm"
           class="pointer-coarse:min-h-11"
-          onclick={() => theme.personal.setMany({ projectPanelHiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems, projectPanelCheckoutFirst: false })}
+          onclick={() => theme.personal.setMany({ projectPanelHiddenItems: DEFAULT_PERSONAL_SETTINGS.projectPanelHiddenItems, projectPanelOrder: [] })}
         >
           Reset
         </Button>

@@ -5,7 +5,7 @@ import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
 import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
@@ -25,7 +25,7 @@ const NativeSidebarTabBar = requireNativeView<
 >("T3NativeControls", "SidebarTabBar");
 
 export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
-  const workspace = useWorkspaceTabs()!;
+  const workspace = useWorkspaceTabControls()!;
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const { width: windowWidth } = useWindowDimensions();
@@ -62,7 +62,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         tabs={tabs}
         selectedTab={selectedNavigationTab(
           order,
-          workspace.state.selectedTab,
+          workspace.selectedTab,
           workspace.settingsOpen,
           hidden,
         )}

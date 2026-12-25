@@ -1,5 +1,19 @@
 import type { PromptOptions } from '@solus/contracts/types'
+import { forwardingHeader, splitPromptFiles } from '@solus/contracts/injected-context'
 import type { User } from '@solus/contracts/user'
+
+export function agentPromptOptions(prompt: string, sender: PromptOptions['sender']): PromptOptions {
+  const source = sender?.kind === 'agent' ? sender.forwarded : undefined
+  if (!source) return { prompt, displayPrompt: prompt, promptSource: 'agent', sender }
+  const { text } = splitPromptFiles(prompt)
+  const files = prompt.slice(0, prompt.length - text.length)
+  return {
+    prompt: files + forwardingHeader(source) + text,
+    displayPrompt: text,
+    promptSource: 'agent',
+    sender,
+  }
+}
 
 export interface TurnText {
   shown: string

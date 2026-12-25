@@ -6,7 +6,7 @@ Open Settings, then Keybindings. Each row shows an action and its shortcut field
 - **Stop without a change:** press Esc, or click outside the field.
 - **Remove a shortcut:** click the field, then press Backspace or click ✕. The field then shows **Add**.
 
-Solus saves each change immediately. The field turns green and shows **Saved** for four seconds. If Solus cannot store the change, the row shows **Not saved**.
+Solus saves each change immediately. If Solus cannot store the change, the row shows **Not saved**.
 
 A row that is different from the default has a reset button. Point at it to see the default keys. **Reset all** sets every shortcut to its default, and its message has an **Undo** button.
 
@@ -47,3 +47,9 @@ On Windows and Linux, **Stop agent** is **Ctrl+Shift+X**, because **Ctrl+Shift+C
 ## Shortcuts on each device
 
 Shortcuts belong to one device. Desktop and web each keep their own. The mobile app has no shortcut settings.
+
+## Open the desktop menu with the keyboard
+
+On Windows and Linux, press and release `Alt` on its own, even when a browser page has focus. Use the arrow keys and `Enter` to choose an item, or press `Esc` to close the menu. Holding `Alt` while pressing another key or clicking leaves the menu closed.
+
+On macOS, use the system menu bar.

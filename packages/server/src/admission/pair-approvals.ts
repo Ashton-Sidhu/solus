@@ -55,8 +55,17 @@ export class PairApprovals {
   }
 
   start(input: { deviceLabel: string; checkCode: string; fromAddress: string; replacesSessionToken?: string; grant?: ApprovalGrant }): { request: PairApprovalRequest; waitToken: string } | null {
-    if (this.list().length >= PAIR_APPROVAL_MAX_OPEN) return null
+    this.sweep()
+    const asksAgain = [...this.entries.values()].filter((entry) =>
+      entry.state.kind === 'pending' && entry.view.deviceLabel === input.deviceLabel && entry.view.fromAddress === input.fromAddress)
+    if (this.openViews().length - asksAgain.length >= PAIR_APPROVAL_MAX_OPEN) return null
     const now = this.now()
+    for (const entry of asksAgain) {
+      entry.state = { kind: 'expired', keepUntil: now + SETTLED_KEEP_MS }
+      log.info('pair_approval_superseded', { requestId: entry.view.requestId })
+      this.sweepAt(entry.state.keepUntil)
+      for (const wake of entry.wake) wake()
+    }
     const waitToken = randomBytes(32).toString('base64url')
     const view: PairApprovalRequest = {
       requestId: randomBytes(12).toString('hex'),

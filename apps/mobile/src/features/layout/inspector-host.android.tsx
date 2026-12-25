@@ -1,3 +1,4 @@
+import { Activity } from "react";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
@@ -56,7 +57,9 @@ export function InspectorPanes(props: {
                   zIndex: visible ? 0 : 1,
                 }}
               >
-                <PaneContent pane={pane} resetKeys={props.content?.resetKeys} />
+                <Activity mode={visible ? "visible" : "hidden"}>
+                  <PaneContent pane={pane} resetKeys={props.content?.resetKeys} />
+                </Activity>
               </View>
             );
           })}

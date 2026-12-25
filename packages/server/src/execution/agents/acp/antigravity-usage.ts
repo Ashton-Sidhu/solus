@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
+import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import type { AgentUsageLimits, AgentUsageModelGroup } from '@solus/contracts/types'
 import { compareVersions } from '@solus/contracts/version'
 import { antigravityVersion } from '../../../updates/antigravity-software-adapter'
@@ -15,6 +15,7 @@ import {
   antigravityAuthOf,
   antigravityFileToken,
   antigravityEnvironment,
+  antigravitySignedIn,
   hostAntigravityProfile,
   type AntigravityAuth,
 } from './antigravity-auth'
@@ -60,38 +61,60 @@ export function parseAntigravityUsage(stdout: string): AgentUsageModelGroup[] {
   return [...groups.values()]
 }
 
+type UsageSignIn = { token: string } | { keychainProfile: string }
+
+function usageSignInOf(owner: Seat, profile: string, auth: AntigravityAuth): UsageSignIn | null {
+  const token = antigravityFileToken(profile)
+  if (token) return { token }
+  const usesHostKeychain = process.platform === 'darwin' && owner.kind === 'host-login'
+    && auth.method === 'oauth-personal' && antigravitySignedIn(profile, auth)
+  return usesHostKeychain ? { keychainProfile: profile } : null
+}
+
 export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<AgentUsageLimits | null> {
   const profile = seat?.home ?? hostAntigravityProfile()
   const auth = antigravityAuthOf(profile)
   const snapshot = { provider: 'antigravity', fiveHour: null, weekly: null, planType: null, fetchedAt: Date.now(), stale: false } as const
   if (auth.method === 'gemini-api-key' || auth.method === 'agent-platform') return { ...snapshot, usageMode: 'api' }
 
-  const launch = seat?.launch ?? identityFor(seat?.seat ?? HOST_LOGIN_SEAT).launchOptionsSync()
+  const owner = seat?.seat ?? HOST_LOGIN_SEAT
+  const launch = seat?.launch ?? identityFor(owner).launchOptionsSync()
   if (launch.user) return { ...snapshot, unavailableReason: 'separate_user' }
-  const token = antigravityFileToken(profile)
-  if (!token) return auth.verifiedAt === undefined ? { ...snapshot, usageMode: 'signed_out' } : { ...snapshot, unavailableReason: 'sign_in_again' }
+  const signIn = usageSignInOf(owner, profile, auth)
+  if (!signIn) return auth.verifiedAt === undefined ? { ...snapshot, usageMode: 'signed_out' } : { ...snapshot, unavailableReason: 'sign_in_again' }
 
   const binary = await resolveHostAntigravity()
   if (!binary) return null
   const version = await antigravityVersion(binary)
   if (version && compareVersions(version, '1.5.22') < 0) return { ...snapshot, unavailableReason: 'update_cli' }
-  const result = await queryAntigravityUsage(binary, launch.env, auth, token)
+  const result = await queryAntigravityUsage(binary, launch.env, auth, signIn)
+  if (result === 'signed_out' && 'keychainProfile' in signIn) return { ...snapshot, fetchedAt: Date.now(), unavailableReason: 'sign_in_again' }
   if (result === 'signed_out') return { ...snapshot, fetchedAt: Date.now(), usageMode: 'signed_out' }
   if (result === 'update_cli') return { ...snapshot, fetchedAt: Date.now(), unavailableReason: 'update_cli' }
   return { ...snapshot, fetchedAt: Date.now(), usageMode: 'subscription', modelGroups: result }
 }
 
-async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth, token: string): Promise<AgentUsageModelGroup[] | 'signed_out' | 'update_cli'> {
+async function usageEnvironment(directory: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth, signIn: UsageSignIn): Promise<NodeJS.ProcessEnv> {
+  if ('keychainProfile' in signIn) {
+    const env = antigravityEnvironment(base, signIn.keychainProfile, auth)
+    delete env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE
+    return env
+  }
+  const home = join(directory, 'home')
+  const appData = join(home, '.gemini', 'antigravity-cli')
+  await mkdir(appData, { recursive: true, mode: 0o700 })
+  await copyFile(signIn.token, join(appData, 'antigravity-oauth-token'))
+  const env = antigravityEnvironment(base, join(directory, 'profile'), auth)
+  env.HOME = home
+  env.USERPROFILE = home
+  env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1'
+  return env
+}
+
+async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth, signIn: UsageSignIn): Promise<AgentUsageModelGroup[] | 'signed_out' | 'update_cli'> {
   const directory = await mkdtemp(join(tmpdir(), 'solus-agy-usage-'))
   try {
-    const home = join(directory, 'home')
-    const appData = join(home, '.gemini', 'antigravity-cli')
-    await mkdir(appData, { recursive: true, mode: 0o700 })
-    await copyFile(token, join(appData, 'antigravity-oauth-token'))
-    const env = antigravityEnvironment(base, join(directory, 'profile'), auth)
-    env.HOME = home
-    env.USERPROFILE = home
-    env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1'
+    const env = await usageEnvironment(directory, base, auth, signIn)
     env.TMPDIR = directory
     env.TMP = directory
     env.TEMP = directory

@@ -7,6 +7,7 @@ import { userSchema } from '@solus/contracts/user'
 import { getDb, withTx } from '../../db'
 import { asyncQuestionStore } from './async-questions'
 import { agentIdSchema } from '@solus/contracts/types'
+import { hostRunSchema, runErrorSchema, runResultSchema } from '@solus/contracts/service-runs'
 
 
 const inputFields = z.object({
@@ -66,7 +67,7 @@ export type DeliveryState = z.infer<typeof deliveryStateSchema>
 const exchangeFields = {
   exchangeId: z.string(), kind: z.enum(['create', 'independent', 'prompt']),
   senderSessionId: z.string(), targetSessionId: z.string(), targetHostId: z.string().optional(),
-  provider: agentIdSchema, notify: z.boolean(),
+  provider: agentIdSchema, notify: z.boolean(), reportsAlone: z.boolean().optional(),
   state: z.enum(['dispatched', 'queued', 'running', 'awaiting_input', 'rate_limited', 'waiting_for_children', 'settled']),
   runId: z.string().optional(), parentExchangeIds: z.array(z.string()),
   fingerprint: z.string().optional(), disposition: z.enum(['started', 'steered', 'queued']).optional(),
@@ -77,8 +78,27 @@ const exchangeFields = {
   deliveryState: deliveryStateSchema.optional(),
   deliveryQueueId: z.string().optional(),
 }
+const runEndSchema = runResultSchema.pick({ structured: true }).partial().extend({
+  endedAt: z.number().optional(),
+  error: runErrorSchema.optional(),
+})
+export const runFactsSchema = z.discriminatedUnion('kind', [
+  runEndSchema.extend({
+    kind: z.literal('service'), claim: z.number().int(), version: z.number().int(), reportAt: z.number(), sent: z.number().int(),
+    traceIds: z.array(z.string()),
+  }),
+  runEndSchema.extend({
+    kind: z.literal('person'), idempotencyKey: z.string(), requestHash: z.string(),
+    externalId: z.string().nullable(), sessionCreated: z.boolean(),
+    asked: hostRunSchema.pick({ workspace: true, agent: true, limits: true, metadata: true }),
+    cancelRequested: z.boolean(), startedAt: z.number().optional(),
+  }),
+])
+export type RunFacts = z.infer<typeof runFactsSchema>
+
 export const savedExchangeSchema = z.object({
   ...exchangeFields,
+  run: runFactsSchema.optional(),
   reply: z.string().optional(),
 })
 export type SavedExchange = z.infer<typeof savedExchangeSchema>

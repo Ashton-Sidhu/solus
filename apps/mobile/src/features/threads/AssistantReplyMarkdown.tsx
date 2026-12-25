@@ -13,22 +13,21 @@ import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdow
 import InlineReviewGuide from "./InlineReviewGuide";
 
 function hasUnclosedTrailingFence(markdown: string): boolean {
-  let openMarker: { char: string; length: number } | null = null;
+  let close: RegExp | null = null;
   for (const line of markdown.split(/\r?\n/)) {
-    if (openMarker === null) {
+    if (close === null) {
       const open = /^[ ]{0,3}(`{3,}|~{3,})/.exec(line);
       if (open) {
         const marker = open[1]!;
         if (marker[0] !== "`" || !line.slice(open[0].length).includes("`")) {
-          openMarker = { char: marker[0]!, length: marker.length };
+          close = new RegExp(`^[ ]{0,3}${marker[0]}{${marker.length},}[ \\t]*$`);
         }
       }
       continue;
     }
-    const close = new RegExp(`^[ ]{0,3}${openMarker.char}{${openMarker.length},}[ \\t]*$`);
-    if (close.test(line)) openMarker = null;
+    if (close.test(line)) close = null;
   }
-  return openMarker !== null;
+  return close !== null;
 }
 
 function measuredReplyHeight(layout: ReplyHtmlLayout | undefined, width: number | undefined) {
@@ -66,8 +65,8 @@ export function AssistantReplyMarkdown({
     [markdown, definitions, segments.length],
   );
   const unclosedTrailing = useMemo(
-    () => (streaming && renderHtml ? hasUnclosedTrailingFence(markdown) : false),
-    [streaming, renderHtml, markdown],
+    () => streaming && segments.at(-1)?.kind === "html" && hasUnclosedTrailingFence(markdown),
+    [streaming, segments, markdown],
   );
   const renderText = (text: string, key: string) => (
     <SelectableMarkdownText

@@ -147,18 +147,7 @@ export class ConversationArrival {
         await new Promise(requestAnimationFrame)
       }
       if (readerMoved || !isVisible()) return
-      this.options.follower()?.jump(true)
-      if (this.options.follower()?.isGliding) {
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            clearTimeout(timer)
-            element.removeEventListener('scrollend', done)
-            resolve()
-          }
-          const timer = setTimeout(done, 600)
-          element.addEventListener('scrollend', done)
-        })
-      }
+      await this.options.follower()?.glideToEnd()
       await settleScroll(element, end, () => readerMoved || !isVisible())
     } finally {
       readerInput.abort()

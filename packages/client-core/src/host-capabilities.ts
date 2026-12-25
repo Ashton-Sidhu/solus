@@ -5,6 +5,8 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
   'sessionWorkspace',
   'attachUpload',
   'attachStreamUpload',
+  'pastedSecretFiles',
+  'vaultSecretFiles',
   'browserRecording',
   'assetUrls',
   'githubMediaUrls',
@@ -23,6 +25,7 @@ export const HOST_BOOLEAN_CAPABILITY_KEYS = [
   'atlassianProvider',
   'hostUpdates',
   'modelProfiles',
+  'gitCancelAction',
 ] as const
 
 export type HostBooleanCapability = (typeof HOST_BOOLEAN_CAPABILITY_KEYS)[number]
@@ -39,10 +42,14 @@ const hostCapabilitiesSchema = z.object({
   sessionListSettledAfter: tolerantBoolean,
   stopSessionTurn: tolerantBoolean,
   gitBranchPage: tolerantBoolean,
+  gitCancelAction: tolerantBoolean,
   linkedSessions: tolerantBoolean,
   sessionWorkspace: tolerantBoolean,
   attachUpload: tolerantBoolean,
   attachStreamUpload: tolerantBoolean,
+  pastedSecretFiles: tolerantBoolean,
+  vaultSecretFiles: tolerantBoolean,
+  directFileUploadBytes: z.number().int().positive().optional().catch(undefined),
   browserRecording: tolerantBoolean,
   assetUrls: tolerantBoolean,
   githubMediaUrls: tolerantBoolean,

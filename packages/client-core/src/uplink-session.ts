@@ -27,6 +27,7 @@ export interface UplinkRequests {
   readAccount(): Promise<AccountResponse | null>
   removeHost(hostId: string): Promise<boolean>
   renameHost(hostId: string, label: string): Promise<boolean>
+  keepHost(hostId: string): Promise<boolean>
 }
 
 export interface UplinkAccountSource extends UplinkRequests {
@@ -55,6 +56,7 @@ export function uplinkRequests(cloud: SolusCloudApi, directoryUrl: () => string)
       return result.kind === 'ok' || (result.kind === 'problem' && result.status === 404)
     },
     renameHost: async (hostId, label) => (await cloud.updateHost({ path: { hostId }, body: { label } })).kind === 'ok',
+    keepHost: async (hostId) => (await cloud.keepHost({ path: { hostId } })).kind === 'ok',
   }
 }
 

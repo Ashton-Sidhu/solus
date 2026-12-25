@@ -32,10 +32,10 @@
 			<button
 				type="button"
 				aria-pressed={active === index}
-				class="group min-h-11 cursor-pointer rounded-full font-medium whitespace-nowrap text-[#514f4a] hover:text-ink aria-pressed:text-[#1b2b47]"
+				class="group min-h-11 cursor-pointer rounded-full font-medium whitespace-nowrap text-ink-2 hover:text-ink aria-pressed:text-white"
 				onclick={() => (active = index)}
 			>
-				<span class="block rounded-full px-2.5 py-2 group-hover:bg-white/60 group-aria-pressed:bg-linear-to-br group-aria-pressed:from-[#ceddf6] group-aria-pressed:to-[#e4ebf6] group-aria-pressed:inset-ring group-aria-pressed:inset-ring-[#4c60731c] min-[370px]:px-4">{item.label}</span>
+				<span class="block rounded-full px-2.5 py-2 group-hover:bg-white/60 group-aria-pressed:bg-brand min-[370px]:px-4">{item.label}</span>
 			</button>
 		{/each}
 	</div>
@@ -51,7 +51,7 @@
 		position: absolute;
 		inset: -100% -40%;
 		z-index: -1;
-		background: radial-gradient(ellipse closest-side, #fcf9f6ef 24%, #fcf9f6ce 54%, transparent);
+		background: radial-gradient(ellipse closest-side, var(--color-brand-light) 20%, color-mix(in srgb, var(--color-bg) 88%, transparent) 52%, transparent);
 		pointer-events: none;
 	}
 </style>

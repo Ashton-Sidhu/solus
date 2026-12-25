@@ -14,6 +14,19 @@ const require = createRequire(import.meta.url)
 const geistFontsDir = resolve(dirname(require.resolve('geist/font/sans')), 'fonts')
 const packageSources = ['workspace-ui', 'contracts', 'client-core', 'document-model'].map((name) => resolve(__dirname, '../../packages', name, 'src'))
 
+const HOST_PATHS = ['/ws', '/v1', '/health', '/api', '/artifact', '/auth', '/hooks', '/mcp', '/oauth', '/pair', '/runner', '/upload', '/voice', '/.well-known', '/apps/service']
+
+// With SOLUS_DEV_HOST, the dev client serves the host from its own origin, as a built client
+// does, so the host's loopback trust and the page's same-origin probe both hold.
+function devHostProxy(target: string | undefined) {
+  if (!target) return undefined
+  return Object.fromEntries(HOST_PATHS.map((path) => [path, {
+    target,
+    ws: path === '/ws',
+    bypass: (request: { headers: { accept?: string } }) => request.headers.accept?.includes('text/html') ? '/index.html' : undefined,
+  }]))
+}
+
 
 
 
@@ -39,6 +52,10 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     port: 5174,
+    proxy: devHostProxy(process.env.SOLUS_DEV_HOST),
+    warmup: {
+      clientFiles: ['./src/main.ts', './src/App.svelte'],
+    },
     fs: {
       allow: devServeRoots(resolve(__dirname, '../..')),
     },

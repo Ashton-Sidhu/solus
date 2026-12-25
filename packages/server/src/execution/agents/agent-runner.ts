@@ -1,4 +1,5 @@
 import type { ProviderStartupPhase } from '@solus/contracts/provider-startup'
+import type { RunOutputJsonSchema } from '@solus/contracts/run-output-schema'
 import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import { ROOT_CONTEXT, type Span } from '@opentelemetry/api'
@@ -73,10 +74,13 @@ export interface AgentRunRequest {
   timeoutMs?: number
   bare?: { webAccess: boolean }
   seat?: TurnSeat
+  environment?: Readonly<Record<string, string>>
+  outputSchema?: RunOutputJsonSchema
   onEvent?: (event: NormalizedEvent) => void
 }
 
 export interface AgentRunSessionState {
+  personKey?: string
   sessionId: string
   turnTraceId?: string
   reportStartupPhase?: (phase: ProviderStartupPhase) => void
@@ -190,6 +194,7 @@ export class AgentRunner {
 
     try {
       handle = backend.startRun(request, sessionState)
+      if (sessionState?.personKey) handle.personKey = sessionState.personKey
     } catch (error) {
       backend.off('normalized', onNormalized)
       backend.off('exit', onExit)

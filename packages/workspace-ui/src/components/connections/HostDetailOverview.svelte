@@ -23,6 +23,7 @@
   import { SETUP_PROVIDERS } from "../servers/lib/host-onboarding";
   import type { HostSetupSession } from "../servers/host-setup.store.svelte";
   import HostNameRow from "./HostNameRow.svelte";
+  import { serviceMachineDeletionText } from "@solus/client-core/known-host";
 
   interface Props {
     host: ServerItem;
@@ -45,6 +46,7 @@
   });
   const hasManagedCompute = $derived(hostHasManagedCompute(host));
   const isCloud = $derived(isCloudHost(host.uplink));
+  const serviceMachine = $derived(host.uplink?.serviceMachine);
   const principal = $derived(hosts.get(host.id).me.principal);
   const isShared = $derived(!isCloud && (principal === "org-member" || principal === "guest"));
 
@@ -203,6 +205,29 @@
     {/snippet}
   </SettingsRow>
 </SettingsSection>
+
+{#if serviceMachine}
+  <SettingsSection label="Service machine">
+    <SettingsRow
+      label={`Made for ${serviceMachine.serviceName}`}
+      description={serviceMachineDeletionText(serviceMachine)}
+    >
+      {#snippet control()}
+        {#if serviceMachine.canKeep}
+          <Button
+            variant="outline"
+            size="sm"
+            class="pointer-coarse:min-h-11"
+            disabled={managedHostsStore.busy?.serverId === host.id}
+            onclick={() => void managedHostsStore.keep(host.id)}
+          >
+            {managedHostsStore.busy?.serverId === host.id && managedHostsStore.busy.action === "keep" ? "Keeping…" : "Keep this machine"}
+          </Button>
+        {/if}
+      {/snippet}
+    </SettingsRow>
+  </SettingsSection>
+{/if}
 
 {#if !settingsSyncStore.isSignedIn}
   <SettingsSection label="Settings">

@@ -1,3 +1,5 @@
+import type { SessionOrigin } from "@solus/contracts/types";
+import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -47,6 +49,25 @@ export function ThreadContextDivider(props: {
       </View>
       <View className="h-px min-w-4 flex-1 bg-separator" />
     </View>
+  );
+}
+
+export function SessionOriginDivider(props: {
+  readonly origin: SessionOrigin;
+  readonly iconColor: ColorValue;
+}) {
+  const gt = useGT();
+  const { origin } = props;
+  const label =
+    origin.kind === "service"
+      ? gt("Started by {name}", { name: origin.serviceName })
+      : gt("Started by an agent on {host}", { host: origin.hostLabel });
+  return (
+    <ThreadContextDivider
+      label={label}
+      icon={origin.kind === "service" ? "square.grid.2x2" : "bubble.left.and.bubble.right"}
+      iconColor={props.iconColor}
+    />
   );
 }
 

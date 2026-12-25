@@ -26,7 +26,7 @@
   import { fileReferenceText } from "../editor/reference-tokens";
   import { fileLinkTooltip } from "./lib/file-link-path";
   import { assetUrlCache } from "../artifact/lib/asset-url";
-  import { getMarkdownImageContext, markdownAssetId } from "./lib/markdown-image";
+  import { getMarkdownImageContext, markdownAssetId, previewChatFile } from "./lib/markdown-image";
   import { parseSessionHref } from "@solus/contracts/session-link";
   import { parseHostHref } from "@solus/contracts/host-link";
   import { projectFolderMarkdown, projectFolderPath } from "@solus/contracts/project-folder-reference";
@@ -151,16 +151,43 @@
     session.showSettings("api-access", "click");
   }
 
+  function openMedia(mediaKind: "image" | "video") {
+    if (!session) return;
+    requestFilePreview({
+      path: fileRef?.path ?? href,
+      mediaKind,
+      tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
+      source: { serverId: assetContext?.serverId(), cwd: assetContext?.cwd(), ctx: assetContext?.ctx() },
+    });
+  }
+
+  function openSessionLink() {
+    if (!sessionParams || !session) return;
+    if (session.drafts.openDraft(sessionParams.sessionId)) return;
+    const linkedHostId = sessionParams.serverId;
+    if (linkedHostId && serverConnections.readinessFor(linkedHostId).readiness !== "ready") {
+      const source = serverConnections.pairedSourceFor(linkedHostId, sessionLinkContext?.serverId());
+      if (source) {
+        session.openRoute({ name: "sessionRecord", params: { sessionId: sessionParams.sessionId, serverId: source, linkedHostId } });
+        return;
+      }
+    }
+    void resolveSessionLinkMeta(sessionParams, sessionLinkContext?.serverId()).then((meta) =>
+      session.opening.resumeSession(meta),
+    );
+  }
+
+  function openFileLink() {
+    if (!fileRef || !session) return;
+    if (projectFolder) requestFilePreview({ ...fileRef, tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId });
+    else previewChatFile(fileRef, assetContext, session.focusedChatTabId ?? session.activeTabId);
+  }
+
   function handleClick(e: MouseEvent) {
     const mediaKind = filePreviewMediaKind(fileRef?.path ?? href);
     if (mediaKind && session) {
       e.preventDefault();
-      requestFilePreview({
-        path: fileRef?.path ?? href,
-        mediaKind,
-        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
-        source: { serverId: assetContext?.serverId(), cwd: assetContext?.cwd(), ctx: assetContext?.ctx() },
-      });
+      openMedia(mediaKind);
     } else if (assetId) {
       e.preventDefault();
       if (assetHref) localApi.openExternal(assetHref);
@@ -175,26 +202,10 @@
       }
     } else if (sessionParams) {
       e.preventDefault();
-      if (!session) return;
-      if (session.drafts.openDraft(sessionParams.sessionId)) return;
-      const linkedHostId = sessionParams.serverId;
-      if (linkedHostId && serverConnections.readinessFor(linkedHostId).readiness !== "ready") {
-        const source = serverConnections.pairedSourceFor(linkedHostId, sessionLinkContext?.serverId());
-        if (source) {
-          session.openRoute({ name: "sessionRecord", params: { sessionId: sessionParams.sessionId, serverId: source, linkedHostId } });
-          return;
-        }
-      }
-      void resolveSessionLinkMeta(sessionParams, sessionLinkContext?.serverId()).then((meta) =>
-        session.opening.resumeSession(meta),
-      );
+      openSessionLink();
     } else if (fileRef) {
       e.preventDefault();
-      if (!session) return;
-      requestFilePreview({
-        ...fileRef,
-        tabId: assetContext?.tabId?.() ?? session.focusedChatTabId ?? session.activeTabId,
-      });
+      openFileLink();
     } else if (href) {
       e.preventDefault();
       localApi.openExternal(href);

@@ -36,6 +36,10 @@ export type SessionQueueMutation =
   | { kind: 'move'; queueId: string; revision: number; beforeQueueId: string | null }
   | { kind: 'resume' }
 
+export function canEditQueuedPrompt({ suggestedBy, sender }: Pick<PromptOptions, 'suggestedBy' | 'sender'>): boolean {
+  return !suggestedBy && sender?.kind !== 'service'
+}
+
 export interface SessionQueueSnapshot { held: boolean; entries: QueuedPromptSnapshot[] }
 
 export const queueAttachmentSchema: z.ZodType<QueueAttachment> = z.object({

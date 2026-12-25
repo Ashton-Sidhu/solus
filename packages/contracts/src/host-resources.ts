@@ -42,6 +42,7 @@ export const HOST_LOAD_SEVERE = {
   darwinMemoryLimitBytes: 8 * 1024 ** 3,
   cpuWaitingPercent: 60,
   loadPerCpu: 3,
+  windowsCpuUtilization: 0.9,
 } as const
 
 export interface HostLoadReadings {
@@ -64,6 +65,7 @@ export interface HostMemoryReading {
   totalBytes: number
   stalledPercent: number | null
   pressureLevel: number | null
+  warnBelowBytes?: number
 }
 
 export interface HostDiskReading {
@@ -77,6 +79,7 @@ export interface HostCpuReading {
   cpuCount: number
   waitingPercent: number | null
   loadPerCpu: number | null
+  warnAtUtilization?: number
 }
 
 export interface HostProcessRow {

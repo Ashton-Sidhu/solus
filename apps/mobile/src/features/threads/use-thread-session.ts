@@ -3,7 +3,7 @@ import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { useSessionStore } from "@solus-mobile/features/conversation/use-session-store";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { threadRouteIsHydrating } from "./thread-route-hydration";
-import type { NewTaskDraftRouteParams } from "./thread-route-state";
+import { draftRouteIdentity, type NewTaskDraftRouteParams } from "./thread-route-state";
 import { hostConnectionView, hostReadScope, useHostReadScope } from "./session-screen-answers";
 import { m } from "../../i18n/messages";
 import { useComposerDraftProject } from "./composer-drafts";
@@ -37,6 +37,10 @@ function useSessionLookup(hostId: string | null, sessionId: string | null) {
 const waitingForProject = Symbol("waitingForProject");
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
+function createDraftSession(identity: string | null) {
+  return { identity, id: identity === null ? "" : solus.newSessionId() };
+}
+
 export function useThreadSession(params: {
   environmentId?: string;
   threadId?: string;
@@ -52,14 +56,14 @@ export function useThreadSession(params: {
   const savedProject = useComposerDraftProject(draftId);
   const savedProjectId = savedProject?.environmentId === draftEnvironmentId &&
     savedProject?.projectId === draftProjectId ? savedProject?.solusProjectId : undefined;
-  const newId = useMemo(
-    () => solus.newSessionId(),
-    [draft?.requestId, draftId, draftProjectId, draftEnvironmentId],
-  );
+  // The detail pane survives route changes. Keep the ID in state for exactly one draft.
+  const identity = draft && !params.threadId ? draftRouteIdentity(draft) : null;
+  const [created, setCreated] = useState(() => createDraftSession(identity));
+  if (created.identity !== identity) setCreated(createDraftSession(identity));
   const hostId =
     params.environmentId || draftEnvironmentId || firstHostId;
   const host = useListened(hostRows.changes, () => (hostId ? hostRows.row(hostId) : undefined));
-  const id = params.threadId || newId;
+  const id = params.threadId || created.id;
   const firstFolderPath = useListened(folderChoices.changes, () =>
     hostId ? folderChoices.choicesOf(hostId)[0]?.folder.path : undefined,
   );

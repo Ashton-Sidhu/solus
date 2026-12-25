@@ -1,6 +1,5 @@
 <script lang="ts">
   import { getAbortSignal, tick, untrack } from "svelte";
-  import { sessionGroupPreview, SESSION_GROUP_PAGE_SIZE } from "@solus/client-core/session-groups";
   import {
     AlarmClock as AlarmIcon,
     ChevronRight as ChevronRightIcon,
@@ -44,7 +43,7 @@
     type SidebarSession,
   } from "./lib/sidebar-rows";
   import GroupStatusGlyph from "./GroupStatusGlyph.svelte";
-  import { childGroupStatus, GROUP_STATUS_LABEL, groupActivityLabel, revealSessionGroup } from "./lib/session-tree";
+  import { childGroupStatus, GROUP_STATUS_LABEL, groupActivityLabel, revealSessionGroup, sessionGroupPreview, SESSION_GROUP_PAGE_SIZE } from "./lib/session-tree";
   import {
     isSidebarRowItemShown,
     resolveSidebarRowLines,
@@ -57,7 +56,6 @@
   import {
     DEFAULT_SIDEBAR_ROW_ACTIONS,
     isSidebarRowActionAvailable,
-    isSidebarRowChoiceShown,
     type SidebarRowActionId,
     type SidebarRowChoices,
   } from "./lib/sidebar-row-hover";
@@ -187,11 +185,10 @@
     };
     return actions.shown.filter((id) => isSidebarRowActionAvailable(id, facts));
   });
-  const showsArchiveAction = $derived(isSidebarRowChoiceShown(actions, "archive"));
 
   const isShelved = $derived(task.lifecycle !== "active" && !task.share);
   const isSlim = $derived(inFolder || isShelved || isPinned);
-  const hasStartedSessions = $derived(nestedSessions.length > 0 && !isShelved);
+  const hasStartedSessions = $derived(nestedSessions.length > 0);
   const currentChild = $derived(
     onPath && hasStartedSessions
       ? nestedSessions.find((child) => !!child.tabId && child.tabId === onScreenTabId)
@@ -524,7 +521,7 @@
       class="size-4 shrink-0 opacity-70 pointer-fine:[&_.lucide-icon]:size-[82%]"
     />
   {:else if cell.token.id === "projectName"}
-    <span class="min-w-0 overflow-hidden text-chrome-dense text-ellipsis whitespace-nowrap opacity-70">{task.projectLabel}</span>
+    <span class="min-w-0 overflow-hidden text-chrome-dense text-ellipsis whitespace-nowrap opacity-70">{task.serviceName ? `${task.serviceName} · ${task.projectLabel}` : task.projectLabel}</span>
   {:else if cell.token.id === "owner" && task.share}
     <span
       class="flex min-w-0 shrink items-center gap-1 opacity-70"
@@ -787,7 +784,6 @@
                 onSelect={() => onSelectSession(listed)}
                 onMore={(event) => onMoreSession(event, listed)}
                 onClose={() => onCloseSession(listed)}
-                showsArchive={showsArchiveAction}
                 onDragStart={onDragSession ? (event) => onDragSession(event, listed) : undefined}
               />
             {/each}

@@ -13,14 +13,7 @@ the same repository. Refresh the list after adding a repository to a container.
 Select a project to see its pull requests, or select **All projects** for the
 project list across hosts.
 
-An agent can pass a local branch name as `head` to `pull_request_create`. The
-branch must be checked out in the selected Git repository. If the session
-starts in a project folder with no Git repository of its own, Solus uses the
-one Git checkout it finds inside that folder. If it finds several, the tool
-lists them. Open a session in the checkout you want and try again.
-Without `head`, the tool uses the current branch of the selected checkout.
-The result gives the local branch as `headBranch` and links the pull request to
-the calling session.
+When asking an agent to open a pull request, specify the branch if you want to use a different checkout. If the project contains several repositories, start the session in the checkout you want.
 
 ## Open a GitHub pull request from search
 
@@ -109,6 +102,23 @@ request.
 Review Mode does not show the capsule. It shows the move in its status card
 and keeps the comment button in the corner.
 
+## Fix a linked pull request in its session
+
+On desktop and web, the Git section of the project panel shows the pull
+requests of the session. When a pull request has conflicts or failing checks,
+its row shows **Resolve** or **Fix**. Select it to add the task to the composer
+of this session. Solus keeps the text that is already in the composer and adds
+the task after it. Read the task, then send it.
+
+The task names the repository, the pull request, and its branches. If the
+checkout of the session is on a different branch, the task tells the agent to
+switch to the pull request branch first, and to stop if the checkout has
+uncommitted changes. If the checkout is of a different repository, the task
+tells the agent to work in a separate checkout of that repository.
+
+On mobile, open the pull request, select **Resolve conflicts** or **Address
+feedback**, and then select the session.
+
 ## Review a pull request with an agent
 
 On desktop and web, select **Agent review** on the pull request page.
@@ -141,3 +151,12 @@ pull request can still appear in other sessions that use the checkout.
 
 To show it in the session again, use the link action in the Git menu or link
 the pull request by URL. You can still find and review it in **Pull requests**.
+
+## See what a session watches
+
+When a session watches a pull request, the status line at the end of the
+conversation shows it, with the subagents and background commands that still
+run. On desktop and web, click the line to expand the list below it: open a
+pull request or a subagent there, or stop watching a pull request. On mobile,
+tap the line to open the background work sheet. Tap a pull request to open it,
+or touch and hold it to stop watching.

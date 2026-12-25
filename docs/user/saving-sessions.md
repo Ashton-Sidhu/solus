@@ -2,7 +2,7 @@
 
 Solus can keep a copy of each session in Solus Cloud: the prompts, the answers, and the code changes of each turn. With a copy, a session can be read when the computer that ran it is off. Without a copy, each conversation stays on its computer, and you read it only from there.
 
-**Save sessions to Solus Cloud** is on by default. A host has no switch for it.
+**Save sessions to Solus Cloud** is on by default. On a personal host, check **Access** and choose **Connected to my account** to allow copies. With **Reachable from my devices**, sessions stay on that host even if you sign in on a client.
 
 ## Where to turn it off
 
@@ -89,10 +89,23 @@ You cannot move a session while it runs, or before Solus Cloud has a copy of it.
 
 - **Where to start it:** on desktop and web, the host icon in the session action bar, the command palette, or the session's context menu. On the phone, the thread header menu, the command palette, or a long press on the session in the list. An agent can also ask for it with a card; the session moves only when you click **Continue**.
 - **What moves:** the conversation and the code of each repository of the session, with your edits since the last turn and new files that Git does not ignore. A repository of the project that no turn changed is copied from its remote on the second host. A session that works in the project's own folder, not in a worktree of its own, takes only the files it changed; the host list then says how many other changed files stay on the first host.
+- **A session with no project:** its chat folder moves with it. Solus copies the files of the folder as they are when the move starts, and the session continues in a new chat folder with those files. These stay on the first host: files that a `.gitignore` in the folder leaves out, `node_modules`, `.env` files, links, Git repositories inside the folder, and empty folders. If the files are larger than 200 MB, the move fails as it does for code that is too large, and the session stays on the first host.
 - **How it moves:** the host the session is on now sends the session to the host you choose. The second host does not need to reach the first one.
 - **During a turn:** the session continues there when the turn ends. **Keep here** cancels. A new prompt on the first host before that also cancels.
 - **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.
 - **After it moves:** the conversation follows the session to the second host. A prompt that you send later on the first host gets the newer turns from the second host first.
+
+## The copy on your own computer
+
+The host also keeps its own copy of each session, which **Continue on another host** uses. To save disk space, it deletes that copy when the session has had no activity for 14 days. Change the number of days in **Settings → Host → Retention**.
+
+The host deletes a copy only if it can make it again from the transcript that the agent keeps. When you continue such a session, the host makes a new copy first. These copies stay:
+
+- a session with a copy in Solus Cloud
+- a session whose agent transcript is gone, or is shorter than the copy
+- a session that changed from one agent to another
+
+Agents delete their own transcripts too. Claude Code does so after 30 days, unless you set `cleanupPeriodDays` in its settings. After that, a session whose copy was deleted can no longer be read or continued.
 
 ## When you change the setting
 

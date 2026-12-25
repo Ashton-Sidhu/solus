@@ -14,6 +14,7 @@ export interface FeedEntry extends TurnMessage {
   monitor?: boolean
   isCompactCommand?: boolean
   hasFailedSend?: boolean
+  deferred?: boolean
   hasOutputs?: boolean
   viewsImage?: boolean
   hasLiveApp?: boolean
@@ -78,7 +79,7 @@ function toolEntry(item: Extract<TranscriptItem, { kind: 'tool' }>, base: EntryB
   const viewsImage = !!(item.viewedImagePath ?? viewedImagePath(toolName, item.input, toolStatus))
   const hasLiveApp = !!mcpAppLiveToolName(toolName) && (toolStatus === 'running' || !!context.isLiveAppHeld?.(item.toolId))
   return {
-    ...base, role: 'tool', toolStatus, toolName, questionAnswer, secretOutcomes, hasOutputs, viewsImage, hasLiveApp,
+    ...base, role: 'tool', deferred: !!item.deferredWork, toolStatus, toolName, questionAnswer, secretOutcomes, hasOutputs, viewsImage, hasLiveApp,
     subMessages: item.subagent ? [] : undefined, toolCompletedAt: item.completedAt,
     signature: `tool:${toolStatus}:${hasOutputs}:${viewsImage}:${hasLiveApp}:${!!secretOutcomes}:${questionAnswer?.questionId}`,
   }
@@ -91,8 +92,7 @@ function cardEntry(
   if ('activity' in item) return showsActivity(item.activity, context.currentUserId ?? null) ? { ...base, role: 'system', activity: item.activity } : null
   switch (item.kind) {
     case 'answer': return { ...base, role: 'system', questionAnswer: item.answer }
-    case 'relay': return { ...base, role: 'system', relay: item.sources }
-    case 'update': return { ...base, role: 'system', updateLine: item.line }
+    case 'relay': return { ...base, role: 'system', relay: item.sources, relayJoinsTurn: item.joinsTurn }
     case 'notice': return { ...base, role: 'system', content: item.text }
     case 'compaction': return { ...base, role: 'system', isCompacting: item.compaction.isRunning, signature: `compaction:${!!item.compaction.isRunning}` }
     case 'inline_html': return { ...base, role: 'assistant', artifact: { kind: 'html' } }

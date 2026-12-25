@@ -13,7 +13,7 @@ export function refreshingSessionIndexOnList(
     listSessions: async (context, query) => {
       if (!query.cursor && !query.sessionIds) requestRefresh()
       const page = await operations.listSessions(context, query)
-      if (!query.cursor && !query.sessionIds && query.scope !== 'pinned' && page.items.length > 0) {
+      if (!query.cursor && !query.sessionIds && query.scope !== 'pinned' && query.scope !== 'archived' && page.items.length > 0) {
         onFirstPageListed?.(selectPrewarmSessionIds(page.items.map(sessionRecord).map((record) => ({
           sessionId: record.sessionId,
           settled: settleFor(record.state, record.view).settledAt != null,

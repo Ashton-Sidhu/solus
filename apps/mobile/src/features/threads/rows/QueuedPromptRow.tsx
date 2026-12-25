@@ -1,3 +1,4 @@
+import { canEditQueuedPrompt } from "@solus/contracts/session-queue";
 import type { QueuedPromptSnapshot } from "@solus/contracts/types";
 import type {
   ConversationMeta,
@@ -13,6 +14,7 @@ import {
   promptAttribution,
   promptText,
   queuedPromptAttachments,
+  queuedPromptAttribution,
   type PromptItem,
 } from "./message-prompt";
 import { PromptBubble } from "./message-prompt-bubble";
@@ -40,9 +42,7 @@ function QueueEntryPrompt(props: {
   );
   const attachments = useMemo(() => (entry ? queuedPromptAttachments(entry) : null), [entry]);
   if (!entry || !attachments) return null;
-  const attribution = entry.suggestedBy
-    ? ({ kind: "suggested", name: entry.suggestedBy.displayName } as const)
-    : OWN_PROMPT;
+  const attribution = queuedPromptAttribution(entry);
   const { onEditQueuedPrompt } = env;
   return (
     <PromptBubble
@@ -58,7 +58,7 @@ function QueueEntryPrompt(props: {
       isGroupedWithNext={row.isGroupedWithNext}
       isEntering={isFreshMessage(entry.enqueuedAt, scope)}
       onEdit={
-        onEditQueuedPrompt && !entry.suggestedBy ? () => onEditQueuedPrompt(entry.queueId) : null
+        onEditQueuedPrompt && canEditQueuedPrompt(entry) ? () => onEditQueuedPrompt(entry.queueId) : null
       }
     />
   );

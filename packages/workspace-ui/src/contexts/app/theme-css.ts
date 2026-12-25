@@ -1,5 +1,5 @@
 /**
- * Paints the person's theme CSS (docs/theme-css.md) into one adopted
+ * Paints the person's theme CSS (docs/internals/10_workspace-ui.md#theme-css-is-a-public-contract) into one adopted
  * stylesheet. Adopted sheets order after the document's own, and they cannot
  * hold @import.
  *

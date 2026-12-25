@@ -135,6 +135,10 @@ export const settingsDefinitions = {
   "appearance.section-theme": {
     label: "Theme",
   },
+  "appearance.section-color-theme": {
+    label: "Color theme",
+    description: "Pick a palette for light and dark mode. They can differ.",
+  },
   "appearance.section-layout": {
     label: "Layout",
   },
@@ -418,6 +422,10 @@ export const settingsDefinitions = {
     label: "Default setup script",
     description: "The script a new cloud host runs when it starts.",
   },
+  "organization.services": {
+    label: "Services",
+    description: "The outside services that work for you. See and revoke them in the Solus console.",
+  },
   "organization.leave": {
     label: "Leave organization",
     description: "Its hosts leave your reach. Hosts you shared stop being shared.",
@@ -582,5 +590,9 @@ export const settingsDefinitions = {
   "host.delete-unfiled-recordings-after": {
     label: "Delete unfiled recordings after",
     description: "Days to keep browser recordings that are not filed or sent to an agent.",
+  },
+  "host.delete-session-copies-after": {
+    label: "Delete unused session copies after",
+    description: "Days without activity. Solus keeps a copy that it cannot make again.",
   },
 } satisfies Record<string, SettingCopy>

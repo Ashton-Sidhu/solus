@@ -7,6 +7,7 @@ import type {
 } from './generated'
 import type {
   ConfigReadResponse,
+  ConfigRequirementsReadResponse,
   GetAccountResponse,
   LoginAccountResponse,
   CancelLoginAccountResponse,
@@ -94,6 +95,7 @@ export type CodexThreadGoalSetParams = ThreadGoalSetParams
 export interface CodexResponseByMethod {
   initialize: InitializeResponse
   'config/read': ConfigReadResponse
+  'configRequirements/read': ConfigRequirementsReadResponse
   'skills/extraRoots/set': SkillsExtraRootsSetResponse
   'thread/compact/start': ThreadCompactStartResponse
   'thread/start': CodexThreadStartResponse

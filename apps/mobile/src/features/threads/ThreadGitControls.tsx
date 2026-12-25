@@ -84,6 +84,7 @@ export type ThreadGitMenuProps = {
   readonly onPull: () => Promise<void>;
   readonly onPublish: () => void;
   readonly onRunAction: (input: GitActionInput) => Promise<boolean>;
+  readonly onCancelAction?: () => Promise<void>;
 };
 
 function useThreadGitControlModel(props: ThreadGitMenuProps) {
@@ -277,6 +278,18 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
                     void model.runQuickAction();
                   },
                 }]),
+            ...(props.work?.cancel && props.onCancelAction
+              ? [{
+                  id: "git-cancel-action",
+                  title: props.work.cancel === "requested" ? gt("Canceling push…") : gt("Cancel push"),
+                  icon: "xmark",
+                  disabled: props.work.cancel === "requested",
+                  subtitle: gt("Commits stay on this branch."),
+                  onPress: () => {
+                    void props.onCancelAction?.();
+                  },
+                }]
+              : []),
           ]),
       {
         id: "git-review",

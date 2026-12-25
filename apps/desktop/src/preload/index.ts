@@ -82,8 +82,6 @@ const nativeApi: NativeSolusAPI = {
   downloadHostAsset: (url: string) => ipcRenderer.invoke('solus:download-host-asset', url),
   startFileDrag: (token: string) => ipcRenderer.invoke('solus:start-file-drag', token),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
-  readAttachmentBytes: (path: string, mime: string) =>
-    ipcRenderer.invoke('solus:read-attachment-bytes', path, mime),
   setZoomFactor: (factor: number) =>
     ipcRenderer.send('solus:set-zoom-factor', factor),
   allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),
@@ -123,6 +121,7 @@ const nativeApi: NativeSolusAPI = {
   uplinkReadAccount: () => ipcRenderer.invoke('solus:uplink-read-account'),
   uplinkRemoveHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-remove-host', hostId),
   uplinkRenameHost: (hostId: string, label: string) => ipcRenderer.invoke('solus:uplink-rename-host', hostId, label),
+  uplinkKeepHost: (hostId: string) => ipcRenderer.invoke('solus:uplink-keep-host', hostId),
   accountSettingsGet: () => ipcRenderer.invoke('solus:account-settings-get'),
   accountSettingsPatch: (version: string, request: AccountSettingsPatchRequest) => ipcRenderer.invoke('solus:account-settings-patch', version, request),
   accountSettingsDelete: () => ipcRenderer.invoke('solus:account-settings-delete'),
@@ -178,6 +177,10 @@ const nativeApi: NativeSolusAPI = {
   setAppPermission: (change: AppPermissionChange) => ipcRenderer.invoke('solus:app-permission-set', change),
   forgetApp: (target: AppShortcutTarget) => ipcRenderer.invoke('solus:app-forget', target),
   onAppPermissionsChanged: channelFanOut<[]>('solus:app-permissions-changed'),
+}
+
+if (process.platform === 'linux' && (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP)) {
+  nativeApi.readPastedClipboardImage = () => ipcRenderer.invoke('solus:read-pasted-clipboard-image')
 }
 
 contextBridge.exposeInMainWorld('solusNative', nativeApi)

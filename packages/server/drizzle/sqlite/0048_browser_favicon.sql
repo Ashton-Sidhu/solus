@@ -1,0 +1,1 @@
+ALTER TABLE `browser_library` ADD `favicon` text;

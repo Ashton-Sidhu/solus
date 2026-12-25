@@ -14,7 +14,7 @@ import { configureOtel } from './otel'
 import { getHostConfig } from './host/settings'
 import { startManagedWorktreeCleanup } from './execution/sessions/managed-worktree-cleanup'
 import { startWorkStorage } from './sync/works/work-storage-runtime'
-import { SessionArchiveWriter } from './sync/sessions/session-archive-writer'
+import { SessionArchiveWriter, startSessionRepositorySweep } from './sync/sessions/session-archive-writer'
 import { SessionPusher } from './sync/sessions/session-push'
 import { DelegatedSessionRemoteAccess } from './sync/sessions/session-remote-access'
 import { sessionCloudIdentity } from './sync/sessions/session-cloud-identity'
@@ -49,7 +49,8 @@ import { ModelPricesService, downloadLiteLlmPrices } from './updates/model-price
 import { detectInstallKind } from './updates/install-kind'
 import { fetchLatestRelease } from './updates/release-sources'
 import { rmSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
+import { CHAT_ROOT_NAME, isChat } from '@solus/contracts/chat'
 import { z } from 'zod'
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server as HttpServer } from 'http'
 import { SolusServer } from './transport/server'
@@ -64,6 +65,11 @@ import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './t
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
 import { moveHostFilesToSolusDir } from './host/host-files-repair'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
+import { RunAdmission } from './execution/service-runs/run-admission'
+import { RunWorkspaces } from './execution/service-runs/run-workspace'
+import { RunHost } from './execution/service-runs/run-host'
+import { PersonRuns } from './execution/service-runs/person-runs'
+import { ServiceRuns } from './execution/service-runs/service-runs'
 import { createWebhookService } from './execution/webhooks/webhook-service'
 import { onWebhookChanged, onWebhookDelivery } from './execution/webhooks/webhook-events'
 import { registerWebhookHandlers } from './transport/handlers/webhook-handlers'
@@ -143,6 +149,7 @@ import { AppWebhooks, webhookInput } from './apps/app-webhooks'
 import { AppWorkflows } from './apps/app-workflows'
 import { failInterruptedBuilds, failInterruptedCalls } from './data/apps/app-store'
 import { unlinkAppFromSessions } from './data/sessions/session-links'
+import { sessionUseByPerson } from './data/sessions/session-use'
 import { useAppsForTools } from './execution/agents/tools/app-tools'
 import { IntegrationApps } from './integrations/mcp-apps'
 import { ClaudeAppProcesses, useClaudeAppCapture } from './execution/agents/claude/claude-mcp-apps'
@@ -229,6 +236,7 @@ import { SshDeviceHost, sshDeviceTarget } from './devices/ssh-device-host'
 import { SshClient } from './platform/ssh'
 import { registerDeviceHandlers } from './transport/handlers/device-handlers'
 import type { SessionRuntime } from './execution/session-runtime'
+import { watchSessionCommandCleanup } from './execution/sessions/session-command-cleanup'
 import { setAgentToolEndpointUrl } from './execution/agents/tools/agent-tool-endpoint'
 import { installAppAccessChecks } from './admission/app-sign-in'
 import { LOCAL_POLICY_ORGANIZATION_ID } from '@solus/contracts/policy'
@@ -359,7 +367,7 @@ import { createLogger, isDebugEnabled } from './logger'
 import { acquireLock } from './host/server-lock'
 import { getHostId, issueSessionToken, revokeDevice } from './admission/auth'
 import { hostIdentity } from './host/host-identity'
-import { probeHostCapabilities, registerSetupHandlers } from './transport/handlers/setup-handlers'
+import { probeHostCapabilities, projectsVisibleTo, registerSetupHandlers } from './transport/handlers/setup-handlers'
 import packageJson from '../../../package.json'
 import { appVersion, dataDir, solusDir } from './platform/paths'
 import { onTasksChanged } from './data/tasks/task-store'
@@ -386,7 +394,7 @@ import { onTurnRowWritten } from './data/insights/span-table'
 import { projectSessionEvent, serializedBytes } from './data/sessions/result-projection'
 import { activityFor } from './data/activity/activity'
 import { WorktreeMover } from './execution/sessions/worktree-move'
-import { moveChatAtTurnEnd, replacementFolder } from './execution/sessions/session-workspace'
+import { moveWorkspaceAtTurnEnd, replacementFolder } from './execution/sessions/session-workspace'
 import { WorktreeOffers } from './execution/sessions/worktree-offers'
 import { SessionExecutionRecorder } from './execution/sessions/session-execution-recorder'
 import { interruptOwnSessionExecutions } from './data/sessions/session-executions'
@@ -716,12 +724,15 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sessionPlace: async (sessionId) => {
       const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
       if (!record) return null
-      const workTree = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)?.worktreePath ?? record.cwd ?? null
-      return { organizationId: record.organizationId, workTree, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
+      const checkout = opts.sessionRuntime.sessionCheckouts.getGitContext(sessionId)
+      const workTree = checkout?.worktreePath ?? record.cwd ?? null
+      const chatFolder = !checkout && record.cwd && isChat(record.cwd) && basename(record.cwd) !== CHAT_ROOT_NAME ? record.cwd : null
+      return { organizationId: record.organizationId, workTree, chatFolder, folders: opts.sessionRuntime.sessionFolders.checkpointTargets(sessionId) }
     },
   })
   opts.sessionRuntime.useSessionArchive(sessionArchive)
   sessionArchive.resume()
+  const stopSessionRepositorySweep = startSessionRepositorySweep(sessionArchive, () => getHostConfig().config.sessionRepositoryRetentionDays)
   const presence = new PresenceManager({ describeSession: (sessionId) => opts.sessionRuntime.watchers.sessionActivityFor(sessionId) })
   const publishHostPresence = (organizationId?: string): void => {
     const rooms = organizationId ? [organizationId] : presence.organizations()
@@ -786,6 +797,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     }),
     onTaskSourcesChanged((sourceKeys) => { void events.broadcast('issues.sourcesChanged', { sourceKeys }) }),
     stopTaskSourcePolling,
+    watchSessionCommandCleanup(opts.sessionRuntime),
     onSessionStateChanged((sessionId, state) => events.broadcast('session.stateChanged', { sessionId, state })),
     publishSessionReadStates(events, personConnections),
     onPullRequestWatchesChanged((sessionId) => {
@@ -810,6 +822,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   ]
   const isBusyForPullRequestSettlement = (sessionId: string) =>
     opts.sessionRuntime.statuses.isSessionBusy(sessionId)
+    || opts.sessionRuntime.statuses.liveSessionStatus(sessionId) === 'background'
     || opts.sessionRuntime.scheduler.requestQueue.hasPromptMatching(sessionId, isPullRequestMergeWake)
   const prSync = new PrSync({
     publish: (change) => events.broadcast('pr.changed', change),
@@ -886,8 +899,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return projectId ? projectsFor(actor).get(projectId) : null
     },
     taskFolders: opts.sessionRuntime.taskFolders,
-    workspaceFolder: async (folder) => (await replacementFolder(folder)).cwd,
-    moveChat: (sessionId, folder, actor) => moveChatAtTurnEnd(opts.sessionRuntime, sessionId, folder, actor),
+    workspaceFolder: async (folder, sessionId, actor) => {
+      await assertRpcAccess('sessionWorkspace', actor.principal, [{ sessionId }], shares)
+      return (await replacementFolder(folder)).cwd
+    },
+    moveWorkspace: (sessionId, from, folder, actor) => moveWorkspaceAtTurnEnd(opts.sessionRuntime, sessionId, from, folder, actor),
   })
   setWorktreeMover(worktreeMover, (sessionId) => opts.sessionRuntime.actorOfSession(sessionId))
   await worktreeMover.restoreHeldMoves().catch((error) => log.warn('held_checkout_moves_restore_failed', { error: String(error) }))
@@ -1106,7 +1122,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onAppActivity((event) => events.broadcast('apps.activity', event)),
     onAppSignalOccurred((event) => events.broadcast('apps.signalOccurred', event)),
   )
-  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps.
+  // The vault: the machine owner's credentials for agents and apps.
   const vaultOnePassword = new OnePasswordConnection()
   // The host's own reads, for "used by" and for the apps a changed item reloads (§7, §8.2).
   const appsOfHost = async () => (await apps.list({ principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) })).map((app) => ({ id: app.id, name: app.name }))
@@ -1334,7 +1350,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     accountOrigin: () => hostOrganizationsDeps.registration()?.directoryUrl ?? null,
   })
   const remoteHosts = new RemoteHosts(accountReach, introducedHosts, () => lanDiscovery.discoverServers(), forwardedHosts, fetch, hostPairings, readHostList)
-  const hostIntroductionsAllowed = () => !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
+  const hostIntroductionsAllowed = () => introducedHosts.automatic && !hostPolicies().capabilityDenial('remoteAccess', 'host introductions')
   const mesh = hostMesh({
     self: () => ({
       hostId: getHostId(),
@@ -1397,6 +1413,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     cliSetups: atlassianCliSetups,
   })
   setSessionController({
+    currentMessage: (sessionId) => {
+      const message = opts.sessionRuntime.turnLog.get(sessionId)?.findLast((event) => event.type === 'user_message')
+      const id = message && opts.sessionRuntime.eventCursor(message)
+      return message && id ? { message, id } : undefined
+    },
     fork: {
       runtime: opts.sessionRuntime,
       readsFor: (principal) => sessionReadsFor(server, { clientId: 'agent-tool', principal }),
@@ -1460,6 +1481,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   server.register('decideSessionPlan', async (args, ctx) => {
     const [sessionCtx, targetSessionId, decision, comment] = args
     await assertRpcAccess('stopSession', ctx.principal, [targetSessionId], shares)
+    opts.sessionRuntime.assertDecidesPlan(sessionCtx.session.sessionId, targetSessionId, ctx.actor)
     return orchestrator.decidePlan(sessionCtx.session.sessionId, targetSessionId, decision === 'approve' ? 'approve' : 'request_changes', ctx.actor, comment)
   })
   server.register('stopSession', async (args, ctx) => {
@@ -1607,6 +1629,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   domainEventUnsubscribes.push(() => sessionReads.dispose())
   registerPersonHistoryHandlers(server, () => LOCAL_ORGANIZATION_ID)
   phaseDone('domain_handlers_registered')
+  let serviceRuns: ServiceRuns | null = null
+  let runHost: RunHost | null = null
+  let personRuns: PersonRuns | undefined
   const updatesAllowed = () => hostPolicies().hostSetting('updates')?.value.mode !== 'off'
   const supervisor = opts.updateSupervisor
   function publishProviderUpdateStatus(status: UpdateStatusService['status']): void {
@@ -1645,7 +1670,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     refresh: async () => { await hostUpdates.refreshServer(); assertUpdatesAllowed() },
     publish: (support) => hostUpdates.setServerUpdate(support),
     blockNewTurns: (blocked) => { opts.sessionRuntime.setUpdatePending(blocked); setAutomationUpdatesPaused(blocked) },
-    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
+    hasWork: () => hostUpdates.isUpdatingAgents || activeSetupSteps > 0 || !!runHost?.hasOpenRuns() || hasAutomationWork() || opts.sessionRuntime.hasWorkForUpdate(),
     send: (message) => { if (!supervisor) throw new Error('No update supervisor.'); supervisor.send(message) },
   }, supervisor?.support ?? { supported: false, reason: 'Start a supported installation through solus start or solus-server to enable remote updates.', operation: null })
   let isStoppingForUpdate = false
@@ -1738,6 +1763,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       hostDiagnostics: (args, caller) => server.handle('hostDiagnostics', args, caller),
       hostCpuProfile: (args, caller) => server.handle('hostCpuProfile', args, caller),
       serverGetCapabilities: (args, caller) => server.handle('serverGetCapabilities', args, caller),
+      environmentNameSet: (args, caller) => server.handle('environmentNameSet', args, caller),
     },
   })
   opts.sessionRuntime.launcher.prepareDispatchCheckout = setup.prepareDispatchCheckout
@@ -1826,7 +1852,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const browserRegistry = registerBrowserHandlers(server, {
     events,
-    clients: { ids: () => clientEvents.routableClientIds(), principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL },
+    clients: {
+      ids: () => clientEvents.routableClientIds(),
+      connected: (clientId) => !!ws?.principalOf(clientId),
+      principalOf: (clientId) => ws?.principalOf(clientId) ?? CREDENTIAL_FREE_PRINCIPAL,
+    },
     frames: browserFrames,
     checkouts: opts.sessionRuntime.checkouts,
     resources: shares,
@@ -1955,6 +1985,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     hostOrganizations.registrationChanged(registration?.hostId ?? null)
     uplinkManager?.registrationChanged(registration)
     localClient.registrationChanged()
+    serviceRuns?.linkChanged()
   }
   let drainWebhooks: (reason: WebhookDrainReason) => void = () => {}
   const uplinkStatus = () => ({ registration: registrar.status(), link: uplinkManager.status() })
@@ -2001,9 +2032,11 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   hostOrganizationsDeps.registrationRefused = () => { void registrar.check() }
   followRegistration(registrar.current())
   const managedHostActivity = new ManagedHostActivity({
-    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake(),
+    isBusy: () => opts.sessionRuntime.statuses.hasWorkToKeepAwake() || !!runHost?.hasOpenRuns(),
+    isRunning: (now) => opts.sessionRuntime.statuses.hasRunningTurn(now),
     nextDueAt: nextAutomationDueAt,
     lastForegroundAt: () => activityLeases.lastForegroundAt(),
+    sessionUse: sessionUseByPerson,
     registration: () => registrar.current(),
     credential: () => registrar.credential(),
   })
@@ -2092,9 +2125,38 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       transcriptMirror,
       interruptSweep,
     })
+    const runAdmission = new RunAdmission({
+      runtime: opts.sessionRuntime,
+      readStanding: async () => { await Promise.all([hostDelegations.refresh(), hostOrganizations.fresh()]) },
+      ownerUserId: () => hostOrganizations.owner()?.userId ?? null,
+    })
+    runHost = new RunHost({
+      runtime: opts.sessionRuntime,
+      exchanges: () => orchestrator.received,
+      workspaces: new RunWorkspaces({
+        runtime: opts.sessionRuntime,
+        readProjects: (reader) => sharedProjects.directory(reader, { refresh: true }),
+        prepareCheckout: setup.prepareDispatchCheckout,
+        folderListFor: ({ principal }) => async () => projectsVisibleTo(principal, await listFolders()).map((project) => project.path),
+        keptFolders,
+      }),
+    })
+    personRuns = new PersonRuns({ runtime: opts.sessionRuntime, exchanges: () => orchestrator.received, admission: runAdmission, runs: runHost, resources: shares })
+    runHost.recover()
+    serviceRuns = new ServiceRuns({
+      runtime: opts.sessionRuntime,
+      exchanges: () => orchestrator.received,
+      admission: runAdmission,
+      runs: runHost,
+      registration: () => registrar.current(),
+      controlToken: () => registrar.controlToken(),
+      isConnected: () => machineKind() === 'cloud' || account.connectionAnswer() === 'connected',
+      verify: (token, hostId) => tokenVerifier?.verifyRun(token, hostId) ?? Promise.resolve({ ok: false, reason: 'not-linked' }),
+    })
     domainEventUnsubscribes.push(followHostAccountLinks(getDatabase()))
     domainEventUnsubscribes.push(account.onChanged((state, previous) => {
       void events.broadcast('host.accountChanged', state)
+      serviceRuns?.linkChanged()
       if (state.kind === 'signed-out') {
         if (previous) sessionPusher?.signedOut()
         githubCredentials().forgetOwnerAccountCopy()
@@ -2241,6 +2303,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         () => opts.sessionRuntime.requestSessionIndexRefresh(),
         (sessionIds) => { void historyPrewarm.warm(sessionIds) },
       ),
+      runs: personRuns,
       ...apiSettings,
     },
     isVerifyingUpdate: () => server.isVerifyingUpdate,
@@ -2409,6 +2472,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     for (const sessionId of opts.sessionRuntime.watchers.sessionsWatchedBy(clientId)) publishSessionPresence(sessionId)
   }
   function handlePresenceDisconnected(clientId: string): void {
+    void browserRegistry.releaseClientControl(clientId)
     sessionReads.disconnected(clientId)
     const room = presence.organizationOf(clientId)
     const left = presence.leave(clientId)
@@ -2473,6 +2537,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     runnerDelivery?.start()
     hostOrganizations.start()
     managedHostActivity.start()
+    serviceRuns?.start()
   }
   if (hasOrgRegistration) {
     if (uplinkManager.isReachedDirectly()) managedHostActivity.start()
@@ -2664,6 +2729,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const changeAccountConnection = (connection: HostAccountConnection): void => {
     setAccountConnection(connection)
     account.setConnection(connection)
+    serviceRuns?.linkChanged()
   }
   registerUplinkHandlers(server, {
     connectAccount: async (accessToken) => {
@@ -2755,6 +2821,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       shutdownPromise = (async () => {
         const startedAt = Date.now()
         log.info('server_shutdown_started', { isRestarting })
+        serviceRuns?.stop()
         await shutdownStep('integration_oauth', () => integrationOAuth.close())
         await shutdownStep('uptime', () => uptime.stop())
         await shutdownStep('worktree_cleanup', () => stopWorktreeCleanup())
@@ -2816,6 +2883,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         await shutdownStep('http', () => closeHttpServer(http, 'http'))
         await shutdownStep('tunnel_http', () => closeHttpServer(tunnelHttp, 'tunnel_http'))
         await shutdownStep('work_storage', () => workStorageRuntime.stop())
+        stopSessionRepositorySweep()
         await shutdownStep('session_archive', () => sessionArchive.stop())
         await shutdownStep('session_pusher', () => sessionPusher?.stop())
         await shutdownStep('session_bundle_transfers', () => sessionBundleTransfers.stop())

@@ -4,20 +4,21 @@
   import FilePreviewStream, { type FileSaveState } from "../artifact/FilePreviewStream.svelte";
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import HtmlFilePreview from "./HtmlFilePreview.svelte";
+  import NotebookFilePreview from "./NotebookFilePreview.svelte";
   import LargeMarkdownFilePreview from "./LargeMarkdownFilePreview.svelte";
   import LargeTextFilePreview from "./LargeTextFilePreview.svelte";
   import MarkdownFileSurface from "./MarkdownFileSurface.svelte";
   import NonTextFilePreview from "./NonTextFilePreview.svelte";
   import type { FileSymbols } from "./lib/file-symbols.svelte";
-  import type { HtmlFileViewMode } from "./lib/html-file";
+  import type { RenderedFileKind, RenderedFileViewMode } from "./lib/rendered-file";
   import type { MarkdownFileViewMode } from "./lib/markdown-file";
   import type { NonTextFile } from "./lib/non-text-file";
 
   let {
     api, ctx, cwd, serverId, isDark, showSkeleton, fileLoading, fileError,
     selectedPath, selectedNonText, selectedContents, selectedPage, selectedPositionKey, selectedLine, revealEpoch,
-    isSelectedMarkdown, markdownViewMode, isSelectedHtml, htmlViewMode, htmlSourceMounted, showsHtmlPreview,
-    htmlContents, isReadOnly, symbols, readPage, reload, onSaveStateChange, onContentsChange,
+    isSelectedMarkdown, markdownViewMode, renderedKind, renderedViewMode, renderedSourceMounted, showsRenderedPreview,
+    renderedContents, isReadOnly, symbols, readPage, reload, onSaveStateChange, onContentsChange,
     markdownSurfaceRef = $bindable(null), filePreviewRef = $bindable(null),
   }: {
     api: HostApi;
@@ -37,11 +38,11 @@
     revealEpoch: number;
     isSelectedMarkdown: boolean;
     markdownViewMode: MarkdownFileViewMode;
-    isSelectedHtml: boolean;
-    htmlViewMode: HtmlFileViewMode;
-    htmlSourceMounted: boolean;
-    showsHtmlPreview: boolean;
-    htmlContents: string;
+    renderedKind: RenderedFileKind | null;
+    renderedViewMode: RenderedFileViewMode;
+    renderedSourceMounted: boolean;
+    showsRenderedPreview: boolean;
+    renderedContents: string;
     isReadOnly: boolean;
     symbols: FileSymbols;
     readPage: (path: string, index: number, revision: string) => Promise<FilePreviewResult>;
@@ -127,11 +128,13 @@
         {onSaveStateChange}
       />
     {:else}
-      {#if showsHtmlPreview}
-        <HtmlFilePreview contents={htmlContents} title={selectedPath} />
+      {#if showsRenderedPreview && renderedKind === "notebook"}
+        <NotebookFilePreview contents={renderedContents} title={selectedPath} />
+      {:else if showsRenderedPreview}
+        <HtmlFilePreview contents={renderedContents} title={selectedPath} />
       {/if}
-      {#if !isSelectedHtml || htmlViewMode === "source" || htmlSourceMounted}
-        <div class="flex min-h-0 flex-1 flex-col" style:display={showsHtmlPreview ? "none" : undefined}>
+      {#if !renderedKind || renderedViewMode === "source" || renderedSourceMounted}
+        <div class="flex min-h-0 flex-1 flex-col" style:display={showsRenderedPreview ? "none" : undefined}>
           <FilePreviewStream
             bind:this={filePreviewRef}
             {api}

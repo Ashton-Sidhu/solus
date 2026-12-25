@@ -37,7 +37,6 @@ import { solusDir, resolveHomePath } from '@solus/server/platform/paths'
 import type { SolusServer } from '@solus/server/transport/server'
 import { uploadBucketId } from '@solus/server/transport/handlers/attachment-handlers'
 import { filePathsToAttachments, folderPathAttachment } from '@solus/server/transport/attachment-utils'
-import { allowClientAttachmentReads } from '@solus/desktop-main/client-attachment-read'
 
 const log = createLogger('main', 'file-handlers')
 const { terminal } = desktopPlatform
@@ -168,9 +167,7 @@ export function registerFileHandlers(server: SolusServer, deps: FileDeps): void 
     }
     const result = await dialog.showOpenDialog(win, options)
     if (result.canceled || result.filePaths.length === 0) return null
-    const attachments = await filePathsToAttachments(result.filePaths, codexAttachmentBucket(ctx))
-    allowClientAttachmentReads(attachments.map((attachment) => attachment.path))
-    return attachments
+    return filePathsToAttachments(result.filePaths, codexAttachmentBucket(ctx))
   })
 
   server.register('pickAttachmentFolder', async ([initialDirectory]) => {

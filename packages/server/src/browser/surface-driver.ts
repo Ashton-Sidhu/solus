@@ -1,3 +1,4 @@
+import type { Page } from 'playwright-core'
 import type {
   BrowserAppearance,
   BrowserBasicAuthAnswer,
@@ -17,6 +18,7 @@ export interface BrowserSurfaceDriver {
   readonly kind: Exclude<BrowserHostKind, 'none'>
   applyEmulation(emulation: BrowserEmulation): Promise<void>
   navigate(op: BrowserNavigateOp): Promise<void>
+  automationPage(): Promise<Page>
   captureScreenshot(): Promise<string>
   startScreencast(options: BrowserScreencastOptions, onFrame: BrowserFrameListener): Promise<void>
   stopScreencast(): Promise<void>
@@ -74,6 +76,7 @@ export function browserDialogType(raw: string): BrowserDialog['type'] {
 }
 
 export interface BrowserDialogState {
+  cancelPending?: () => void
   open: BrowserDialog | null
   last: (BrowserDialog & { answer: 'accepted' | 'dismissed' | null }) | null
 }
@@ -125,7 +128,9 @@ export class BrowserDialogTracker {
   }
 
   state(): BrowserDialogState {
-    return { open: this.current?.dialog ?? null, last: this.last }
+    const state: BrowserDialogState = { open: this.current?.dialog ?? null, last: this.last }
+    if (this.waiting) state.cancelPending = () => { this.waiting = null }
+    return state
   }
 
   private async settle(

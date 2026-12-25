@@ -3,6 +3,13 @@ import type { DeviceState, DeviceHostConfig, DeviceConfigureRequest, DevicePlatf
 import type { HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 
+interface DeviceWatch {
+  connection: HostConnection
+  stop: () => void
+  epoch: number
+  loading?: symbol
+}
+
 export class NativeDevices {
   readonly changes = new Listeners()
   private readonly states = new Map<string, DeviceState>()
@@ -10,7 +17,7 @@ export class NativeDevices {
   private readonly lapsed = new Map<string, number>()
   private readonly expiries = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly errors = new Map<string, string>()
-  private readonly watches = new Map<string, { connection: HostConnection; stop: () => void; epoch: number }>()
+  private readonly watches = new Map<string, DeviceWatch>()
   constructor(private readonly connectionFor: (hostId: string) => HostConnection | null) {}
   stateOf = (hostId: string) => this.states.get(hostId)
   errorOf = (hostId: string) => this.errors.get(hostId)
@@ -20,9 +27,9 @@ export class NativeDevices {
     if (!connection) throw new Error('This host is not connected.')
     if (this.watches.get(hostId)?.connection !== connection) {
       this.forgetHost(hostId)
-      const watch = { connection, stop: () => {}, epoch: 0 }
+      const watch: DeviceWatch = { connection, stop: () => {}, epoch: 0 }
       const stopEvent = connection.events.subscribe('device.stateChanged', ({ state }) => this.adopt(hostId, state))
-      const stopReset = connection.onReset(() => { watch.epoch++; this.states.delete(hostId); this.changes.notify() })
+      const stopReset = connection.onReset(() => { watch.epoch++; delete watch.loading; this.states.delete(hostId); this.changes.notify() })
       const stopAccepted = connection.onAccepted(() => { void this.load(hostId) })
       watch.stop = () => { stopEvent(); stopReset(); stopAccepted() }
       this.watches.set(hostId, watch)
@@ -53,15 +60,31 @@ export class NativeDevices {
       }, wait))
     }
   }
+  ensureLoaded(hostId: string) {
+    const watch = this.watches.get(hostId)
+    if (watch && watch.connection === this.connectionFor(hostId) && (watch.loading || this.states.has(hostId))) return
+    if (this.connectionFor(hostId)) void this.load(hostId)
+  }
   async load(hostId: string, discover = false) {
-    try { await this.change(hostId, (api) => discover ? api.deviceList() : api.deviceState()) }
-    catch (error) { this.errors.set(hostId, error instanceof Error ? error.message : String(error)); this.changes.notify() }
+    const read = this.change(hostId, (api) => discover ? api.deviceList() : api.deviceState())
+    const watch = this.watches.get(hostId)
+    const request = Symbol()
+    if (watch) watch.loading = request
+    try { await read }
+    catch (error) {
+      if (this.watches.get(hostId) !== watch || (watch && watch.loading !== request)) return
+      this.errors.set(hostId, error instanceof Error ? error.message : String(error))
+      this.changes.notify()
+    } finally {
+      if (watch?.loading === request) delete watch.loading
+    }
   }
   async change(hostId: string, command: (api: HostApi) => Promise<DeviceState>) {
     const connection = this.connection(hostId)
-    const epoch = this.watches.get(hostId)!.epoch
+    const watch = this.watches.get(hostId)!
+    const epoch = watch.epoch
     const state = await command(connection.api)
-    if (this.connectionFor(hostId) === connection && this.watches.get(hostId)?.epoch === epoch) this.adopt(hostId, state)
+    if (this.connectionFor(hostId) === connection && this.watches.get(hostId) === watch && watch.epoch === epoch) this.adopt(hostId, state)
   }
   configure(hostId: string, request: DeviceConfigureRequest) { return this.change(hostId, (api) => api.deviceConfigure(request)) }
   save(hostId: string, config: DeviceHostConfig) { return this.change(hostId, (api) => api.deviceHostSave(config)) }

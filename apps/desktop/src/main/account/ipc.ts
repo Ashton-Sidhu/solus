@@ -45,6 +45,7 @@ export const ACCOUNT_CHANNELS = {
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
   uplinkRenameHost: 'solus:uplink-rename-host',
+  uplinkKeepHost: 'solus:uplink-keep-host',
   uplinkOrganizationDirectory: 'solus:uplink-organization-directory',
   accountSettingsGet: 'solus:account-settings-get',
   accountSettingsPatch: 'solus:account-settings-patch',
@@ -147,6 +148,10 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRemoveHost, (_event, rawHostId) => {
     const hostId = hostIdSchema.safeParse(rawHostId)
     return hostId.success ? uplink.removeHost(hostId.data) : false
+  })
+  ipcMain.handle(ACCOUNT_CHANNELS.uplinkKeepHost, (_event, rawHostId) => {
+    const hostId = hostIdSchema.safeParse(rawHostId)
+    return hostId.success ? uplink.keepHost(hostId.data) : false
   })
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkRenameHost, (_event, rawHostId, rawLabel) => {
     const hostId = hostIdSchema.safeParse(rawHostId)

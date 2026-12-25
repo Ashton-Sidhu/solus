@@ -7,6 +7,7 @@
 
 import { z } from 'zod'
 import { CONFIGURABLE_SOLUS_TOOL_NAMES, type SolusToolPreferences } from './agent-tools'
+import { DEFAULT_GITHUB_ACCOUNT_CHOICE, type GithubAccountChoice } from './github-auth'
 import type { OtelSettings } from './types'
 
 export interface HostConfig {
@@ -19,8 +20,10 @@ export interface HostConfig {
   reviewWarmingByProject: Record<string, boolean>
   archivedAutomationRetentionDays: number
   unfiledRecordingRetentionDays: number
+  sessionRepositoryRetentionDays: number
   otel: OtelSettings
   analyticsEnabled: boolean
+  githubAccounts: GithubAccountChoice
 }
 
 export const DEFAULT_OTEL_SETTINGS: OtelSettings = {
@@ -30,6 +33,16 @@ export const DEFAULT_OTEL_SETTINGS: OtelSettings = {
   exportMetrics: true,
   exportTraces: true,
 }
+
+const githubLoginSchema = z.string().trim().min(1).max(39)
+
+const githubAccountRulesSchema = (key: z.ZodString) => z.record(key.trim().toLowerCase().min(1), githubLoginSchema)
+
+const githubAccountsPatchSchema = z.object({
+  account: githubLoginSchema.optional(),
+  owners: githubAccountRulesSchema(z.string().regex(/^\s*[^/\s]+\s*$/)),
+  repositories: githubAccountRulesSchema(z.string().regex(/^\s*[^/\s]+\/[^/\s]+\s*$/)),
+}).strict()
 
 const otelPatchSchema = z.object({
   enabled: z.boolean().optional(),
@@ -75,8 +88,10 @@ export const HOST_CONFIG_FIELDS = {
   reviewWarmingByProject: field(z.record(z.string(), z.boolean()).catch({}).describe('By project path on this host: when true, the host writes review guides before they are asked for, for open pull requests that are not drafts, when their head has not changed for a minute.'), {}),
   archivedAutomationRetentionDays: field(z.number().int().min(1).max(3650), 30),
   unfiledRecordingRetentionDays: field(z.number().int().min(1).max(3650).describe('Browser recordings that are not filed on an issue or a pull request, or sent to an agent, are deleted after this number of days.'), 30),
+  sessionRepositoryRetentionDays: field(z.number().int().min(1).max(3650).describe('The local copy of a session is deleted after this number of days without activity, if the host can make it again from the transcript of the agent. Sessions with a copy in Solus Cloud keep theirs.'), 14),
   otel: field(otelPatchSchema.catch({}), DEFAULT_OTEL_SETTINGS),
   analyticsEnabled: field(z.boolean().catch(true), true),
+  githubAccounts: field(githubAccountsPatchSchema.describe('The gh login on this host that reads and writes GitHub for each repository on github.com: `repositories` by owner/name first, then `owners`, then `account`. A login that gh does not hold gives way to the next. With none, gh uses its active login.'), DEFAULT_GITHUB_ACCOUNT_CHOICE),
 } satisfies HostConfigFieldTable
 
 export type HostConfigKey = keyof typeof HOST_CONFIG_FIELDS
@@ -101,20 +116,21 @@ export type HostConfigPatch = z.infer<typeof hostConfigPatchSchema>
 
 export const DEFAULT_HOST_CONFIG: HostConfig = column('default')
 
-export const HOST_CONFIG_AGENT_HIDDEN_KEYS: readonly HostConfigKey[] = ['otel']
+export const HOST_CONFIG_AGENT_HIDDEN_KEYS: readonly HostConfigKey[] = ['otel', 'githubAccounts']
 
-export const agentHostConfigPatchSchema = hostConfigPatchSchema.omit({ otel: true, previewTunnelEnabled: true, publicAddress: true, worktreeCleanupEnabled: true })
+export const agentHostConfigPatchSchema = hostConfigPatchSchema.omit({ otel: true, githubAccounts: true, previewTunnelEnabled: true, publicAddress: true, worktreeCleanupEnabled: true })
 
 export const SHARED_HOST_CONFIG_KEYS = [
   'solusTools',
   'continueSessionsAfterHostRestart',
   'archivedAutomationRetentionDays',
   'unfiledRecordingRetentionDays',
+  'sessionRepositoryRetentionDays',
   'otel',
   'analyticsEnabled',
 ] as const satisfies readonly HostConfigKey[]
 
-export const MACHINE_HOST_CONFIG_KEYS = ['previewTunnelEnabled', 'publicAddress', 'agentAutoUpdates', 'reviewWarmingByProject', 'worktreeCleanupEnabled'] as const satisfies readonly HostConfigKey[]
+export const MACHINE_HOST_CONFIG_KEYS = ['previewTunnelEnabled', 'publicAddress', 'agentAutoUpdates', 'reviewWarmingByProject', 'worktreeCleanupEnabled', 'githubAccounts'] as const satisfies readonly HostConfigKey[]
 
 export type SharedHostConfigKey = (typeof SHARED_HOST_CONFIG_KEYS)[number]
 

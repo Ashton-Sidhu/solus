@@ -1,5 +1,10 @@
+#[cfg(windows)]
+mod end_tree;
 #[cfg(target_os = "macos")]
 mod footprints;
+mod origins;
+#[cfg(any(windows, test))]
+mod owned_tree;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufWriter, Write};
@@ -780,6 +785,23 @@ fn main() -> io::Result<()> {
     #[cfg(target_os = "macos")]
     if std::env::args().nth(1).as_deref() == Some("--footprints") {
         return write_event(&mut writer, &footprints::read()?);
+    }
+    if std::env::args().nth(1).as_deref() == Some("--origins") {
+        return write_event(&mut writer, &origins::read(std::env::args().skip(2)));
+    }
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--end-tree") {
+        let numbers: Vec<u64> = std::env::args()
+            .skip(2)
+            .filter_map(|text| text.parse().ok())
+            .collect();
+        let &[root, started_after, started_before] = numbers.as_slice() else {
+            return Err(io::Error::other(
+                "Expected a process id and two start times",
+            ));
+        };
+        drop(writer);
+        return end_tree::run(root as u32, started_after, started_before);
     }
     write_event(
         &mut writer,

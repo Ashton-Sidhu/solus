@@ -12,7 +12,7 @@ import type { CheckoutService } from '../../git/checkout-service'
 import { gitOutputPath, runAsync } from '../../git/exec'
 import { resolveRepoRoot } from '../../git/git-helpers'
 import { findTaskFolderContaining } from '../../git/task-folder-store'
-import { getDefaultBranch } from '../../git/worktree-manager'
+import { getDefaultBranch, getWorkingBranch } from '../../git/worktree-manager'
 import { worktreePathFor } from '../../git/worktree-path'
 import { createLogger } from '../../logger'
 import type { PendingCheckoutMove } from '../../data/sessions/session-records'
@@ -76,9 +76,11 @@ interface LeftWorktree {
 
 type DeferredMovePlan = { directory: string; branch: string; steps: MoveStep[]; sameCheckout: boolean; from: string; projectFolder: string }
 
+type WorkspaceMove = Extract<PendingCheckoutMove, { kind: 'workspace' }>
+
 type AgentMovePlan =
   | { refusal: string }
-  | { intoFolder: string }
+  | WorkspaceMove
   | { moveNow: WorktreeMoveTarget; steps: MoveStep[]; leaves: LeftWorktree | null }
   | DeferredMovePlan
 
@@ -96,8 +98,8 @@ export interface WorktreeMoveRuntime {
   nameWorktreeBranch(sessionId: string, checkout: GitCheckout, prompt: string, actor: Actor | undefined, preferences?: ExecutionPreferences): Promise<void>
   sessionProject(sessionId: string, actor: Actor): Promise<Project | null>
   readonly taskFolders: Pick<SessionTaskFolders, 'plansFor' | 'createForMove' | 'leave'>
-  workspaceFolder(folder: string): Promise<string>
-  moveChat(sessionId: string, folder: string, actor: Actor): Promise<void>
+  workspaceFolder(folder: string, sessionId: string, actor: Actor): Promise<string>
+  moveWorkspace(sessionId: string, from: string, folder: string, actor: Actor): Promise<void>
 }
 
 export interface WorktreeStatus {
@@ -160,12 +162,12 @@ export class WorktreeMover {
     const plan = await this.agentMovePlan(request)
     if ('refusal' in plan) return refused(plan.refusal)
     const { sessionId, continueWith } = request
+    if ('folder' in plan) {
+      this.holdForTurnEnd(sessionId, { work: () => this.moveWorkspace(sessionId, plan, request.actor), continueWith }, plan)
+      return { success: true, directory: plan.folder, steps: [`move this session to ${plan.folder}`], movesAtTurnEnd: true }
+    }
     const stored: PendingCheckoutMove = {
       kind: 'move', cwd: request.cwd, checkout: request.checkout, branch: request.branch, baseBranch: request.baseBranch, removeWorktree: request.removeWorktree,
-    }
-    if ('intoFolder' in plan) {
-      this.holdForTurnEnd(sessionId, { work: () => this.moveChat(request, plan.intoFolder), continueWith }, stored)
-      return { success: true, directory: plan.intoFolder, steps: [`move this chat to ${plan.intoFolder}`], movesAtTurnEnd: true }
     }
     const busy = await this.refusalForSteps(plan.steps, request.sessionId)
     if (busy) return refused(busy)
@@ -196,13 +198,14 @@ export class WorktreeMover {
 
   private async runStoredMove(sessionId: string, move: PendingCheckoutMove): Promise<string[]> {
     if (move.kind === 'leave') return this.runSteps([await this.removalOf(sessionId, move.from, move.projectFolder)], sessionId)
+    if (move.kind === 'workspace') return this.moveWorkspace(sessionId, move, this.runtime.moveContext(sessionId).actor)
     const request: AgentMoveRequest = {
       sessionId, cwd: move.cwd, checkout: move.checkout, branch: move.branch, baseBranch: move.baseBranch, removeWorktree: move.removeWorktree,
       ...this.runtime.moveContext(sessionId),
     }
     const plan = await this.agentMovePlan(request)
     if ('refusal' in plan) throw new Error(plan.refusal)
-    if ('intoFolder' in plan) return this.moveChat(request, plan.intoFolder)
+    if ('folder' in plan) throw new Error('The target is no longer a checkout of this repository.')
     if (!('moveNow' in plan)) return this.runDeferredMove(request, plan)
     const { result } = await this.moveNow({ ...request, target: plan.moveNow })
     if (!result.success) throw new Error(result.error ?? 'The move failed.')
@@ -222,28 +225,36 @@ export class WorktreeMover {
     return notes
   }
 
-  private async moveChat(request: AgentMoveRequest, folder: string): Promise<string[]> {
-    await this.runtime.moveChat(request.sessionId, folder, request.actor)
-    log.info('session_chat_moved', { sessionId: request.sessionId, directory: folder })
+  private async moveWorkspace(sessionId: string, move: WorkspaceMove, actor: Actor): Promise<string[]> {
+    if (await realpathOrNull(move.folder) !== move.folder) throw new Error('The destination folder changed or disappeared before the turn ended.')
+    await checkWorkspaceBranch(move.folder, move.branch)
+    await this.runtime.moveWorkspace(sessionId, move.from, move.folder, actor)
+    log.info('session_workspace_moved', { sessionId, directory: move.folder })
     return []
   }
 
-  private async chatMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
+  private async workspaceMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
     if (request.checkout === 'new_worktree') return { refusal: 'A chat has no repository to make a worktree of. Pass the folder of a project as checkout to continue this chat there.' }
-    if (request.branch || request.baseBranch || request.removeWorktree) return { refusal: 'A chat moves into a folder as it is. Omit branch, base_branch, and remove_worktree.' }
+    if (request.baseBranch || request.removeWorktree) return { refusal: 'Moving to another project leaves both folders as they are. Omit base_branch and remove_worktree.' }
     try {
-      return { intoFolder: await this.runtime.workspaceFolder(request.checkout) }
+      const folder = await this.runtime.workspaceFolder(request.checkout, request.sessionId, request.actor)
+      if (folder === await realpathOrNull(request.cwd)) return { refusal: 'This session is already in that folder.' }
+      await checkWorkspaceBranch(folder, request.branch)
+      return { kind: 'workspace', from: request.cwd, folder, branch: request.branch }
     } catch (error) {
       return { refusal: error instanceof Error ? error.message : String(error) }
     }
   }
 
   private async agentMovePlan(request: AgentMoveRequest): Promise<AgentMovePlan> {
-    if (!this.runtime.getGitContext(request.sessionId) && isChat(request.cwd)) return this.chatMovePlan(request)
-    const start = await this.agentMoveStart(request)
+    if (!this.runtime.getGitContext(request.sessionId) && isChat(request.cwd)) return this.workspaceMovePlan(request)
+    const from = this.boundDirectory(request.sessionId, request.cwd)
+    if (!from) return { refusal: 'This session has no workspace folder.' }
+    const checkouts = await withRealPaths(await repositoryCheckouts(from))
+    const target = request.checkout === 'new_worktree' ? null : await checkoutHolding(from, request.checkout, checkouts.flatMap(({ real }) => real ? [real] : []))
+    if (request.checkout !== 'new_worktree' && !target) return this.workspaceMovePlan(request)
+    const start = await this.agentMoveStart(request, from, checkouts)
     if ('refusal' in start) return start
-    const target = request.checkout === 'new_worktree' ? null : await checkoutOfRepository(start.from, request.checkout)
-    if (request.checkout !== 'new_worktree' && !target) return { refusal: `${request.checkout} is not a checkout of this session's repository. solus_checkout_status lists them.` }
     if (target === start.fromReal && request.removeWorktree) return { refusal: 'You cannot remove the worktree you stay in.' }
     const targetBranch = start.checkouts.find((checkout) => checkout.real === target)?.branch ?? null
     if (target && !request.branch) {
@@ -263,12 +274,10 @@ export class WorktreeMover {
     return { moveNow: { kind: 'new', baseBranch: base, exactBranch: wanted }, ...this.leaving(request, start) }
   }
 
-  private async agentMoveStart(request: AgentMoveRequest): Promise<AgentMoveStart | { refusal: string }> {
-    const from = this.boundDirectory(request.sessionId, request.cwd)
-    const checkouts = from ? await withRealPaths(await repositoryCheckouts(from)) : []
-    const fromReal = from ? await realpathOrNull(from) : null
+  private async agentMoveStart(request: AgentMoveRequest, from: string, checkouts: AgentMoveStart['checkouts']): Promise<AgentMoveStart | { refusal: string }> {
+    const fromReal = await realpathOrNull(from)
     const project = checkouts[0]
-    if (!from || !fromReal || !project) return { refusal: 'This session is not in a git repository.' }
+    if (!fromReal || !project) return { refusal: 'This session is not in a git repository.' }
     const leavesWorktree = fromReal !== project.real
     if (request.removeWorktree && !leavesWorktree) return { refusal: 'This session is in the project folder. There is no worktree to remove.' }
     const removeFrom = await this.removalOf(request.sessionId, from, project.path)
@@ -557,6 +566,12 @@ function switchStep(target: string, branch: string, from: string | null): MoveSt
     : { says: `switch ${target} to ${branch}`, changes: target, run: () => gitIn(target, ['switch', branch]) }
 }
 
+async function checkWorkspaceBranch(folder: string, branch?: string): Promise<void> {
+  if (branch && await getWorkingBranch(folder) !== branch) {
+    throw new Error(`${folder} is not on ${branch}. Moving to another project cannot switch branches. Omit branch to use the folder as it is.`)
+  }
+}
+
 async function gitIn(directory: string, args: string[]): Promise<void> {
   await runAsync('git', args, directory)
 }
@@ -623,10 +638,10 @@ async function checkoutHolding(repoDirectory: string, rawPath: string, checkouts
   const expanded = resolveHomePath(trimmed)
   const requested = await realpathOrNull(isAbsolute(expanded) ? expanded : resolve(repoDirectory, expanded))
   if (!requested) return null
-  let match: string | null = null
-  for (const checkout of checkouts) {
-    const holds = requested === checkout || requested.startsWith(checkout + sep)
-    if (holds && (!match || checkout.length > match.length)) match = checkout
-  }
-  return match
+  if (checkouts.includes(requested)) return requested
+  if (!checkouts.some((checkout) => requested.startsWith(checkout + sep))) return null
+  // A subdirectory can belong to a nested repository with its own branches.
+  const top = await runAsync('git', ['rev-parse', '--show-toplevel'], requested).catch(() => null)
+  const root = top && await realpathOrNull(gitOutputPath(requested, top))
+  return root && checkouts.includes(root) ? root : null
 }

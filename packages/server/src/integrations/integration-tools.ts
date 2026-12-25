@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { mcpAppToolMetadataSchema } from '@solus/contracts/mcp-apps'
-import { integrationToolName, type Integration, type IntegrationToolSummary } from '@solus/contracts/integration-types'
+import { integrationToolName, type Integration, type IntegrationFacts, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { recordScopeOf } from '../admission/principal'
@@ -51,7 +51,7 @@ function failureCacheFor(source: IntegrationGateway): Map<string, number> {
 
 export const RUN_LIST_TIMEOUT_MS = 10_000
 
-async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<UpstreamTool[] | null> {
+async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<{ tools: UpstreamTool[]; facts: IntegrationFacts } | null> {
   const cache = failureCacheFor(source)
   const key = `${integration.id}\0${personKey ?? ''}`
   const failedAt = cache.get(key)
@@ -66,7 +66,7 @@ async function toolsForRun(source: IntegrationGateway, integration: Integration,
     } else {
       cache.delete(key)
     }
-    return tools
+    return tools && { tools, facts: source.savedFactsFor(integration.id, personKey) }
   } catch (error) {
     cache.set(key, Date.now())
     log.warn('integration_tools_unavailable', { integrationId: integration.id, personKey, error: error instanceof Error ? error.message : String(error) })
@@ -108,23 +108,27 @@ export async function integrationsForRun(source: Pick<IntegrationGateway, 'store
   return withoutReplaced(integrations.filter((integration) => joinsProjectRun(integration, project.id, members)))
 }
 
-export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal): Promise<{
+const isProjectServer = ({ projectId, folderKey }: Integration): boolean => projectId !== undefined || folderKey !== undefined
+
+export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal, servers: 'all' | 'project' = 'all'): Promise<{
   tools: AgentTool[]
   instructions: IntegrationInstruction[]
   cliSkip: RunCliSkip
   skill?: { prefix: string; instructions: string }
 }> {
   const current = gateway
+  const skipsAll = servers === 'project'
   if (!current && skill) throw new Error('MCP skills are unavailable on this host.')
-  if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], []) }
+  if (!current) return { tools: [], instructions: [], cliSkip: runCliSkip(null, [], [], skipsAll) }
   const personKey = ownerKeyOf(actor)
   const place = await runPlaceOf(actor.principal, projectPath, projectId)
   const projectServers = place.project ? await syncProjectServers(actor, place.project.record) : []
-  if (place.project && sessionId && projectServers.length) {
+  if (place.project && sessionId && projectServers.length && servers === 'all') {
     void askForProjectServers(current, projectServers, place.project.id, personKey, sessionId)
       .catch((error) => log.warn('project_servers_ask_failed', { sessionId, error: error instanceof Error ? error.message : String(error) }))
   }
-  const integrations = await integrationsForRun(current, actor, place)
+  const joined = await integrationsForRun(current, actor, place)
+  const integrations = servers === 'project' ? joined.filter(isProjectServer) : joined
   const [listed, loaded] = await Promise.all([
     Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey))),
     skill ? loadSkill(current, personKey, integrations, skill, signal, actor.principal) : null,
@@ -136,7 +140,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     const disabled = new Set(integration.disabledTools)
     const account = current.accountOf(integration.id, personKey)
     const described = account ? { ...integration, name: `${integration.name} (${account})` } : integration
-    for (const upstream of listed[index] ?? []) {
+    for (const upstream of listed[index]?.tools ?? []) {
       if (disabled.has(upstream.name)) continue
       const appMetadata = mcpAppToolMetadataSchema.safeParse(upstream._meta)
       if (appMetadata.success && appMetadata.data.ui?.visibility && !appMetadata.data.ui.visibility.includes('model')) continue
@@ -155,7 +159,7 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
     }
   })
   const listedIntegrations = integrations.filter((_integration, index) => listed[index] !== null)
-  const facts = await Promise.all(listedIntegrations.map((integration) => current.factsFor(integration.id, personKey)))
+  const facts = listed.flatMap((server) => server?.facts ?? [])
   const instructions: IntegrationInstruction[] = []
   listedIntegrations.forEach((integration, index) => {
     const text = facts[index].instructions
@@ -173,12 +177,12 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   return {
     tools, instructions,
     ...(loaded && { skill: { prefix: loaded.prefix, instructions: loaded.instructions } }),
-    cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips),
+    cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll),
   }
 }
 
-function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[]): RunCliSkip {
-  return { servers, report: (provider, applied) => cliSkipLog.record(personKey, provider, joined, applied) }
+function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[], all: boolean): RunCliSkip {
+  return { servers, all, report: (provider, applied) => cliSkipLog.record(personKey, provider, joined, applied) }
 }
 
 export function upstreamToolToAgentTool(

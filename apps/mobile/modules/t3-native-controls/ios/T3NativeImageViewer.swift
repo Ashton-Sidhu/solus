@@ -5,7 +5,8 @@ import UIKit
 
 final class T3NativeImageViewer: NSObject {
   let identifier: String
-  private let completion: (Error?) -> Void
+  private let completion: ([String: Any]?) -> Void
+  private var selection: [String: Any]?
   private let onFinish: () -> Void
   private weak var sources: T3PresentationSources?
   private let sourceIdentifiers: [String]
@@ -22,7 +23,7 @@ final class T3NativeImageViewer: NSObject {
   private var finished = false
 
   init(identifier: String, sources: T3PresentationSources, sourceIdentifiers: [String],
-       onFinish: @escaping () -> Void, completion: @escaping (Error?) -> Void) {
+       onFinish: @escaping () -> Void, completion: @escaping ([String: Any]?) -> Void) {
     self.identifier = identifier
     self.sources = sources
     self.sourceIdentifiers = sourceIdentifiers
@@ -52,8 +53,11 @@ final class T3NativeImageViewer: NSObject {
     for index in urls.indices { load(index, retry: false) }
   }
 
-  func setAttachAction(title: String?, action: @escaping (Int) -> Void) {
-    controller?.setAttachAction(title: title, action: action)
+  func setActions(attach: String?, annotate: String?, editable: Set<Int>) {
+    controller?.setActions(attach: attach, annotate: annotate, editable: editable) { [weak self] index, action in
+      self?.selection = ["index": index, "action": action]
+      self?.dismiss()
+    }
   }
 
   func update(index: Int, url: URL?) {
@@ -165,7 +169,7 @@ final class T3NativeImageViewer: NSObject {
     for file in files.compactMap({ $0 }) { Self.remove(file) }
     files.removeAll()
     controller = nil
-    DispatchQueue.main.async { [completion] in completion(nil) }
+    DispatchQueue.main.async { [completion, selection] in completion(selection) }
     onFinish()
   }
 
@@ -475,6 +479,8 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
   private lazy var shareItem = UIBarButtonItem(
     systemItem: .action, primaryAction: UIAction { [weak self] _ in self?.share() })
   private var attachItem: UIBarButtonItem?
+  private var annotateItem: UIBarButtonItem?
+  private var editablePages: Set<Int> = []
   private static let pageGap: CGFloat = 20
 
   init(titles: [String], selectedIndex: Int) {
@@ -602,20 +608,26 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     updateActions()
   }
 
-  func setAttachAction(title: String?, action: @escaping (Int) -> Void) {
-    attachItem = title.map {
-      UIBarButtonItem(title: $0, image: UIImage(systemName: "paperclip"),
-        primaryAction: UIAction { [weak self] _ in
-          if let self { action(self.currentIndex) }
-        })
+  func setActions(attach: String?, annotate: String?, editable: Set<Int>, select: @escaping (Int, String) -> Void) {
+    func item(_ title: String, _ symbol: String, _ action: String) -> UIBarButtonItem {
+      let button = UIBarButtonItem(image: UIImage(systemName: symbol), primaryAction: UIAction { [weak self] _ in
+        guard let self, !self.closing else { return }
+        select(self.currentIndex, action)
+      })
+      button.accessibilityLabel = title
+      return button
     }
-    toolbarItems = [UIBarButtonItem.flexibleSpace()] + [attachItem, saveItem, shareItem].compactMap { $0 }
+    editablePages = editable
+    attachItem = attach.map { item($0, "plus.bubble", "attach") }
+    annotateItem = annotate.map { item($0, "pencil.tip.crop.circle", "annotate") }
+    toolbarItems = [attachItem, annotateItem].compactMap { $0 } + [.flexibleSpace(), saveItem, shareItem]
     updateActions()
   }
 
   private func updateActions() {
     let ready = pages[safe: currentIndex]?.isFull == true
     attachItem?.isEnabled = ready
+    annotateItem?.isEnabled = ready && editablePages.contains(currentIndex)
     saveItem.isEnabled = ready
     shareItem.isEnabled = ready
   }

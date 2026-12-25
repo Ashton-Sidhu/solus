@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import { Star, Trash2, ChevronLeft, ChevronRight, Pause, Play, ArrowDown, ArrowUp } from "@lucide/svelte";
+  import { Star, Trash2, ChevronLeft, ChevronRight, Pause, Play } from "@lucide/svelte";
   import {
     automationList, automationSorts, automationTriggers, updateAutomationSelection,
     type AutomationSort, type AutomationView,
@@ -14,7 +14,7 @@
     runtime,
     serversStore,
     foldersStore,
-    normalizeProjectRoot,
+    notificationHubStore,
   } from "../../contexts";
   import { toasts } from "../../lib/toasts";
   import {
@@ -110,6 +110,7 @@
   let trigger = $state<AutomationTriggerType | "">("");
   let searchEl = $state<HTMLInputElement | null>(null);
   let listEl = $state<HTMLDivElement>();
+  let expandedId = $state<string | null>(null);
   let selectedId = $state<string | null>(null);
   const selection = new ListSelection();
   let busy = $state(false);
@@ -166,8 +167,31 @@
     untrack(() => selection.retainVisible());
   });
 
+  function toggleResult(a: Automation) {
+    selectedId = a.id;
+    expandedId = expandedId === a.id ? null : a.id;
+    const serverId = store.hostFor(a.id);
+    if (expandedId && serverId && a.lastRunId && a.lastRunStatus !== "running") {
+      notificationHubStore.readAutomationRun(serverId, a.lastRunId);
+    }
+  }
+
+  async function revealResult(target: Automation) {
+    view = { kind: "list" };
+    if (!scoped.some(a => a.id === target.id)) session.setProjectPageScope({ kind: "all" });
+    if (target.archivedAt) statusFilter = "archived";
+    await tick();
+    const index = results.rows.findIndex(row => row.automation.id === target.id);
+    if (index < 0 || !open || focusedAutomationId !== target.id) return;
+    changePage(Math.floor(index / pageSize));
+    toggleResult(target);
+    await tick();
+    listEl?.querySelector<HTMLElement>("[data-automation][aria-expanded=true]")?.scrollIntoView({ block: "nearest" });
+  }
+
   function changePage(next: number) {
     page = next;
+    expandedId = null;
     selectedId = null;
     selection.clear();
     listEl?.scrollTo(0, 0);
@@ -199,7 +223,9 @@
           const target = store
             .itemsForHosts(scopeServerIds)
             .find((automation) => automation.id === focusId);
-          if (target && open && focusedAutomationId === focusId) startEdit(target);
+          if (!open || focusedAutomationId !== focusId) return;
+          if (target) void revealResult(target);
+          else toasts.error("This automation is no longer available.");
         });
       } else {
         view = { kind: "list" };
@@ -225,6 +251,7 @@
       if (selection.active) selection.clear();
       else if (view.kind === "edit") backToList();
       else if (paneOpen) session.router.close("automation");
+      else if (expandedId) expandedId = null;
       else close();
     },
     { enabled: () => open },
@@ -482,7 +509,7 @@
         contentOwnsScroll
         filters={showEmpty ? undefined : filterBar}
       >
-        <div class="@container flex h-full flex-col">
+        <div class="@container mx-auto flex h-full w-full max-w-[55rem] flex-col">
           {#if error}
             <div role="alert" class="flex items-center gap-3 py-2 text-workspace-chrome">
               {error}
@@ -505,32 +532,26 @@
                 {/snippet}
               </ListEmpty>
             {:else}
-              <div class="flex min-h-0 flex-1 flex-col [--automation-columns:minmax(0,1fr)_68px] @min-[28rem]:[--automation-columns:minmax(0,1fr)_104px_68px] @min-[44rem]:[--automation-columns:minmax(0,1fr)_21%_112px_78px] @min-[50rem]:[--automation-columns:minmax(0,1fr)_17%_140px_112px_78px] @min-[59rem]:[--automation-columns:minmax(0,1fr)_16%_16%_14%_120px_88px]">
-                <div class="grid h-10 shrink-0 grid-cols-(--automation-columns) items-center pr-[30px] pl-8 text-[13px] text-muted-foreground">
-                  <span class="flex items-center gap-1 truncate">
-                    {statusFilter === "failed" ? "Automation and error" : "Automation"}
-                    {#if sortMode === "name"}<ArrowUp size={13} />{/if}
-                  </span>
-                  <span class="@max-[44rem]:hidden">Project</span>
-                  <span class="@max-[59rem]:hidden">Schedule</span>
-                  <span class="flex items-center gap-1 @max-[50rem]:hidden">Next run {#if sortMode === "next"}<ArrowUp size={13} />{/if}</span>
-                  <span class="@max-[28rem]:hidden">Last 12 runs</span>
-                  <span class="flex items-center gap-1">Last run {#if sortMode === "last"}<ArrowDown size={13} />{/if}</span>
-                </div>
+              <div class="flex min-h-0 flex-1 flex-col">
+                <h2 class="m-0 py-3 text-workspace-chrome font-medium">{sortMode === "last" ? "Latest runs" : automationSorts.find(sort => sort.value === sortMode)?.label}</h2>
                 <div bind:this={listEl} class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] {selection.active ? 'pb-28' : ''}">
                   <ul aria-label="Automations">
                     {#each visible as row (row.automation.id)}
                       {@const a = row.automation}
                       <AutomationRow
                         {...row}
-                        projectPath={normalizeProjectRoot(a.action.cwd)}
+                        canDrive={may(a, "drive")}
+                        expanded={expandedId === a.id}
+                        onEdit={startEdit}
+                        onRun={runNow}
+                        onCancel={cancelRun}
+                        onEnable={toggleEnabled}
                         canEdit={may(a, "edit")}
                         recentRuns={store.recentRuns.get(a.id) ?? []}
                         {now}
                         {selection}
-                        showFailure={statusFilter === "failed"}
                         selected={selectedId === a.id}
-                        onOpen={startEdit}
+                        onOpen={toggleResult}
                         onContextMenu={openAutomationContextMenu}
                       />
                     {/each}

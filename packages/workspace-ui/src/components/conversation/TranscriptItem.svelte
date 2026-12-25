@@ -29,7 +29,6 @@
   import BrowserRecordingCard from "../browser/BrowserRecordingCard.svelte";
   import BrowserCompletionRow from "./BrowserCompletionRow.svelte";
   import AgentConversationGroup from "./agent-conversation/AgentConversationGroup.svelte";
-  import UpdateLine from "./agent-conversation/UpdateLine.svelte";
   import { replyWithoutUpdateMark } from "@solus/contracts/session-exchange";
   import ArtifactView from "../artifact/ArtifactView.svelte";
   import ConversationArtifact from "./ConversationArtifact.svelte";
@@ -225,9 +224,7 @@
 {:else if item.kind === "subagent-group"}
   <SubagentGroup messages={item.messages} {tabId} {skipMotion} />
 {:else if item.kind === "system"}
-  {#if item.message.updateLine}
-    <UpdateLine line={item.message.updateLine} messageId={item.message.id} timestamp={item.message.timestamp} {skipMotion} />
-  {:else if item.message.relay}
+  {#if item.message.relay}
   {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}

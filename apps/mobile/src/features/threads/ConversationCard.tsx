@@ -1,5 +1,4 @@
-import { ThreadMarkdownVideo } from "./ThreadMarkdownVideo";
-import { BrowserCaptureAttachButton } from "../browser/BrowserCaptureAttachButton";
+import { BrowserRecordingCard } from "../browser/BrowserRecordingCard";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
@@ -18,6 +17,12 @@ import { TranscriptQuestion } from "./RequestCards";
 import { syncSetupCardView } from "@solus-mobile/features/conversation/lib/session-continuation";
 import { sessionSyncNames } from "./session-continuation";
 import { PlanCard } from "./PlanCard";
+
+export function conversationImageProps(item: Extract<TranscriptItem, { kind: "image" | "browser_snapshot" }>) {
+  return item.kind === "image"
+    ? { label: "Image", source: conversationImageSource(item.path) }
+    : { label: browserSnapshotLabel(item.snapshot), source: { assetId: item.snapshot.assetId } };
+}
 
 function Details({
   title,
@@ -74,48 +79,17 @@ export function ConversationCard({ store, item }: { store: ConversationStore; it
     case "mcp_app":
       return <ThreadMcpApp store={store} id={item.id} />;
     case "image":
-      return (
-        <ConversationMedia
-          store={store}
-          label="Image"
-          source={conversationImageSource(item.path)}
-        />
-      );
     case "browser_snapshot":
-      return (
-        <View className="gap-1">
-        <ConversationMedia
-          store={store}
-          label={browserSnapshotLabel(item.snapshot)}
-          source={{ assetId: item.snapshot.assetId }}
-        />
-        {store.controller.mayDrive && (
-          <BrowserCaptureAttachButton
-            hostId={store.controller.hostId}
-            sessionId={store.controller.run.sessionId}
-            capture={item.snapshot}
-          />
-        )}
-        </View>
-      );
+      return <ConversationMedia store={store} {...conversationImageProps(item)} />;
     case "browser_recording":
       return (
-        <View className="gap-2">
-          <ThreadMarkdownVideo source={{
-            type: "media",
-            environmentId: store.controller.hostId,
-            name: item.recording.title || "Browser recording",
-            mimeType: "video/mp4",
-            resource: { _tag: "attachment", attachmentId: item.recording.assetId },
-          }} />
-          {store.controller.mayDrive && (
-            <BrowserCaptureAttachButton
-              hostId={store.controller.hostId}
-              sessionId={store.controller.run.sessionId}
-              capture={item.recording}
-            />
-          )}
-        </View>
+        <BrowserRecordingCard
+          key={item.recording.assetId}
+          hostId={store.controller.hostId}
+          sessionId={store.controller.run.sessionId}
+          recording={item.recording}
+          mayDrive={store.controller.mayDrive}
+        />
       );
     case "host_question":
       return <TranscriptQuestion store={store} question={item.question} />;

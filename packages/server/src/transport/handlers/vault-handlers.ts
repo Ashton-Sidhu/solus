@@ -6,7 +6,9 @@ import {
   vaultOnePasswordConnectRequestSchema,
   type VaultState,
 } from '@solus/contracts/vault-items'
+import { vaultSecretRequestSchema } from '@solus/contracts/pasted-secrets'
 import { isHostOwner } from '../../admission/principal'
+import { saveVaultSecret } from '../../execution/sessions/secret-requests'
 import { isApiMode } from '../../host/api-mode'
 import { machineKind } from '../../host/machine-kind'
 import { secretProtection } from '../../platform/secrets'
@@ -15,12 +17,16 @@ import type { Vault } from '../../vault/vault'
 import type { HandlerCtx, SolusServer } from '../server'
 
 /**
- * The vault's methods (docs/plans/password-vault.md §9). The vault is the
+ * The vault's methods. The vault is the
  * machine owner's alone (decision 1): every method refuses anyone else, and a
  * cloud machine or the Solus API has no vault.
  */
+export function ownsVault(ctx: Pick<HandlerCtx, 'principal'>): boolean {
+  return isHostOwner(ctx.principal) && !isApiMode() && machineKind() !== 'cloud'
+}
+
 export function assertMachineOwner(ctx: Pick<HandlerCtx, 'principal'>): void {
-  if (!isHostOwner(ctx.principal) || isApiMode() || machineKind() === 'cloud') throw new Error('Only the owner of this machine can use its vault.')
+  if (!ownsVault(ctx)) throw new Error('Only the owner of this machine can use its vault.')
 }
 
 function isAtThisMachine(ctx: Pick<HandlerCtx, 'principal'>): boolean {
@@ -78,5 +84,11 @@ export function registerVaultHandlers(server: SolusServer, deps: { vault: Vault;
   server.register('vaultImport', ([input], ctx) => {
     assertMachineOwner(ctx)
     return vault.import(vaultImportRequestSchema.parse(input))
+  })
+  server.register('secretStoreFromVault', async ([ipcCtx, input], ctx) => {
+    assertMachineOwner(ctx)
+    const request = vaultSecretRequestSchema.parse(input)
+    const value = 'itemId' in request ? await vault.value(request.itemId, request.field) : await onePassword.resolveReference(request.reference)
+    return { file: saveVaultSecret(value, ipcCtx.session.sessionId || null, 'itemId' in request ? 'item' : 'reference') }
   })
 }

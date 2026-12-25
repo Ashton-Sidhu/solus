@@ -81,7 +81,7 @@ export default defineConfig(({ command, mode }) => {
           'electron-updater',
           '@homebridge/dbus-native',
           'playwright-core',
-          // The vault's 1Password client loads its WebAssembly core from its own folder (docs/plans/password-vault.md §5).
+          // The vault's 1Password client loads its WebAssembly core from its own folder.
           '@1password/sdk',
           '@1password/sdk-core',
         ]

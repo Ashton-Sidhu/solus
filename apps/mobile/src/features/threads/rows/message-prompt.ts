@@ -1,5 +1,6 @@
 import { hostNoticeKind } from "@solus/client-core/host-notice";
-import type { QueuedPromptSnapshot } from "@solus/contracts/types";
+import type { ForwardedMessage } from "@solus/contracts/user";
+import type { PromptSender, QueuedPromptSnapshot } from "@solus/contracts/types";
 import {
   queuedMessageAttachments,
   type MessageAttachment,
@@ -16,12 +17,21 @@ export type PromptAttribution =
   | { readonly kind: "own" }
   | { readonly kind: "suggested"; readonly name: string }
   | { readonly kind: "host" }
-  | { readonly kind: "agent"; readonly sessionId: string | null; readonly title: string | null }
+  | { readonly kind: "agent"; readonly hostId?: string; readonly sessionId: string | null; readonly title: string | null; readonly forwarded?: ForwardedMessage }
   | {
       readonly kind: "automation";
       readonly automationId: string | null;
       readonly name: string | null;
-    };
+    }
+  | { readonly kind: "service"; readonly name: string; readonly sponsor: string | null };
+
+export function queuedPromptAttribution({
+  suggestedBy,
+  sender,
+}: Pick<QueuedPromptSnapshot, "suggestedBy" | "sender">): Exclude<PromptAttribution, { kind: "automation" }> {
+  if (suggestedBy) return { kind: "suggested", name: suggestedBy.displayName };
+  return sender?.kind === "service" ? serviceAttribution(sender) : { kind: "own" };
+}
 
 export function promptAttribution(item: PromptItem): PromptAttribution {
   if (item.suggestedBy) return { kind: "suggested", name: item.suggestedBy.displayName };
@@ -29,7 +39,8 @@ export function promptAttribution(item: PromptItem): PromptAttribution {
   if (sender?.kind === "automation") {
     return { kind: "automation", automationId: sender.automationId, name: sender.name ?? null };
   }
-  if (sender) return { kind: "agent", sessionId: sender.sessionId, title: sender.title ?? null };
+  if (sender?.kind === "service") return serviceAttribution(sender);
+  if (sender) return { kind: "agent", sessionId: sender.sessionId, hostId: sender.hostId, title: sender.title ?? null, forwarded: sender.forwarded };
   const saved = savedTurnItems.get(item);
   if (saved?.type === "user_message" && saved.createdBy === "agent") {
     if (saved.scheduledTaskId) {
@@ -43,6 +54,12 @@ export function promptAttribution(item: PromptItem): PromptAttribution {
 
 export function promptText(text: string, attribution: PromptAttribution): string {
   return attribution.kind !== "suggested" && isAttachmentOnlyBootstrapPrompt(text) ? "" : text;
+}
+
+function serviceAttribution(
+  sender: Extract<PromptSender, { kind: "service" }>,
+): Extract<PromptAttribution, { kind: "service" }> {
+  return { kind: "service", name: sender.name, sponsor: sender.for?.displayName ?? null };
 }
 
 export function promptSummaryLine(text: string): string {

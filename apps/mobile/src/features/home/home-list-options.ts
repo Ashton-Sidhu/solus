@@ -45,7 +45,7 @@ class ListOptionsState {
 
 type ListSource = "home" | "sidebar";
 export interface DisplayedSessionList {
-  readonly items: readonly SessionListItem[];
+  readonly readItems: () => readonly SessionListItem[];
   readonly visible: boolean;
 }
 type DisplayedLists = Partial<Record<ListSource, DisplayedSessionList>>;
@@ -82,16 +82,16 @@ export function HomeListOptionsProvider({ children }: PropsWithChildren) {
   return createElement(HomeListOptionsContext, { value }, children);
 }
 
-export function useDisplayedSessionList(source: ListSource, items: readonly SessionListItem[], visible: boolean) {
+export function useDisplayedSessionList(source: ListSource, readItems: DisplayedSessionList["readItems"], visible: boolean) {
   const displayed = useContext(HomeListOptionsContext)?.displayed;
   useLayoutEffect(() => {
     if (!displayed) return;
-    const current = { items, visible };
+    const current = { readItems, visible };
     displayed[source] = current;
     return () => {
       if (displayed[source] === current) delete displayed[source];
     };
-  }, [displayed, source, items, visible]);
+  }, [displayed, source, readItems, visible]);
 }
 
 const FALLBACK_STATE = new ListOptionsState(defaultHomeListOptions());

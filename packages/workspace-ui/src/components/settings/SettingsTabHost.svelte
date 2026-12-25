@@ -67,6 +67,13 @@
     inputLabel="Unfiled recording retention in days"
     managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "unfiledRecordingRetentionDays")))}
   />
+  <RetentionSetting
+    {serverIds}
+    setting="sessionRepositoryRetentionDays"
+    {...settingsDefinitions["host.delete-session-copies-after"]}
+    inputLabel="Session copy retention in days"
+    managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "sessionRepositoryRetentionDays")))}
+  />
 </SettingsSection>
 
 <WebhookHostSettings {serverIds} visible={matches(webhookHostSearchWords)} />

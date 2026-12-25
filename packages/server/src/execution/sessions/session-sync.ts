@@ -13,6 +13,7 @@ import { readSessionStorage } from '../../data/sessions/session-storage'
 import { existingDispatchCheckout } from '../../project-config/dispatch-checkouts'
 import { projectsRootFor, chatFolderFor } from '../../workspace'
 import { restoreSessionCode, CodeRestoreError } from '../../git/session-code-restore'
+import { restoreChatFolder } from '../../git/chat-folder-bundle'
 import { writeMissingCopiedFiles } from '../../git/worktree-include'
 import { runAsync } from '../../git/exec'
 import { createLogger } from '../../logger'
@@ -263,6 +264,7 @@ export class SessionSync {
           log.info('session_sync_member_warning', { sessionId, member: member.name, warning: copied.warning })
         }
       }
+      if (!working) await this.restoreFolder(manifest, staged, cwd, join(scratch, 'folder'))
       signal.throwIfAborted()
       set('checkout', 'done')
 
@@ -419,6 +421,19 @@ export class SessionSync {
       snapshots: captures.flatMap((capture) => capture.snapshots),
       branch: lastHead.branch, headSha: lastHead.sha, ownsWorktree: entry.ownsWorktree,
       sessionPaths: entry.sessionPaths.sessionChangedFiles, checkpointTreeSha: checkpoint?.treeSha, checkpointIndexTreeSha: checkpoint?.indexTreeSha, signal, previousWorktree,
+    })
+  }
+
+  private async restoreFolder(manifest: SessionManifest, staged: SessionRepository, cwd: string, scratch: string): Promise<void> {
+    const folder = checkpointIsNewer(manifest) ? manifest.checkpoint!.folder : undefined
+    if (!folder) return
+    if (folder.bundle.kind !== 'stored') throw new SessionSyncError('code-restore', 'The code bundle of the session folder is unavailable.')
+    if (!await staged.hasCodeBundle(folder.bundle.sha256)) throw new SessionSyncError('code-restore', 'The code bundle of the session folder is missing.')
+    await mkdir(scratch, { recursive: true })
+    const file = join(scratch, 'folder.bundle')
+    await staged.writeCodeBundle(folder.bundle.sha256, file)
+    await restoreChatFolder(file, cwd, join(scratch, 'git')).catch((error) => {
+      throw new SessionSyncError('code-restore', `The files of the session folder could not be restored: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 

@@ -3,6 +3,7 @@
   import type { FoundPlace, FoundServer, IntegrationFoundChange } from "@solus/contracts/integration-types";
   import { FoundServerLabels, foundDeleteQuestion, type FoundFileAction } from "@solus/contracts/integrations/found-server-labels";
   import type { FoundTest } from "../../contexts/mcp";
+  import { Checkbox } from "../ui/checkbox";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import McpConfirmPopover from "./McpConfirmPopover.svelte";
@@ -15,6 +16,11 @@
     server: FoundServer;
     hostLabel: string;
     isOffline: boolean;
+    selectable: boolean;
+    canSelect: boolean;
+    checked: boolean;
+    onSelect: (checked: boolean) => void;
+    error?: string;
     isAdding: boolean;
     isChanging: boolean;
     mayChange: boolean;
@@ -26,7 +32,7 @@
     onOpen: (place: FoundPlace) => void;
     onChange: (server: FoundServer, place: FoundPlace, change: IntegrationFoundChange) => Promise<string | null>;
   }
-  let { server, hostLabel, isOffline, isAdding, isChanging, mayChange, canOpenFiles, test, onReview, onTest, onCloseTest, onOpen, onChange }: Props = $props();
+  let { server, hostLabel, isOffline, selectable, canSelect, checked, onSelect, error, isAdding, isChanging, mayChange, canOpenFiles, test, onReview, onTest, onCloseTest, onOpen, onChange }: Props = $props();
 
   const labels = $derived(new FoundServerLabels(server, hostLabel));
   const url = $derived(server.transport && server.transport.kind !== "stdio" ? server.transport.url : "");
@@ -55,8 +61,15 @@
   }
 </script>
 
-<li class="-mx-2 flex min-w-0 flex-col rounded-md px-2 py-1.5 transition-colors duration-100 hover:bg-muted/50" data-testid="mcp-found-row" data-found-id={server.foundId}>
+<li class="-mx-2 flex min-w-0 flex-col rounded-md px-2 py-1.5 transition-colors duration-100 {checked ? 'bg-muted/60' : 'hover:bg-muted/50'}" data-testid="mcp-found-row" data-found-id={server.foundId}>
   <div class="flex min-w-0 items-center gap-3">
+    {#if selectable}
+      {#if canSelect}
+        <Checkbox {checked} onCheckedChange={onSelect} disabled={isOffline || isAdding || isChanging} aria-label="Select {server.name} {detail}" />
+      {:else}
+        <span class="size-4 shrink-0" aria-hidden="true"></span>
+      {/if}
+    {/if}
     <div class="flex min-w-0 flex-1 items-center gap-3.5 {server.state === 'unsupported' ? 'opacity-55' : ''}">
       <McpServerIcon name={server.name} {url} />
       <div class="flex min-w-0 flex-1 flex-col @min-[44rem]/mcp:grid @min-[44rem]/mcp:grid-cols-2 @min-[44rem]/mcp:items-center @min-[44rem]/mcp:gap-4">
@@ -100,8 +113,8 @@
       {/if}
     </div>
   </div>
-  {#if changeError && !isConfirming}
-    <p role="alert" class="pt-2 pl-[46px] text-chrome-dense text-(--solus-status-error)">{changeError}</p>
+  {#if (changeError || error) && !isConfirming}
+    <p role="alert" class="pt-2 pl-[46px] text-chrome-dense text-(--solus-status-error)">{changeError || error}</p>
   {/if}
   {#if test}
     <div class="mt-2 ml-[46px] flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted/60 px-3 py-2.5" aria-live="polite">

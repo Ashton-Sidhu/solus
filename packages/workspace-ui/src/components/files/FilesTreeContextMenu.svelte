@@ -1,9 +1,11 @@
 <script lang="ts">
   import {
     Copy as CopyIcon,
+    Files,
     Download as DownloadIcon,
     FilePlus as FilePlusIcon,
     FolderPlus as FolderPlusIcon,
+    PanelRight as OpenInNewTabIcon,
     Pen as PencilSimpleIcon,
     Trash2 as TrashIcon,
   } from "@lucide/svelte";
@@ -23,6 +25,8 @@
     copyPath: string | null;
     isFolder: boolean;
     onOpen: (action: FileOpenAction) => void;
+    onOpenInNewTab?: () => void;
+    onCopyFile?: () => void;
     onSave?: () => void;
     canWrite: boolean;
     onCreate: (kind: FileTreeEntryKind) => void;
@@ -31,7 +35,7 @@
     onClose: () => void;
   }
 
-  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
+  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onOpenInNewTab, onCopyFile, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
 
   function select(action: () => void) {
     action();
@@ -56,6 +60,12 @@
     data-file-tree-context-menu-root="true"
     onCloseAutoFocus={(event) => event.preventDefault()}
   >
+    {#if onOpenInNewTab}
+      <ContextMenu.Item onSelect={() => select(onOpenInNewTab)}>
+        <OpenInNewTabIcon />
+        Open in new tab
+      </ContextMenu.Item>
+    {/if}
     {#if openRoute && absolutePath}
       <FileOpenMenuItems route={openRoute} path={absolutePath} {isFolder} onSelect={(action) => select(() => onOpen(action))} />
     {/if}
@@ -65,6 +75,12 @@
         Save file
       </ContextMenu.Item>
     {/if}
+    {#if onCopyFile}
+      <ContextMenu.Item onSelect={() => select(onCopyFile)}>
+        <Files />
+        Copy file
+      </ContextMenu.Item>
+    {/if}
     {#if copyPath}
       <ContextMenu.Item onSelect={copyPathToClipboard}>
         <CopyIcon />
@@ -72,7 +88,7 @@
       </ContextMenu.Item>
     {/if}
     {#if canWrite}
-      {#if copyPath || onSave || (openRoute && absolutePath)}<ContextMenu.Separator />{/if}
+      {#if copyPath || onSave || onOpenInNewTab || (openRoute && absolutePath)}<ContextMenu.Separator />{/if}
       <ContextMenu.Item onSelect={() => select(() => onCreate("file"))}>
         <FilePlusIcon />
         New file

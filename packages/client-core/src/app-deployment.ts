@@ -100,7 +100,7 @@ export type DeploymentChange =
   | { kind: 'people'; subjects: AppAccessSubject[] }
   | { kind: 'tailscale'; isOn: boolean }
   | { kind: 'new-link' }
-  /** "Update when secrets change" (docs/plans/password-vault.md §8.2). */
+  /** "Update when secrets change". */
   | { kind: 'secret-updates'; isOn: boolean }
 
 export function publishAgainRequest(
@@ -288,7 +288,7 @@ export function sameSubjects(a: readonly AppAccessSubject[], b: readonly AppAcce
   return a.length === b.length && a.every((entry) => b.some((other) => sameSubject(entry.subject, other.subject) && entry.role === other.role))
 }
 
-/** What the copy shows about a vault item that changed (docs/plans/password-vault.md §8.2), or null. */
+/** What the copy shows about a vault item that changed, or null. */
 export function secretUpdateText(update: AppDeploymentView['secretUpdate']): { tone: 'warning' | 'error'; text: string } | null {
   if (!update) return null
   if (update.status === 'pending') return { tone: 'warning', text: 'A secret changed. Publish again to send it to the copy.' }

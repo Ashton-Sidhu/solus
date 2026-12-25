@@ -14,15 +14,15 @@
 </script>
 
 {#if provider === "claude-code"}
-  <span class="flex shrink-0 items-center text-(--solus-accent)" aria-hidden="true">
+  <span class="flex shrink-0 items-center" aria-hidden="true">
     <ClaudeIcon {size} />
   </span>
 {:else if provider === "codex"}
-  <span class="flex shrink-0 items-center text-foreground" aria-hidden="true">
-    <OpenAIBlossom {size} fill="currentColor" />
+  <span class="flex shrink-0 items-center" aria-hidden="true">
+    <OpenAIBlossom {size} />
   </span>
 {:else if provider === "antigravity"}
   <ProviderMark mark="antigravity" {size} transparent />
 {:else}
-  <CodeIcon {size} class="shrink-0 text-muted-foreground" aria-hidden="true" />
+  <CodeIcon {size} class="shrink-0 text-neutral-700 dark:text-neutral-300" aria-hidden="true" />
 {/if}

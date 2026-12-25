@@ -32,6 +32,15 @@ import { mcpAppLiveToolName } from '@solus/contracts/mcp-apps'
 
 type ThinkingSpan = { startedAt?: number; pendingMs: number; thoughts: string[] }
 
+function assistantById(messages: Message[], messageId: string): Message | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role === 'user' && message.delivery !== 'steer') break
+    if (message.role === 'assistant' && message.id === messageId) return message
+  }
+  return undefined
+}
+
 export interface SessionEventReducerDeps {
   registry: TabRegistry
   sessions: SessionRecords
@@ -42,6 +51,7 @@ export interface SessionEventReducerDeps {
   automationsStore: AutomationsStore
   workStreamTracker: WorkStreamTracker
   addChangedFilesFromMessage(sessionId: string, message: Message): void
+  onReplySettled?(sessionId: string, message: Message): void
   refreshTurnSnapshots(sessionId: string): void
   setGitStatus(serverId: string, cwd: string, status: GitState | null): void
   onWorktreeSetupDone?(sessionId: string): void
@@ -71,6 +81,17 @@ export class SessionEventReducer {
   private appliedCursors = new Map<string, string>()
 
   constructor(private deps: SessionEventReducerDeps) {}
+
+  private settleReply(sessionId: string, session: Session): void {
+    for (let i = session.messages.length - 1; i >= 0; i--) {
+      const message = session.messages[i]
+      if (message.role === 'user') return
+      if (message.role === 'assistant' && !message.toolName && message.content) {
+        this.deps.onReplySettled?.(sessionId, message)
+        return
+      }
+    }
+  }
 
   holdEvents(sessionId: string, serverId: string): void {
     this.heldEvents.set(sessionId, { serverId, events: [] })
@@ -339,7 +360,7 @@ export class SessionEventReducer {
     }
 
     if (event.type === 'text_chunk') {
-      this.appendAssistantText(sessionId, session, event.text)
+      this.appendAssistantText(sessionId, session, event)
       session.isStreamingText = event.streaming === true
       return
     }
@@ -402,6 +423,11 @@ export class SessionEventReducer {
           loaded.toolStatus = 'running'
           loaded.toolCompletedAt = undefined
           if (event.toolInput) loaded.toolInput = event.toolInput
+          if (event.isSubagent) {
+            loaded.toolName = event.toolName
+            loaded.subMessages ??= []
+            loaded.subagentType = event.subagentType
+          }
           break
         }
         const toolMessage: Message = {
@@ -485,6 +511,10 @@ export class SessionEventReducer {
       }
 
       case 'assistant_message': {
+        if (event.messageId) {
+          this.appendAssistantText(sessionId, session, event)
+          break
+        }
         const lastUserIdx = findLastUserIndex(session.messages)
         let hasStreamedText = false
         const isTurnsFirstProse = !!event.text && this.turnStarts.delete(sessionId)
@@ -505,6 +535,7 @@ export class SessionEventReducer {
           })
         }
         this.assistantMessageBoundaries.add(sessionId)
+        this.settleReply(sessionId, session)
         break
       }
 
@@ -613,6 +644,7 @@ export class SessionEventReducer {
               content: event.result,
               timestamp: Date.now(),
             })
+            this.settleReply(sessionId, session)
           }
         }
         if (session.status !== 'interrupted') {
@@ -821,13 +853,13 @@ export class SessionEventReducer {
           break
         }
         const outbound = this.takeOutboundPrompt(session, event.clientPromptId)
+        session.terminalFailure = null
         if (event.clientPromptId && session.messages.some((message) => message.clientPromptId === event.clientPromptId)) break
         if (event.delivery === 'steer') {
           session.currentTurnStart = 'steer'
           session.currentActivity = 'Steering...'
         }
         session.currentTurnStartedAt ??= Date.now()
-        session.terminalFailure = null
         this.agentConversations.closeTurn(session)
         const message: Message = {
           id: event.clientPromptId ?? nextMsgId(),
@@ -884,6 +916,7 @@ export class SessionEventReducer {
           existing.rateLimitType = event.rateLimitType
           existing.images = event.images
           if (event.author) existing.author = event.author
+          if (event.sender) existing.sender = event.sender
           if (event.suggestedBy) existing.suggestedBy = event.suggestedBy
           if (!existing.attachments) existing.attachments = imageRefAttachments(event.imageRefs)
         } else {
@@ -899,6 +932,7 @@ export class SessionEventReducer {
             images: event.images,
             attachments: imageRefAttachments(event.imageRefs),
             author: event.author,
+            sender: event.sender,
             suggestedBy: event.suggestedBy,
           })
         }
@@ -1125,6 +1159,7 @@ export class SessionEventReducer {
         timestamp: lastMsg.timestamp,
       }
     }
+    if (error.kind === 'auth') this.deps.onLoginRefused?.(sessionId, session)
     this.deps.log('error', session)
   }
 
@@ -1249,12 +1284,12 @@ export class SessionEventReducer {
 
       case 'text_chunk': {
         if (!event.text) break
-        const lastSub = subs[subs.length - 1]
-        if (lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.isStreaming) {
-          lastSub.content += event.text
+        const target = event.messageId ? assistantById(subs, event.messageId) : subs.at(-1)
+        if (target?.role === 'assistant' && !target.toolName && (event.messageId || target.isStreaming)) {
+          target.content += event.text
         } else {
           subs.push({
-            id: nextMsgId(),
+            id: event.messageId ?? nextMsgId(),
             role: 'assistant',
             content: event.text,
             isStreaming: true,
@@ -1322,12 +1357,12 @@ export class SessionEventReducer {
       case 'assistant_message': {
         if (!event.text) break
         const text = event.text
-        const lastSub = subs[subs.length - 1]
-        if (lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.isStreaming) {
-          lastSub.content = text
-          delete lastSub.isStreaming
-        } else if (!(lastSub?.role === 'assistant' && !lastSub.toolName && lastSub.content === text)) {
-          subs.push({ id: nextMsgId(), role: 'assistant', content: text, timestamp: Date.now() })
+        const target = event.messageId ? assistantById(subs, event.messageId) : subs.at(-1)
+        if (target?.role === 'assistant' && !target.toolName && (event.messageId || target.isStreaming)) {
+          target.content = text
+          delete target.isStreaming
+        } else if (!(target?.role === 'assistant' && !target.toolName && target.content === text)) {
+          subs.push({ id: event.messageId ?? nextMsgId(), role: 'assistant', content: text, timestamp: Date.now() })
         }
         if (event.isFinal) {
           parent.toolStatus = 'completed'
@@ -1338,35 +1373,26 @@ export class SessionEventReducer {
     }
   }
 
-  private appendAssistantText(sessionId: string, session: Session, text: string): void {
+  private appendAssistantText(sessionId: string, session: Session, event: Extract<WireNormalizedEvent, { type: 'text_chunk' | 'assistant_message' }>): void {
+    const { text, messageId } = event
     if (!text) return
     const startsTurn = this.turnStarts.delete(sessionId)
-    const startsNewAssistantMessage = this.assistantMessageBoundaries.delete(sessionId)
-    const lastMessage = session.messages[session.messages.length - 1]
-    const separator = startsNewAssistantMessage &&
-      lastMessage?.role === 'assistant' &&
-      !lastMessage.toolName &&
-      !lastMessage.artifact &&
-      !lastMessage.workRef &&
-      !lastMessage.automationRef &&
-      !lastMessage.agentConversationRef
-      ? '\n\n'
-      : ''
-    const nextText = separator + text
+    const boundary = this.assistantMessageBoundaries.delete(sessionId)
+    const target = messageId ? assistantById(session.messages, messageId) : session.messages.at(-1)
     if (
-      !startsTurn &&
-      !this.hasPendingThoughts(session) &&
-      lastMessage?.role === 'assistant' &&
-      !lastMessage.toolName &&
-      !lastMessage.artifact &&
-      !lastMessage.workRef &&
-      !lastMessage.automationRef &&
-      !lastMessage.agentConversationRef
+      (messageId || (!startsTurn && !this.hasPendingThoughts(session))) &&
+      target?.role === 'assistant' &&
+      !target.toolName &&
+      !target.artifact &&
+      !target.workRef &&
+      !target.automationRef &&
+      !target.agentConversationRef
     ) {
-      lastMessage.content += nextText
+      if (event.type === 'assistant_message') target.content = text
+      else target.content += (boundary && !messageId ? '\n\n' : '') + text
     } else {
       session.messages.push({
-        id: nextMsgId(),
+        id: messageId ?? nextMsgId(),
         role: 'assistant' as const,
         content: text,
         thoughts: this.takeThoughts(session),

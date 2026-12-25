@@ -1,4 +1,4 @@
-import type { QuestionAnswer, QuestionItem, QuestionOption } from '@solus/contracts/types'
+import type { Message, QuestionAnswer, QuestionItem, QuestionOption } from '@solus/contracts/types'
 import { questionKey } from '@solus/contracts/question-answer'
 import { parseQuestionInput } from '@solus/contracts/question-history'
 
@@ -89,4 +89,16 @@ export function answeredQuestions(answer: QuestionAnswer | undefined, toolInput:
     return { key, question, resolved, others: question.options.filter((option) => !chosen.has(option)) }
   })
   return { questions, hasAnswers: !!answers, summary: summarizeAnswered(questions) }
+}
+
+export function answeredQuestionText(message: Pick<Message, 'questionAnswer' | 'toolInput' | 'questionResult'>): string {
+  const { questions, hasAnswers } = answeredQuestions(message.questionAnswer, message.toolInput)
+  const parts: string[] = []
+  for (const { question, resolved } of questions) {
+    parts.push(question.question)
+    for (const option of resolved?.chosen ?? []) parts.push(optionLabelParts(option.label).text, option.description ?? '')
+    parts.push(resolved?.remark ?? '')
+  }
+  if (!hasAnswers) parts.push(message.questionResult ?? '')
+  return parts.filter(Boolean).join('\n')
 }

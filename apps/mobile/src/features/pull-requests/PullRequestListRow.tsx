@@ -1,7 +1,10 @@
 import { hasMergeConflicts } from "@solus/client-core/pr-list-status";
 import type { PullRequestRow } from "@solus-mobile/features/prs/lib/pull-request-list";
 import { useGT, useMessages } from "gt-react-native";
-import { memo } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
+import { useViewabilityAmount } from "@legendapp/list/react-native";
+import type { PrListStat } from "@solus/contracts/providers";
+import { solus } from "../../runtime";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -79,6 +82,25 @@ function rowColors(selected: boolean, sidebar: boolean) {
   };
 }
 
+function useListStats(item: PullRequestRow, messages: ReturnType<typeof useMessages>) {
+  const [visible, setVisible] = useState(false);
+  useViewabilityAmount(useCallback((token) => setVisible(token.sizeVisible > 0), []));
+  const [answer, setAnswer] = useState<{ item: PullRequestRow; stat: PrListStat }>();
+  useEffect(() => {
+    if (!visible || !item.pr.listSummary || answer?.item === item) return;
+    let current = true;
+    void solus.pullRequests.loadListStat(item.hostId, item.pr).then((stat) => {
+      if (current && stat) setAnswer({ item, stat });
+    });
+    return () => { current = false; };
+  }, [visible, item, answer]);
+  const stats = item.pr.listSummary ? (answer?.item === item ? answer.stat : null) : item.pr;
+  return {
+    label: stats ? pullRequestListDiffStatsLabel(stats, messages) : null,
+    counts: stats && (stats.additions || stats.deletions) ? stats : null,
+  };
+}
+
 export const PullRequestListRow = memo(
   function PullRequestListRow(props: {
     readonly item: PullRequestRow;
@@ -96,6 +118,7 @@ export const PullRequestListRow = memo(
     const { foreground, mutedForeground, tertiaryForeground, surface } = rowColors(props.selected, props.sidebar);
     const gt = useGT();
     const m = useMessages();
+    const { label: statsLabel, counts } = useListStats(item, m);
     const status = pullRequestStatus({ state: pr.state, isDraft: pr.draft }, m);
     const readiness = pullRequestListStatus(pr, m);
     return (
@@ -117,7 +140,7 @@ export const PullRequestListRow = memo(
               readiness !== status.label ? readiness : null,
               gt("by {author}", { author: pr.author || gt("unknown author") }),
               pr.labels.length ? pr.labels.map((label) => label.name).join(", ") : null,
-              pullRequestListDiffStatsLabel(pr, m),
+              statsLabel,
             ]
               .filter((part) => part !== null)
               .join(", ")}
@@ -153,10 +176,10 @@ export const PullRequestListRow = memo(
                 >
                   {pr.title}
                 </Text>
-                {pr.additions || pr.deletions ? (
+                {counts ? (
                   <PullRequestDiffStats
-                    additions={pr.additions}
-                    deletions={pr.deletions}
+                    additions={counts.additions}
+                    deletions={counts.deletions}
                     compact
                   />
                 ) : null}

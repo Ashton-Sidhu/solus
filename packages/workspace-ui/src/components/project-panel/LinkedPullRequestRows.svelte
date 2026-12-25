@@ -1,6 +1,5 @@
 <script lang="ts">
   import {
-    ArrowUpRight as ArrowUpRightIcon,
     ChevronDown as CaretDownIcon,
     Eye as EyeIcon,
     EyeOff as EyeOffIcon,
@@ -25,14 +24,18 @@
   import { getPullRequestsContext, getWorkspaceContext } from "../../contexts";
   import type { PullRequest } from "../../contexts/prs/pull-request.svelte";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
-  import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { canDriveSession, VIEW_ONLY_REASON } from "../../contexts/sharing/resource-roles";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { copyText, toasts } from "../../lib/toasts";
-  import { isFailing, orderedChecks, type ChecksPresentation } from "../prs/lib/checks";
+  import type { ChecksPresentation } from "../prs/lib/checks";
   import { armedAutoMergeLabel, mergeReadiness } from "../pr-review/lib/merge-readiness";
   import { prStatusGlyph, prStatusOf } from "../prs/lib/prs-list-view";
-  import { buildPrChecksFixPrompt } from "../pr-review/lib/pr-input-drafts";
-  import { nextMoveLabel, nextMoveOpensDraft } from "./lib/linked-pull-request-row";
+  import {
+    agentTaskTooltip,
+    isPullRequestAgentTask,
+    nextMoveLabel,
+    type PullRequestAgentTaskKind,
+  } from "./lib/linked-pull-request-row";
   import { prReferenceParts } from "./lib/card-pull-requests";
   import { watchRefusal } from "../conversation/lib/pull-request-card";
   import * as DropdownMenu from "../ui/dropdown-menu";
@@ -52,7 +55,7 @@
     watchedLink?: SessionPullRequestLink | null;
     onMerged: () => void;
     onUnlink?: () => void;
-    onAgentDraft: (prompt: string) => void;
+    onAgentTask: ((kind: PullRequestAgentTaskKind) => void) | null;
   }
   let {
     pr,
@@ -65,7 +68,7 @@
     watchedLink = null,
     onMerged,
     onUnlink,
-    onAgentDraft,
+    onAgentTask,
   }: Props = $props();
 
   const session = getWorkspaceContext();
@@ -123,15 +126,13 @@
     });
   }
   const readiness = $derived(detail ? readinessOf(detail) : null);
-  const handoffNeedsCheckout = $derived(
-    !!otherRepository &&
-      (readiness?.action?.kind === "fix-checks" ||
-        readiness?.action?.kind === "resolve-conflicts"),
+  const agentTaskBlocked = $derived(
+    !onAgentTask && !!readiness?.action && isPullRequestAgentTask(readiness.action.kind),
   );
-  const primary = $derived(handoffNeedsCheckout || (readiness?.action?.kind === "enqueue" && !detail?.canWriteGit) ? null : (readiness?.action ?? null));
+  const primary = $derived(agentTaskBlocked || (readiness?.action?.kind === "enqueue" && !detail?.canWriteGit) ? null : (readiness?.action ?? null));
   const blockerNote = $derived(
-    handoffNeedsCheckout
-      ? `Open a checkout of ${otherRepository} to hand this to an agent.`
+    agentTaskBlocked
+      ? VIEW_ONLY_REASON
       : readiness?.note || undefined,
   );
   const armedLabel = $derived(detail ? armedAutoMergeLabel(detail) : null);
@@ -322,14 +323,6 @@
     }
   }
 
-  function resolveConflicts() {
-    void session.prReview.startConflictResolverSession(
-      { number: pr.number, title: pr.title },
-      { ctx },
-    );
-    requestInputFocus();
-  }
-
 
   const status = $derived(prStatusGlyph(prStatusOf(pr)));
   const reference = $derived(prReferenceParts(pr.number, otherRepository));
@@ -349,7 +342,9 @@
   const moveTooltip = $derived(
     refreshingBeforeMerge
       ? "Checking the latest code-host state before merging."
-      : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
+      : primary && isPullRequestAgentTask(primary.kind)
+        ? agentTaskTooltip(primary.kind)
+        : [primary?.label, blockerNote].filter(Boolean).join(". ") || undefined,
   );
 
   const isMoveRunning = $derived(!merged && (merging || refreshingBeforeMerge));
@@ -365,9 +360,7 @@
     else if (primary.kind === "enqueue") void changeMergeQueue("enqueue");
     else if (primary.kind === "enable-auto-merge") void enableAutoMerge(primary.method);
     else if (primary.kind === "mark-ready") void markReady();
-    else if (primary.kind === "resolve-conflicts") resolveConflicts();
-    else if (primary.kind === "fix-checks")
-      onAgentDraft(buildPrChecksFixPrompt(pr, orderedChecks(pr.checks).filter(isFailing)));
+    else if (isPullRequestAgentTask(primary.kind)) onAgentTask?.(primary.kind);
     else if (primary.kind === "update-branch") void updateBranch();
   }
 
@@ -418,13 +411,16 @@
           <span class="min-w-0 truncate">{otherRepository}</span>
         </div>
       {/if}
-      <div class="flex min-w-0 items-center gap-2 text-(--solus-text-secondary)">
-        <FileDiffIcon size={12} class="shrink-0" />
-        <span class="min-w-0 truncate tabular-nums"
-          >{#if pr.changedFiles !== null}{pr.changedFiles} {pr.changedFiles === 1 ? "file" : "files"}{" "}{/if}<span class="text-(--solus-diff-added-text-vivid)">+{pr.additions}</span>
-          <span class="text-(--solus-diff-removed-text-vivid)">−{pr.deletions}</span></span
-        >
-      </div>
+      {@const stats = pr.listSummary ? pr.listStat : pr}
+      {#if stats}
+        <div class="flex min-w-0 items-center gap-2 text-(--solus-text-secondary)">
+          <FileDiffIcon size={12} class="shrink-0" />
+          <span class="min-w-0 truncate tabular-nums"
+            >{#if stats.changedFiles !== null}{stats.changedFiles} {stats.changedFiles === 1 ? "file" : "files"}{" "}{/if}<span class="text-(--solus-diff-added-text-vivid)">+{stats.additions}</span>
+            <span class="text-(--solus-diff-removed-text-vivid)">−{stats.deletions}</span></span
+          >
+        </div>
+      {/if}
       {#if armedLabel}
         <div class="min-w-0 text-(--solus-text-secondary)">{armedLabel}</div>
       {:else if blockerNote}
@@ -492,7 +488,7 @@
             type="button"
             class="inline-flex h-[1.375rem] shrink-0 cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-1.5 font-medium transition-colors hover:bg-(--solus-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default {merged
               ? 'text-(--review)'
-              : primary && nextMoveOpensDraft(primary.kind)
+              : primary && isPullRequestAgentTask(primary.kind)
                 ? 'text-(--solus-status-error)'
                 : 'text-(--solus-status-complete)'}"
             disabled={!primary || merging || merged}
@@ -507,7 +503,6 @@
               <GitMergeIcon size={14} />
             {:else}
               {moveLabel}
-              {#if primary && nextMoveOpensDraft(primary.kind)}<ArrowUpRightIcon size={12} />{/if}
             {/if}
           </button>
         {/snippet}

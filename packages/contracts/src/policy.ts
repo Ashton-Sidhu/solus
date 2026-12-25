@@ -4,6 +4,7 @@
 
 import { z } from 'zod'
 import { CONFIGURABLE_SOLUS_TOOL_NAMES, withRenamedSolusTools } from './agent-tools'
+import { serviceIdSchema } from './services'
 import { PERSONAL_SETTING_SCHEMAS, permissionModeSchema } from './settings'
 import { AGENT_LABELS, agentIdSchema, type AgentId, type PermissionMode } from './types'
 import { OUTSIDE_APP_IDS, OUTSIDE_APP_NAMES, type OutsideAppId } from './outside-apps'
@@ -79,6 +80,7 @@ export const managedHostSettingsSchema = z.object({
   continueSessionsAfterHostRestart: z.boolean(),
   archivedAutomationRetentionDays: z.number().int().min(1).max(3650),
   unfiledRecordingRetentionDays: z.number().int().min(1).max(3650),
+  sessionRepositoryRetentionDays: z.number().int().min(1).max(3650),
   otel: otelPolicySchema,
   analyticsEnabled: z.boolean(),
   remoteAccess: z.union([z.enum(['off', 'private', 'any']), z.boolean()]),
@@ -103,6 +105,19 @@ export const providerLaunchPinSchema = z.object({
 }).strict()
 export type ProviderLaunchPin = z.infer<typeof providerLaunchPinSchema>
 
+const CLAUDE_CREDENTIAL_VALUES: ReadonlySet<string> = new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'])
+const CLAUDE_CREDENTIAL_SWITCHES: ReadonlySet<string> = new Set(['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'])
+
+function setsClaudeCredential({ name, value }: { name: string; value: string }): boolean {
+  if (CLAUDE_CREDENTIAL_VALUES.has(name)) return value !== ''
+  return CLAUDE_CREDENTIAL_SWITCHES.has(name) && ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase())
+}
+
+export function organizationCredentialVariables(provider: AgentId, pin: ProviderLaunchPin | null | undefined): string[] {
+  if (provider !== 'claude-code') return []
+  return pin?.environment?.filter(setsClaudeCredential).map(({ name }) => name) ?? []
+}
+
 export const sessionLimitsSchema = z.object({
   sessionCloudSync: z.boolean().optional(),
   maxPermissionMode: permissionModeSchema.optional(),
@@ -115,6 +130,7 @@ export const sessionLimitsSchema = z.object({
   insights: z.object({ syncAll: z.boolean() }).strict().optional(),
   webhooks: z.object({ allowUnverified: z.boolean() }).strict().optional(),
   apps: z.object({ allowed: z.array(z.enum(OUTSIDE_APP_IDS)).nonempty() }).strict().optional(),
+  services: z.object({ allowed: z.array(serviceIdSchema).max(200) }).strict().optional(),
 }).strict()
 export type SessionLimits = z.infer<typeof sessionLimitsSchema>
 
@@ -273,6 +289,7 @@ export const POLICY_REFUSAL_CODES = [
   'POLICY_UNAVAILABLE',
   'POLICY_UNENFORCEABLE',
   'APP_NOT_ALLOWED',
+  'SERVICE_NOT_ALLOWED',
 ] as const
 export type PolicyRefusalCode = (typeof POLICY_REFUSAL_CODES)[number]
 
@@ -299,6 +316,10 @@ export function providerDeniedMessage(source: PolicySource, provider: AgentId): 
 
 export function appDeniedMessage(source: PolicySource, app: OutsideAppId): string {
   return `${capitalize(policySourceLabel(source))} does not allow ${OUTSIDE_APP_NAMES[app]} to use Solus.`
+}
+
+export function serviceDeniedMessage(source: PolicySource, serviceName: string): string {
+  return `${capitalize(policySourceLabel(source))} does not allow the service ${serviceName}.`
 }
 
 export function modelDeniedMessage(source: PolicySource, model: string): string {

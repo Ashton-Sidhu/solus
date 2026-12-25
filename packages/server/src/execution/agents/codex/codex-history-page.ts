@@ -1,3 +1,5 @@
+import { deferSessionToolInputs } from '../../../data/sessions/session-tool-inputs'
+import { projectSessionHistory } from '../../../data/sessions/result-projection'
 import { z } from 'zod'
 import { historyPageIsFull, historyPageMustCut, type ProviderHistoryPage, type SessionLoadMessage } from '@solus/contracts/session-history'
 import { CODEX_ITEM_PAGE, type CodexItemsListParams, type CodexItemsListResponse } from './codex-history'
@@ -24,7 +26,7 @@ class PageBudget {
   private readonly tracker = new LazyPageByteBudget(estimateCodexItemBytes)
   private readonly opening?: OpeningHistory
 
-  constructor(turns?: CodexTurnHistory[]) {
+  constructor(turns?: CodexTurnHistory[], private readonly compact = false) {
     if (turns?.at(-1)?.status === 'completed' && turns.every(turn => turn.id)) this.opening = new OpeningHistory()
   }
 
@@ -37,8 +39,13 @@ class PageBudget {
   }
 
   add(item: CodexHistoryItem, startedAt: number): SessionLoadMessage | null {
-    this.bytes = this.tracker.add(item)
-    const message = codexItemToMessage(item, startedAt)
+    let message = codexItemToMessage(item, startedAt)
+    // Tool output can dwarf the conversation. Only the projected result reaches the feed.
+    if (this.compact) {
+      if (message?.role === 'tool' && !message.isSubagent) message = deferSessionToolInputs(projectSessionHistory([message]))[0]!
+      if (message?.role === 'user' && item.id) message.messageId = item.id
+      if (message) this.bytes += Buffer.byteLength(JSON.stringify(message))
+    } else this.bytes = this.tracker.add(item)
     if (message) {
       this.rows++
       this.opening?.add(message)
@@ -178,12 +185,13 @@ export async function loadCodexHistoryPage(
   readItems: ReadItems,
   turnLimit: number,
   before?: string,
+  compactTurns = false,
 ): Promise<ProviderHistoryPage> {
-  if (before === undefined && turnLimit > 1 && turnLimit <= OPENING_TURN_LIMIT) return loadCodexOpeningPage(threadId, turns, readItems, turnLimit)
+  if (!compactTurns && before === undefined && turnLimit > 1 && turnLimit <= OPENING_TURN_LIMIT) return loadCodexOpeningPage(threadId, turns, readItems, turnLimit)
   const { firstIndex, cursor } = pageStart(turns, before)
   let resume = cursor
   const loaded: SessionLoadMessage[][] = []
-  const budget = new PageBudget()
+  const budget = new PageBudget(undefined, compactTurns)
   let complete = 0
   const lastIndex = Math.max(0, firstIndex - turnLimit + 1)
   let nextIndex = firstIndex

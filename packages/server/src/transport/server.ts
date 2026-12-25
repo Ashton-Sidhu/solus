@@ -110,6 +110,7 @@ export interface HandlerCtx {
   deviceLabel?: string
   actingHostId?: string
   deviceId?: string
+  isDirectConnection?: boolean
   renewAccess?: (accessToken: string) => Promise<number>
 }
 

@@ -25,6 +25,7 @@ export interface HostLoadSample {
   diskTotalBytes: number | null
   cpuCount: number
   cpuUtilization: number | null
+  windows?: { minuteCpuUtilization: number | null; memory: HostMemorySample }
 }
 
 export interface HostMemorySample {
@@ -41,6 +42,13 @@ export function diskWarnBelowBytes(totalBytes: number): number {
   return Math.min(5 * GiB, totalBytes * 0.05)
 }
 
+export function windowsMemoryWarnBelowBytes(totalBytes: number): number {
+  return Math.min(GiB, totalBytes * 0.05)
+}
+
+const WINDOWS_CPU_EXIT = 0.75
+const WINDOWS_MEMORY_EXIT_RATIO = 1.5
+
 function holds(wasSevere: boolean, value: number, threshold: number): boolean {
   return value >= (wasSevere ? threshold * EXIT_RATIO : threshold)
 }
@@ -49,27 +57,39 @@ function underPressure(level: number | null): boolean {
   return level === 2 || level === 4
 }
 
+function memorySevere(was: boolean, sample: HostLoadSample, footprint?: SolusFootprint | null): boolean {
+  if (sample.windows) {
+    const { availableBytes, totalBytes } = sample.windows.memory
+    if (availableBytes === null) return was
+    return availableBytes < windowsMemoryWarnBelowBytes(totalBytes) * (was ? WINDOWS_MEMORY_EXIT_RATIO : 1)
+  }
+  if (sample.memoryFull === null && sample.darwinMemoryLevel === null) return was
+  const linux = sample.memoryFull !== null && holds(was, sample.memoryFull, HOST_LOAD_SEVERE.memoryStalledPercent)
+  const darwin = underPressure(sample.darwinMemoryLevel) && (footprint?.totalBytes ?? 0) > HOST_LOAD_SEVERE.darwinMemoryLimitBytes
+  return linux || darwin
+}
+
+function cpuSevere(was: boolean, sample: HostLoadSample): boolean {
+  if (sample.windows) {
+    const busy = sample.windows.minuteCpuUtilization
+    return busy !== null && busy >= (was ? WINDOWS_CPU_EXIT : HOST_LOAD_SEVERE.windowsCpuUtilization)
+  }
+  if (sample.cpuSome !== null) return holds(was, sample.cpuSome, HOST_LOAD_SEVERE.cpuWaitingPercent)
+  if (sample.loadPerCpu !== null) return holds(was, sample.loadPerCpu, HOST_LOAD_SEVERE.loadPerCpu)
+  return was
+}
+
+function diskSevere(was: boolean, sample: HostLoadSample): boolean {
+  if (sample.diskAvailableBytes === null || sample.diskTotalBytes === null) return was
+  const limit = diskWarnBelowBytes(sample.diskTotalBytes)
+  return sample.diskAvailableBytes < (was ? limit * 1.25 : limit)
+}
+
 export function nextSevereKinds(previous: SevereKinds, sample: HostLoadSample, footprint?: SolusFootprint | null): Set<HostLoadKind> {
   const next = new Set<HostLoadKind>()
-  const was = (kind: HostLoadKind) => previous.has(kind)
-
-  if (sample.memoryFull !== null || sample.darwinMemoryLevel !== null) {
-    const linux = sample.memoryFull !== null && holds(was('memory'), sample.memoryFull, HOST_LOAD_SEVERE.memoryStalledPercent)
-    const darwin = underPressure(sample.darwinMemoryLevel) && (footprint?.totalBytes ?? 0) > HOST_LOAD_SEVERE.darwinMemoryLimitBytes
-    if (linux || darwin) next.add('memory')
-  } else if (was('memory')) next.add('memory')
-
-  if (sample.cpuSome !== null) {
-    if (holds(was('cpu'), sample.cpuSome, HOST_LOAD_SEVERE.cpuWaitingPercent)) next.add('cpu')
-  } else if (sample.loadPerCpu !== null) {
-    if (holds(was('cpu'), sample.loadPerCpu, HOST_LOAD_SEVERE.loadPerCpu)) next.add('cpu')
-  } else if (was('cpu')) next.add('cpu')
-
-  if (sample.diskAvailableBytes !== null && sample.diskTotalBytes !== null) {
-    const limit = diskWarnBelowBytes(sample.diskTotalBytes)
-    if (sample.diskAvailableBytes < (was('disk') ? limit * 1.25 : limit)) next.add('disk')
-  } else if (was('disk')) next.add('disk')
-
+  if (memorySevere(previous.has('memory'), sample, footprint)) next.add('memory')
+  if (cpuSevere(previous.has('cpu'), sample)) next.add('cpu')
+  if (diskSevere(previous.has('disk'), sample)) next.add('disk')
   return next
 }
 
@@ -103,6 +123,7 @@ function memoryReading(sample: HostLoadSample, memory: HostMemorySample | null):
     totalBytes: memory.totalBytes,
     stalledPercent: sample.memoryFull === null ? null : roundTo(sample.memoryFull, 5),
     pressureLevel: sample.darwinMemoryLevel,
+    warnBelowBytes: sample.windows && windowsMemoryWarnBelowBytes(memory.totalBytes),
   }
 }
 
@@ -116,12 +137,14 @@ function diskReading(sample: HostLoadSample): HostDiskReading | undefined {
 }
 
 function cpuReading(sample: HostLoadSample): HostCpuReading | undefined {
-  if (sample.cpuSome === null && sample.loadPerCpu === null && sample.cpuUtilization === null) return undefined
+  const utilization = sample.windows ? sample.windows.minuteCpuUtilization : sample.cpuUtilization
+  if (sample.cpuSome === null && sample.loadPerCpu === null && utilization === null) return undefined
   return {
-    utilization: sample.cpuUtilization === null ? null : Math.round(sample.cpuUtilization * 20) / 20,
+    utilization: utilization === null ? null : Math.round(utilization * 20) / 20,
     cpuCount: sample.cpuCount,
     waitingPercent: sample.cpuSome === null ? null : roundTo(sample.cpuSome, 5),
     loadPerCpu: sample.cpuSome === null && sample.loadPerCpu !== null ? roundTo(sample.loadPerCpu, 0.5) : null,
+    warnAtUtilization: sample.windows && HOST_LOAD_SEVERE.windowsCpuUtilization,
   }
 }
 
@@ -153,14 +176,31 @@ function sysctlMemoryLevel(): Promise<number | null> {
   })
 }
 
+const MINUTE_MS = 60_000
+
+export class MinuteCpuUtilization {
+  private samples: Array<{ at: number; counters: CpuCounters }> = []
+
+  add(at: number, counters: CpuCounters): number | null {
+    const last = this.samples.at(-1)
+    if (last && (at < last.at || at - last.at > EPISODE_GAP_MS)) this.samples = []
+    this.samples.push({ at, counters })
+    while (this.samples.length > 1 && at - this.samples[1].at >= MINUTE_MS) this.samples.shift()
+    const [first] = this.samples
+    return at - first.at >= MINUTE_MS ? cpuUtilizationBetween(first.counters, counters) : null
+  }
+}
+
 function createHostLoadSampler(): () => Promise<HostLoadSample> {
   let last: { at: number; counters: CpuCounters } | null = null
+  const minute = process.platform === 'win32' ? new MinuteCpuUtilization() : null
   return async () => {
     const counters = readCpuCounters()
     const at = Date.now()
     const cpuUtilization = last && at - last.at <= EPISODE_GAP_MS ? cpuUtilizationBetween(last.counters, counters) : null
     last = { at, counters }
-    return { ...(await sampleHostLoad()), cpuCount: counters.count, cpuUtilization }
+    const windows = minute ? { minuteCpuUtilization: minute.add(at, counters), memory: await readMemory() } : undefined
+    return { ...(await sampleHostLoad()), cpuCount: counters.count, cpuUtilization, windows }
   }
 }
 
@@ -258,7 +298,9 @@ export class HostLoadWatch {
           ? await (this.deps.readFootprint ?? readSolusFootprint)().catch(() => null) : null
         const severe = nextSevereKinds(this.severe, sample, footprint)
         if (level === null && this.load.darwinMemoryLevel !== undefined) severe.delete('memory')
-        const memory = severe.has('memory') ? await this.readMemory().catch(() => ({ totalBytes: totalmem(), availableBytes: null })) : null
+        const memory = severe.has('memory')
+          ? sample.windows?.memory ?? await this.readMemory().catch(() => ({ totalBytes: totalmem(), availableBytes: null }))
+          : null
         this.footprint = severe.has('memory') ? footprint : null
         await this.apply(sample, severe, memory)
       })

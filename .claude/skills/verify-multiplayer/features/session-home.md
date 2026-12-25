@@ -1,6 +1,6 @@
 # Session home
 
-A session's place in each person's list lives on its home: the organization's Solus API for an organization session, the machine for a personal one (`docs/plans/session-archive.md`). Settle is shared. Archive and snooze belong to one person, so another member's list does not change. A runner tells the home about each prompt and each pull request its agent links.
+A session's place in each person's list lives on its home: the organization's Solus API for an organization session, the machine for a personal one. Settle is shared. Archive and snooze belong to one person, so another member's list does not change. A runner tells the home about each prompt and each pull request its agent links.
 
 ## Sub-features
 

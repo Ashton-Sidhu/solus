@@ -17,6 +17,7 @@ import {
 import { hostRows } from "../layout/workspace/host-stores";
 import { AGENT_AUTO_UPDATES_LABEL } from "@solus/client-core/provider-update-text";
 import { organizationInsightsPagePath } from "@solus/contracts/organization-insights";
+import { organizationServicesPagePath } from "@solus/contracts/services";
 import { parseVoiceDictionary } from "@solus/contracts/voice-dictionary";
 import { hostLockMessage, updatesLockMessage } from "@solus-mobile/features/policy/lib/policy-view";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -33,6 +34,7 @@ import { HostAccessSection } from "./hosts/HostAccessSection";
 import { HostAccountsSection } from "./hosts/HostAccountsSection";
 import { HostRoutesSection } from "./hosts/HostRoutesSection";
 import { ReachedMachinesSection } from "./ReachedMachinesSection";
+import { ServiceMachineSection } from "./hosts/ServiceMachineSection";
 import { nearby, solus } from "../../runtime";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
 import { SYNC_STATE_LABELS } from "./settings-labels";
@@ -236,6 +238,27 @@ export function SolusAccount() {
       </SettingsSection>
       <HostAccountsSection />
       {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
+        <SettingsSection
+          title="Services"
+          footer="The outside services that work for you. See and revoke them in the Solus console."
+        >
+          {insightsOrganizations.map((organization) => (
+            <SettingsRow
+              key={organization.organizationId}
+              label={organization.name}
+              icon="link"
+              onPress={() =>
+                void tryOpenExternalUrl(
+                  new URL(organizationServicesPagePath(organization.organizationId), account.origin).toString(),
+                ).then((opened) => {
+                  if (!opened) Alert.alert("Could not open the services in your browser");
+                })
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
+      {account.kind === "signed-in" && insightsOrganizations.length > 0 ? (
         <SettingsSection title="Insights">
           {insightsOrganizations.map((organization) => (
             <SettingsRow
@@ -413,6 +436,7 @@ export function SolusHostDetail({
           }
         />
       </SettingsSection>
+      <ServiceMachineSection hostId={id} />
       <HostRoutesSection hostId={id} />
       <HostAccessSection
         hostId={id}
