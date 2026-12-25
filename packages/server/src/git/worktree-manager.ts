@@ -234,8 +234,11 @@ export async function ensureBranchWorktree(
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
-  if (!signal?.aborted) return
-  throw signal.reason instanceof Error ? signal.reason : new Error('Interrupted')
+  if (signal?.aborted) throw abortError(signal)
+}
+
+function abortError(signal?: AbortSignal): Error {
+  return signal?.reason instanceof Error ? signal.reason : new Error('Interrupted')
 }
 
 interface WorktreeStartPoint {
@@ -348,9 +351,28 @@ const MAX_CHECKOUTS = 2
 let runningCheckouts = 0
 const waitingCheckouts: Array<() => void> = []
 
+function checkoutSlot(signal: AbortSignal | undefined): Promise<void> {
+  throwIfAborted(signal)
+  if (runningCheckouts < MAX_CHECKOUTS) {
+    runningCheckouts++
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      signal?.removeEventListener('abort', leave)
+      resolve()
+    }
+    const leave = () => {
+      waitingCheckouts.splice(waitingCheckouts.indexOf(start), 1)
+      reject(abortError(signal))
+    }
+    waitingCheckouts.push(start)
+    signal?.addEventListener('abort', leave, { once: true })
+  })
+}
+
 async function inCheckoutQueue<T>(signal: AbortSignal | undefined, checkout: () => Promise<T>): Promise<T> {
-  if (runningCheckouts < MAX_CHECKOUTS) runningCheckouts++
-  else await new Promise<void>((start) => waitingCheckouts.push(start))
+  await checkoutSlot(signal)
   try {
     throwIfAborted(signal)
     return await checkout()
