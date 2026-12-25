@@ -15,6 +15,7 @@ final class T3NativeImageViewer: NSObject {
   private var files: [URL?] = []
   private var placeholders: [UIImage?] = []
   private var loads: [Int: Task<Void, Never>] = [:]
+  private var failed: Set<Int> = []
   private var decodes: [Int: Task<Void, Never>] = [:]
   private var decodeQueue: Task<Void, Never>?
   private var decoded: Set<Int> = []
@@ -50,7 +51,7 @@ final class T3NativeImageViewer: NSObject {
       if let placeholder { viewer.setImage(placeholder, at: index, full: false) }
     }
     presenter.present(T3ImageViewerNavigation(viewer: viewer), animated: false) { viewer.animateIn() }
-    for index in urls.indices { load(index, retry: false) }
+    for near in urls.indices where isNearCurrent(near) { load(near, retry: false) }
   }
 
   func setActions(attach: String?, annotate: String?, editable: Set<Int>) {
@@ -67,7 +68,7 @@ final class T3NativeImageViewer: NSObject {
       return
     }
     urls[index] = url
-    load(index, retry: false)
+    if isNearCurrent(index) { load(index, retry: false) }
   }
 
   func dismiss() {
@@ -93,7 +94,10 @@ final class T3NativeImageViewer: NSObject {
 
   private func load(_ index: Int, retry: Bool) {
     guard !finished, urls.indices.contains(index), let url = urls[index], loads[index] == nil else { return }
-    if retry { controller?.setLoading(at: index) }
+    if retry {
+      failed.remove(index)
+      controller?.setLoading(at: index)
+    }
     let title = titles[index]
     loads[index] = Task { @MainActor [self] in
       defer { loads[index] = nil }
@@ -106,6 +110,7 @@ final class T3NativeImageViewer: NSObject {
         if isNearCurrent(index) { decode(index) }
       } catch {
         guard !finished, !Task.isCancelled else { return }
+        failed.insert(index)
         controller?.setFailed(at: index, retryable: true)
       }
     }
@@ -118,7 +123,10 @@ final class T3NativeImageViewer: NSObject {
       controller?.release(at: other, placeholder: placeholders[other])
     }
     for (other, task) in decodes where !isNearCurrent(other) { task.cancel() }
-    for near in files.indices where isNearCurrent(near) { decode(near) }
+    for near in files.indices where isNearCurrent(near) {
+      if files[near] == nil, !failed.contains(near) { load(near, retry: false) }
+      decode(near)
+    }
   }
 
   private func isNearCurrent(_ index: Int) -> Bool { abs(index - currentIndex) <= 1 }
@@ -150,6 +158,7 @@ final class T3NativeImageViewer: NSObject {
         if !isSVG {
           Self.remove(file)
           files[index] = nil
+          failed.insert(index)
         }
         controller?.setFailed(at: index, retryable: true)
       }
