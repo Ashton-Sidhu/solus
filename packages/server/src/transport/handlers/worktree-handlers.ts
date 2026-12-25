@@ -4,7 +4,7 @@ import { resolve } from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
 import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
-import { DIFF_STATS_BATCH_LIMIT, gitActionIdSchema, gitBranchPageInputSchema } from '@solus/contracts/git-types'
+import { DIFF_STATS_BATCH_LIMIT, diffFileContentsRequestSchema, diffRequestSchema, gitActionIdSchema, gitBranchPageInputSchema, type DiffRequest } from '@solus/contracts/git-types'
 import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { cancelGitAction, runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
@@ -24,6 +24,7 @@ import { resolvePullRequestCheckout } from '../../prs/pr-creation-checkout'
 import { pullRequestForHead, pushHeadFor, type CodeHost } from '../../prs/code-host'
 import type { HandlerCtx, SolusServer } from '../server'
 import { attributionOf, type Actor } from '../../admission/actor'
+import { RpcAccessError } from '../../admission/access-policy'
 import { resolveHomePath } from '../../platform/paths'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import { resolveSourceControlWritingPolicy } from '../../git/source-control-writing'
@@ -129,6 +130,11 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     return repoRoot ? { workTree, repoRoot } : null
   }
 
+  // A guest sees the changes of the shared session. A commit of their choice would show the rest of the history.
+  const assertDiffScope = (method: 'diff' | 'diffFileContents' | 'diffStats' | 'diffStatsBatch', { scope }: DiffRequest, { principal }: HandlerCtx): void => {
+    if (scope.kind === 'pr' && principal.kind === 'guest') throw new RpcAccessError(method, principal.kind, 'Pull request changes are not part of a shared session')
+  }
+
   const isSessionFolder = async (sessionId: string, cwd: string | undefined, actor: Actor): Promise<boolean> => {
     if (!sessionId || !cwd || cwd === '~') return false
     const path = resolve(resolveHomePath(cwd))
@@ -219,7 +225,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('diff', async (args, handlerCtx) => {
     const ctx = withSessionCheckout(args[0])
-    const request = args[1]
+    const request = diffRequestSchema.parse(args[1])
+    assertDiffScope('diff', request, handlerCtx)
     log.info('rpc_diff', { sessionId: ctx.session.sessionId, scopeKind: request.scope.kind })
     const checkout = await diffCheckoutOf(ctx, request.repositoryPath, handlerCtx.actor)
     if (!checkout) return null
@@ -229,7 +236,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('diffFileContents', async (args, handlerCtx) => {
     const ctx = withSessionCheckout(args[0])
-    const request = args[1]
+    const request = diffFileContentsRequestSchema.parse(args[1])
+    assertDiffScope('diffFileContents', request, handlerCtx)
     const checkout = await diffCheckoutOf(ctx, request.repositoryPath, handlerCtx.actor)
     if (!checkout) return null
     const sid = ctx.session.sessionId ?? null
@@ -238,7 +246,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('diffStats', async (args, handlerCtx) => {
     const ctx = withSessionCheckout(args[0])
-    const request = args[1]
+    const request = diffRequestSchema.parse(args[1])
+    assertDiffScope('diffStats', request, handlerCtx)
     const checkout = await diffCheckoutOf(ctx, request.repositoryPath, handlerCtx.actor)
     if (!checkout) return []
     const sid = ctx.session.sessionId ?? null
@@ -247,8 +256,8 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('diffStatsBatch', async (args, handlerCtx) => {
     const ctx = withSessionCheckout(args[0])
-    const requests = args[1]
-    if (requests.length > DIFF_STATS_BATCH_LIMIT) throw new Error(`diffStatsBatch answers at most ${DIFF_STATS_BATCH_LIMIT} requests`)
+    const requests = diffRequestSchema.array().max(DIFF_STATS_BATCH_LIMIT, `diffStatsBatch answers at most ${DIFF_STATS_BATCH_LIMIT} requests`).parse(args[1])
+    for (const request of requests) assertDiffScope('diffStatsBatch', request, handlerCtx)
     const checkouts = new Map<string | undefined, ReturnType<typeof diffCheckoutOf>>()
     const checkoutFor = (repositoryPath: string | undefined) => {
       let checkout = checkouts.get(repositoryPath)

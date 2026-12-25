@@ -899,7 +899,7 @@ export async function getEpisodeDiff(
 ): Promise<DiffResult> {
   const combined = await withWorkingTreeIndex(workTree, repoRoot, (env, head) =>
     runAsync('git',
-      ['-c', 'core.quotepath=false', 'diff', baseSha === 'HEAD' ? head : baseSha, ...diffFormatArgs()],
+      ['-c', 'core.quotepath=false', 'diff', ...diffFormatArgs(), '--end-of-options', baseSha === 'HEAD' ? head : baseSha, '--'],
       workTree,
       { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
     ),
@@ -925,7 +925,7 @@ export async function getEpisodeNumstats(
     const bases = await Promise.all(baseShas)
     const refs = bases.map((base) => base === 'HEAD' ? head : base)
     const outputs = new Map(Array.from(new Set(refs), (ref) => [ref, runAsync('git',
-      ['-c', 'core.quotepath=false', 'diff', ref, '--numstat', '--summary'],
+      ['-c', 'core.quotepath=false', 'diff', '--numstat', '--summary', '--end-of-options', ref, '--'],
       workTree,
       { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER },
     )]))

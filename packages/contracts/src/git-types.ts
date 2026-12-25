@@ -49,26 +49,31 @@ export interface ChangedFileStat {
   status: 'A' | 'M' | 'D' | 'R'
 }
 
-export type DiffScope =
-  | { kind: 'session' }
-  | { kind: 'turn'; index: number }
-  | { kind: 'branch' }
-  | { kind: 'working-tree' }
-  | { kind: 'pr'; baseSha: string }
+// A revision starting with "-" would reach Git as an option, so a client names a base only by its commit.
+const diffBaseSchema = z.string().regex(/^(?:HEAD|[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/, 'The diff base is not a commit.')
 
-export type DiffRequest = {
-  scope: DiffScope
-  repositoryPath?: string
-}
+const diffScopeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('session') }),
+  z.object({ kind: z.literal('turn'), index: z.number().int().nonnegative() }),
+  z.object({ kind: z.literal('branch') }),
+  z.object({ kind: z.literal('working-tree') }),
+  z.object({ kind: z.literal('pr'), baseSha: diffBaseSchema }),
+])
+export type DiffScope = z.infer<typeof diffScopeSchema>
 
-export interface DiffFileContentsRequest {
-  scope: DiffScope
-  repositoryPath?: string
-  path: string
-  previousPath?: string
-  expectedOldObjectId?: string
-  expectedNewObjectId?: string
-}
+export const diffRequestSchema = z.object({
+  scope: diffScopeSchema,
+  repositoryPath: z.string().optional(),
+})
+export type DiffRequest = z.infer<typeof diffRequestSchema>
+
+export const diffFileContentsRequestSchema = diffRequestSchema.extend({
+  path: z.string(),
+  previousPath: z.string().optional(),
+  expectedOldObjectId: z.string().optional(),
+  expectedNewObjectId: z.string().optional(),
+})
+export type DiffFileContentsRequest = z.infer<typeof diffFileContentsRequestSchema>
 
 export interface DiffFileContent {
   name: string
