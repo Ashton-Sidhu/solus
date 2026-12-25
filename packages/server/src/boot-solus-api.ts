@@ -15,7 +15,8 @@ import { closeDatabase, getDatabase } from './db/database'
 import { closeDb } from './db'
 import { ShareManager } from './sharing/share-manager'
 import { ShareLinkResolver } from './sharing/share-link-resolver'
-import { eventResource, eventVisibleTo } from './sharing/event-audience'
+import { apiEventAudience, type ApiBroadcast } from './transport/solus-api/event-audience'
+import { RecordEvents } from './transport/solus-api/record-events'
 import { onTasksChanged } from './data/tasks/task-store'
 import { onWorkDeleted, onWorksChanged } from './data/works/work-events'
 import { onWorkReviewsChanged } from './data/works/work-reviews'
@@ -105,14 +106,9 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   server.useResourceAccess(shares, new Set([...SESSION_READS_DECIDED_IN_QUERY, ...RECORD_READS_DECIDED_IN_QUERY]))
   let socket: ReturnType<typeof attachWebSocketTransport> | undefined
   const sessionRooms = new SessionRooms(clientId => socket?.principalOf(clientId), async (principal, sessionId) => !!await readVisibleSessionRecord(actorFor(principal), sessionId))
-  const clients = new ClientEventRegistry(async (clientId, event) => {
-    const principal = socket?.principalOf(clientId)
-    if (!principal) return false
-    const resource = eventResource(event)
-    if (resource?.kind === 'session' && event.type !== 'share.changed') return sessionRooms.admits(resource.id, clientId)
-    return eventVisibleTo(principal, event, shares)
-  })
-  const events = new HostEventPublisher(clients)
+  const clients = new ClientEventRegistry(apiEventAudience({ principalOf: clientId => socket?.principalOf(clientId), sessionRooms, shares }))
+  const events = new HostEventPublisher<ApiBroadcast>(clients)
+  const recordEvents = new RecordEvents(events, () => clients.routableClientIds(), clientId => socket?.principalOf(clientId))
   const workLive = new WorkLiveManager({ publish: (clientIds, type, payload) => { void events.publishToRoom({ kind: 'work', id: payload.workId }, clientIds, type, payload) } })
   let workStorageRuntime: Awaited<ReturnType<typeof startWorkStorage>> | undefined
   let sessionStorage: Awaited<ReturnType<typeof sessionRemoteProvider>>
@@ -165,12 +161,12 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
   let prSync: PrSync | null = null
   if (options.accountCredential) {
     useAccountCredentialSource(options.accountCredential)
-    prSync = organizationPrSync((change) => { void events.broadcast('pr.changed', change) })
+    prSync = organizationPrSync((change, organizationId) => { void recordEvents.pullRequestsChanged(organizationId, change) })
     prSync.start()
   }
-  const unsubscribeTasks = onTasksChanged(taskId => {
+  const unsubscribeTasks = onTasksChanged((taskId, organizationIds) => {
     events.forgetRoomAdmissions()
-    void events.broadcast('issues.invalidated', taskId ? { issueId: taskId } : {})
+    if (taskId) void recordEvents.issueChanged(organizationIds, taskId)
   })
   const unsubscribeWorks = onWorksChanged(change => { void events.broadcast('works.changed', change) })
   const unsubscribeWorkDeletes = onWorkDeleted(change => events.prepareBroadcast('works.changed', change))
@@ -181,8 +177,7 @@ async function createSolusApiServiceAsHost(options: SolusApiServiceOptions): Pro
     events.forgetRoomAdmissions()
     if (change.resource.kind === 'session') void recheckSessionRoom(change.resource.id)
     void workLive.revalidate((principal, resource) => shares.roleFor(principal, resource))
-    const { organizationSharedBy: _sharedBy, ...payload } = change
-    void events.broadcast('share.changed', payload)
+    recordEvents.shareChanged(change)
     if (!change.guestsRevoked) return
     socket?.disconnectWhere(principal => principal.kind === 'guest' && principal.share.resource.kind === change.resource.kind && principal.share.resource.id === change.resource.id, 'Share access changed')
   })

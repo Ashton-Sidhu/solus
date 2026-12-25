@@ -7,7 +7,8 @@ import { RoomAdmissions } from './room-admissions'
 
 const log = createLogger('server', 'host-event-publisher.ts')
 
-export class HostEventPublisher {
+/** `Broadcast` is what this server may send without naming who hears it. */
+export class HostEventPublisher<Broadcast extends HostEventName = HostEventName> {
   private readonly observers = new Set<(event: HostEvent) => void>()
 
   constructor(private readonly clients: ClientEventRegistry) {}
@@ -35,18 +36,18 @@ export class HostEventPublisher {
     payload: HostEventMap[K],
   ): Promise<number> {
     const recipientClientIds = Array.isArray(recipient) ? recipient : [recipient]
-    return this.publishToRecipients(recipientClientIds, type, payload, 'publish')
+    return this.publishToRecipients(recipientClientIds, type, payload, 'publish', { kind: 'check', named: true })
   }
 
   publishDecided<K extends HostEventName>(recipientClientIds: readonly ClientId[], type: K, payload: HostEventMap[K]): Promise<number> {
     return this.publishToRecipients(recipientClientIds, type, payload, 'publish', { kind: 'decided' })
   }
 
-  broadcast<K extends HostEventName>(type: K, payload: HostEventMap[K]): Promise<number> {
+  broadcast<K extends Broadcast>(type: K, payload: HostEventMap[K]): Promise<number> {
     return this.publishToRecipients(this.clients.routableClientIds(), type, payload, 'broadcast')
   }
 
-  async prepareBroadcast<K extends HostEventName>(type: K, payload: HostEventMap[K]): Promise<() => Promise<number>> {
+  async prepareBroadcast<K extends Broadcast>(type: K, payload: HostEventMap[K]): Promise<() => Promise<number>> {
     const event = { type, payload, occurredAt: Date.now() } as HostEvent<K>
     const clientIds = this.clients.routableClientIds()
     const admitted = await Promise.all(clientIds.map((clientId) => this.clients.admits(clientId, event)))

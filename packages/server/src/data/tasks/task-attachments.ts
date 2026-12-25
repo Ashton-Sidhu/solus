@@ -14,7 +14,7 @@ import { createLogger } from '../../logger'
 import { resolvePullRequestUrl } from '../../providers/pull-request-url'
 import { activityFor } from '../activity/activity'
 import { resourceLinks } from '../links/schema'
-import { scopeClause } from '../scope'
+import { organizationsIn, scopeClause } from '../scope'
 import { sessionIdentityOf } from '../sessions/session-identity'
 import { linkSessionPullRequest, unlinkSessionPullRequest } from '../sessions/session-pull-requests'
 import { agentAttribution } from '../stored-attribution'
@@ -114,7 +114,7 @@ async function linkWorkspaceObject(organizationId: string, taskId: string, input
     await writeTaskLink(db, organizationId, taskId, input, by)
     return true
   })
-  if (changed) emitChanged(taskId)
+  if (changed) emitChanged(taskId, [organizationId])
   return changed
 }
 
@@ -194,7 +194,7 @@ export async function linkTaskPullRequest(
     return true
   })
   if (changed) {
-    emitChanged(taskId)
+    emitChanged(taskId, [organizationId])
     taskLog.info('task_pr_linked', { targetScope, url: parsedUrl.url })
   } else {
     taskLog.debug('task_pr_link_unchanged', { targetScope })
@@ -218,7 +218,7 @@ export async function unlinkTask(
       if (await unlinkSessionPullRequest(owner.sessionId, targetScope, number)) removed = true
     }
   }
-  if (removed) emitChanged(taskId)
+  if (removed) emitChanged(taskId, organizationsIn(recordScopeOf(actor.principal)))
 }
 
 export async function linkTaskSession(
@@ -248,14 +248,14 @@ export async function linkTaskSession(
       })
     }
   }
-  emitChanged(taskId)
+  emitChanged(taskId, [organizationId])
   emitSessionIssuesChanged(sessionId)
 }
 
 export async function unlinkTaskSession(scope: RecordScope, taskId: string, sessionId: string, by: Attribution): Promise<void> {
   const removed = await database().transaction((db) => deleteSessionLink(db, scope, taskId, sessionId, by))
   if (!removed) return
-  emitChanged(taskId)
+  emitChanged(taskId, organizationsIn(scope))
   emitSessionIssuesChanged(sessionId)
 }
 
