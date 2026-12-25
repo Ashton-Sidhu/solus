@@ -39,6 +39,16 @@ Select **No project** to keep the current folder and clear the project.
 Select **Switch to chat** to leave the folder. Use **Open project** to browse
 folders or clone a repository.
 
+## When the folder of a project is missing
+
+A project stays in Solus when its folder is not on the disk, for example because
+a drive is not connected. The **Projects** page shows "Folder not found", and the
+pickers do not offer the project. When the folder is back, the project works
+again, and its members keep their access.
+
+To remove the project, delete it on the **Projects** page. On a phone, open
+**Settings → Projects**.
+
 ## Make a new project
 
 Select **New project** on the Projects page, in the project picker, or in **Open

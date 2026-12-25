@@ -32,6 +32,7 @@ import { useSettingsEnvironmentMenu } from "../components/SettingsEnvironmentFil
 import { useSolusSettingsFilter } from "../settings-environment-filter";
 import { SettingsPage, TextSetting, useHostSettingsPolicies } from "../SettingsPages";
 import { FolderProjects } from "./FolderProjects";
+import { MissingFolders } from "./MissingFolders";
 import { solus } from "../../../runtime";
 import { useHostRead } from "../use-host-settings-read";
 
@@ -386,6 +387,10 @@ export function ProjectSettings() {
         />
       ))}
       <FolderProjects projects={selectedFolders} />
+      {selectedFolderKey === null &&
+        scopedHosts.map((host) => (
+          <MissingFolders key={host.hostId} hostId={host.hostId} hostName={host.hostName} />
+        ))}
     </SettingsPage>
   );
 }

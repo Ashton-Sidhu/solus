@@ -144,6 +144,10 @@ export function isOnYourHosts(item: Pick<ProjectItem, 'saved' | 'folder'>): bool
   return !!item.saved || !!item.folder
 }
 
+export function isFolderMissing(item: Pick<ProjectItem, 'folder'>): boolean {
+  return item.folder?.checkouts.every((checkout) => checkout.isMissing) ?? false
+}
+
 export function canDeleteProject(item: Pick<ProjectItem, 'canEdit' | 'sharedProject'>): boolean {
   return item.canEdit || !item.sharedProject
 }

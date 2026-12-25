@@ -7,7 +7,7 @@
   import { projectsStore, type ProjectSaveResult } from "../../contexts/projects/projects.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { abbreviateHome } from "../../lib/paths";
-  import type { ProjectItem } from "../../contexts/projects/project-items";
+  import { isFolderMissing, type ProjectItem } from "../../contexts/projects/project-items";
   import { Button } from "../ui/button";
   import { tileFolderOf } from "../projects/lib/tile-folder";
   import ProjectTile from "../ui/ProjectTile.svelte";
@@ -32,6 +32,7 @@
   const problems = $derived([...editProblems, ...(progress?.problems ?? [])]);
 
   const hostIdHere = $derived(projectsStore.hostIdHere);
+  const isMissing = $derived(isFolderMissing(item));
   const hereState = $derived(projectFoldersHere(item.folders, hostIdHere));
   const hostNameOf = (hostId: string) => projectsStore.hostNameOf(hostId);
 
@@ -120,10 +121,10 @@
 <ProjectSection label="Folders" trailing={add}>
   {#each item.folders as folder (folder.key)}
     {@const here = rootOnHost(folder, hostIdHere)}
-    {@const place = here && projectsStore.serverIdHere ? { serverId: projectsStore.serverIdHere, path: here.path } : null}
+    {@const place = !isMissing && here && projectsStore.serverIdHere ? { serverId: projectsStore.serverIdHere, path: here.path } : null}
     {@const path = (here ?? folder.roots[0])?.path ?? null}
     {@const onRemove = canRemove(folder) ? () => remove(folder) : null}
-    {@const actions = busyFolderKey ? null : folderActionsOf(item, folder, hostIdHere, (hostId) => projectsStore.hostOf(hostId))}
+    {@const actions = busyFolderKey || isMissing ? null : folderActionsOf(item, folder, hostIdHere, (hostId) => projectsStore.hostOf(hostId))}
     {@const start = actions?.startOn}
     {#snippet icon()}
       <ProjectTile
@@ -144,7 +145,8 @@
     {/snippet}
     <ProjectRow
       name={folder.name}
-      note={busyFolderKey === folder.key ? "Saving…" : folder.repository && !here && isSettingUp ? "Cloning…" : folderNote(folder, hostIdHere, projectsStore.hostNameHere, hostNameOf)}
+      note={busyFolderKey === folder.key ? "Saving…" : isMissing && path ? `Folder not found · ${abbreviateHome(path)}` : folder.repository && !here && isSettingUp ? "Cloning…" : folderNote(folder, hostIdHere, projectsStore.hostNameHere, hostNameOf)}
+      isProblem={isMissing}
       title={folderTitle(folder, hostNameOf)}
       {icon}
       menu={path || onRemove || start ? menu : undefined}

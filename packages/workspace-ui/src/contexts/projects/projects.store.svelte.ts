@@ -129,7 +129,7 @@ class ProjectsStore extends ProjectCopies {
     this.directory?.organizationId && this.directory.organizationId === organizationSelection.activeOrganizationId ? this.directory : null,
   )
   readonly #folderProjects: LogicalProject[] = $derived(
-    foldersStore.logicalProjects().filter(
+    [...foldersStore.logicalProjects(), ...foldersStore.missingProjects].filter(
       (folder) => !folder.checkouts.some((checkout) => this.projectsOfFolder({ serverId: checkout.serverId, path: checkout.projectRoot }).length > 0),
     ),
   )

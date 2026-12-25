@@ -4,7 +4,7 @@ import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { Integration, IntegrationConnection, IntegrationFacts, IntegrationIdleStop, IntegrationPlace, IntegrationPlaceKeys } from '@solus/contracts/integration-types'
 import type { CommandProcessActionKind } from '@solus/contracts/integrations/command-server'
 import type { Permission } from '@solus/contracts/permissions'
-import type { Automation, ProjectConfig, VoiceModelStatus } from '@solus/contracts/types'
+import type { Automation, FolderEntry, ProjectConfig, VoiceModelStatus } from '@solus/contracts/types'
 import type { VaultState } from '@solus/contracts/vault-items'
 import { HostQuery, type HostQueryDeps, type HostRead } from '../../lib/host-query'
 import { settle } from '../../lib/settle'
@@ -36,6 +36,7 @@ interface McpProcess {
 export class HostSettingsReads {
   readonly updateStatus: HostQuery<null, HostUpdateStatus>
   readonly projectConfig: HostQuery<string, ProjectConfig>
+  readonly missingFolders: HostQuery<null, FolderEntry[]>
   readonly automations: HostQuery<null, Automation[]>
   readonly automation: HostQuery<string, AutomationRead>
   readonly mcpStartup: HostQuery<null, import('@solus/contracts/agent-auth').McpStartupIssue[]>
@@ -54,6 +55,7 @@ export class HostSettingsReads {
     }
     this.updateStatus = query(({ api }) => api.hostUpdateStatus().then(settledHostUpdate), 'host.updateStatusChanged')
     this.projectConfig = query(async ({ api }, path) => (await api.projectConfigLoad(path)) ?? { version: 1 })
+    this.missingFolders = query(async ({ api }) => (await api.listFolders({ includeMissing: true })).filter((folder) => folder.isMissing), 'folders.changed')
     this.automations = query(({ api }) => api.automationList(), 'automation.changed')
     this.automation = query(async ({ api }, automationId) => ({ automation: await api.automationRead(automationId) }))
     this.mcpStartup = query(({ api }) => api.mcpStartupList(), 'integration.changed')
@@ -112,6 +114,6 @@ export class HostSettingsReads {
   }
 
   private queries(): { forgetHost(hostId: string): void; forgetScope(): void }[] {
-    return [this.updateStatus, this.projectConfig, this.automations, this.automation, this.mcpStartup, this.mcpServers, this.mcpProcess, this.mcpConnections, this.mcpPlaceServers, this.voiceModel, this.vault]
+    return [this.updateStatus, this.projectConfig, this.missingFolders, this.automations, this.automation, this.mcpStartup, this.mcpServers, this.mcpProcess, this.mcpConnections, this.mcpPlaceServers, this.voiceModel, this.vault]
   }
 }

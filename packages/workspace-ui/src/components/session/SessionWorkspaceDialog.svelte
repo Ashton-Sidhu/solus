@@ -8,6 +8,7 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
   import { projectsStore, hosts, getWorkspaceContext, foldersStore, runtime } from "../../contexts";
+  import { isFolderMissing } from "../../contexts/projects/project-items";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
@@ -34,7 +35,7 @@
   let selectedPath = $derived(target.destinationPath);
   const destinations = $derived(workspaceState && !target.recovery && !target.scratch
     ? workspaceDestinations(
-      projectsStore.items,
+      projectsStore.items.filter((item) => !isFolderMissing(item)),
       projectsStore.hosts.find((entry) => entry.serverId === target.serverId)?.hostId ?? undefined,
       foldersStore.projectsFor(target.serverId),
       workspaceState.cwd,

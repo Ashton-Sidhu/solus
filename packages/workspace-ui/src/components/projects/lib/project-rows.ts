@@ -1,7 +1,7 @@
 import type { ProjectIconSource } from '@solus/client-core/project-icon'
 import { projectFoldersHere } from '@solus/client-core/project-folders'
 import { projectHereText } from '@solus/contracts/shared-projects'
-import { canDeleteProject, type ProjectItem } from '../../../contexts/projects/project-items'
+import { canDeleteProject, isFolderMissing, type ProjectItem } from '../../../contexts/projects/project-items'
 import { absoluteTime, compactRelativeTime, initialsFor, type ListPerson } from '../../ui/list-page/list-page'
 import { folderNamesText } from './project-view'
 
@@ -78,6 +78,10 @@ function elsewhereText(hostIds: readonly string[], hostNameOf: ProjectRowContext
 
 function hereOf(item: ProjectItem, context: Pick<ProjectRowContext, 'hostIdHere' | 'hostNameHere' | 'hostNameOf'>): HereFacts {
   const roots = item.roots
+  if (isFolderMissing(item)) {
+    const hostName = roots[0].hostId === context.hostIdHere ? context.hostNameHere : context.hostNameOf(roots[0].hostId)
+    return { text: `Folder not found${hostName ? ` on ${hostName}` : ''}`, isSetUp: false }
+  }
   const state = projectFoldersHere(item.folders, context.hostIdHere)
   if (state) return { text: projectHereText(state, context.hostNameHere), isSetUp: state.kind === 'ready' }
   if (roots.some((root) => root.hostId === context.hostIdHere)) return { text: `On ${context.hostNameHere}`, isSetUp: true }

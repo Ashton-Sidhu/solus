@@ -940,7 +940,7 @@ export interface SolusAPI {
   githubPublishRepository(ctx: IpcContext, request: GithubPublishRepositoryRequest): Promise<GithubPublishRepositoryResult>
   projectConfigLoad(cwd: string): Promise<ProjectConfig | null>
   projectConfigSave(cwd: string, config: ProjectConfig): Promise<ProjectConfig>
-  listFolders(): Promise<FolderEntry[]>
+  listFolders(options?: { includeMissing?: boolean }): Promise<FolderEntry[]>
   listProjectIdentities(): Promise<ProjectIdentity[]>
   agentHistoryProjects(): Promise<AgentHistoryProject[]>
   resolveDispatchHistoryRoots(repoKeys: string[]): Promise<DispatchHistoryRoot[]>

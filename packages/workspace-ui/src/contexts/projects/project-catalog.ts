@@ -16,6 +16,7 @@ export interface ProjectCatalogEntry extends ProjectRef {
   label: string
   lastSeenAt: number
   repositoryKey?: string | null
+  isMissing?: boolean
 }
 
 export interface LogicalProject {

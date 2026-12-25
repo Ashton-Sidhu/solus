@@ -141,16 +141,17 @@ export async function untrackProject(projectPath: string): Promise<void> {
   if (removed > 0) emitChanged()
 }
 
-export async function listFolders(): Promise<ManifestProject[]> {
+/** A missing folder keeps its row and its members: its drive can come back. A person removes it with `untrackProject`. */
+export async function listFolders(options: { includeMissing?: boolean } = {}): Promise<ManifestProject[]> {
   const manifest = await readManifest()
-  const present = manifest.filter((project) => existsSync(project.path) && !isOutsideProjects(project.path))
-  if (present.length !== manifest.length) {
+  const listed = manifest.filter((project) => !isOutsideProjects(project.path))
+  if (listed.length !== manifest.length) {
     try {
       const remove = getDb().prepare('DELETE FROM projects WHERE key = ?')
       const removeFromMembers = getDb().prepare('DELETE FROM member_projects WHERE path = ?')
       withTx(() => {
         for (const project of manifest) {
-          if (existsSync(project.path) && !isOutsideProjects(project.path)) continue
+          if (!isOutsideProjects(project.path)) continue
           remove.run(project.key)
           removeFromMembers.run(project.path)
         }
@@ -159,7 +160,11 @@ export async function listFolders(): Promise<ManifestProject[]> {
       log.warn('projects_manifest_persist_failed', { error: errorMessage(err) })
     }
   }
-  return present.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt) || a.folderName.localeCompare(b.folderName))
+  const shown = listed.flatMap((project): ManifestProject[] => {
+    if (existsSync(project.path)) return [project]
+    return options.includeMissing ? [{ ...project, isMissing: true }] : []
+  })
+  return shown.sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt) || a.folderName.localeCompare(b.folderName))
 }
 
 export async function deleteProject(projectPath: string): Promise<void> {

@@ -15,7 +15,7 @@ export function folderChipOptions(
   current: FolderChipOption | null = null,
 ): FolderChipOption[] {
   const options = projects.flatMap((project): FolderChipOption[] => {
-    const online = project.checkouts.filter((checkout) => isOnline(checkout.serverId))
+    const online = project.checkouts.filter((checkout) => !checkout.isMissing && isOnline(checkout.serverId))
     const chosen = online.find((checkout) => checkout.serverId === selectedHostId) ?? online[0]
     if (!chosen) return []
     const checkout = { serverId: chosen.serverId, projectRoot: chosen.projectRoot }

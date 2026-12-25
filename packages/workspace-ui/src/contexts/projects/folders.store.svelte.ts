@@ -29,6 +29,7 @@ const projectEntrySchema = z.object({
   addedAt: z.string(),
   lastUsedAt: z.string(),
   repositoryKey: z.string().nullable(),
+  isMissing: z.boolean().optional(),
 })
 const storedListsSchema = z.object({
   version: z.literal(1),
@@ -58,6 +59,7 @@ function checkoutOf(serverId: string, project: FolderEntry): ProjectCatalogEntry
     label: project.folderName,
     lastSeenAt: Date.parse(project.lastUsedAt) || Date.parse(project.addedAt) || 0,
     repositoryKey: project.repositoryKey,
+    ...project.isMissing && { isMissing: true },
   }
 }
 
@@ -112,6 +114,17 @@ export class FoldersStore {
     return entries.sort((a, b) => b.lastSeenAt - a.lastSeenAt)
   })
 
+  /** Folders that are not on disk now. No picker offers them; the Projects page lists them so that a person can remove them. */
+  readonly missingProjects: LogicalProject[] = $derived.by(() => {
+    const missing: ProjectCatalogEntry[] = []
+    for (const serverId of this.projectsByHost.keys()) {
+      for (const project of this.listedFor(serverId)) {
+        if (project.isMissing && !this.isContainerRoot({ serverId, path: project.path })) missing.push(checkoutOf(serverId, project))
+      }
+    }
+    return groupLogicalProjects(missing)
+  })
+
   private readonly groupedProjects: LogicalProject[] = $derived(groupLogicalProjects(this.entries))
 
   private readonly checkoutsByProject: Map<string, ProjectCatalogEntry[]> = $derived(
@@ -123,6 +136,7 @@ export class FoldersStore {
     for (const [serverId, projects] of this.projectsByHost) {
       const byPathKey = new Map<string, FolderEntry>()
       for (const project of projects) {
+        if (project.isMissing) continue
         const key = hostPathKey(project.path)
         if (!byPathKey.has(key)) byPathKey.set(key, project)
       }
@@ -189,7 +203,7 @@ export class FoldersStore {
   }
 
   projectsFor(serverId: string): FolderEntry[] {
-    return this.listedFor(serverId).filter((project) => !this.isContainerRoot({ serverId, path: project.path }))
+    return this.listedFor(serverId).filter((project) => !project.isMissing && !this.isContainerRoot({ serverId, path: project.path }))
   }
 
   private listedFor(serverId: string): FolderEntry[] {
@@ -214,12 +228,12 @@ export class FoldersStore {
     if (pending && !opts.force) return pending
 
     this.projectsLoadingByHost.set(serverId, true)
-    const promise = api.listFolders()
+    const promise = api.listFolders({ includeMissing: true })
       .then((projects) => {
         if (this.projectLoadsByHost.get(serverId) !== promise) return this.projectsFor(serverId)
         this.setProjects(serverId, projects)
         this.projectsLoadedByHost.set(serverId, true)
-        return projects
+        return projects.filter((project) => !project.isMissing)
       })
       .catch(() => this.projectsFor(serverId))
       .finally(() => {
@@ -251,7 +265,8 @@ export class FoldersStore {
   }
 
   async removeProject(projectKey: string): Promise<void> {
-    await Promise.all(this.checkoutsOf(projectKey).map(async (checkout) => {
+    const missing = this.missingProjects.find((project) => project.key === projectKey)?.checkouts ?? []
+    await Promise.all([...this.checkoutsOf(projectKey), ...missing].map(async (checkout) => {
       if (!this.untrackHosts.isConnected(checkout.serverId)) return
       try {
         await this.untrackHosts.untrackProject(checkout.serverId, checkout.projectRoot)

@@ -22,11 +22,11 @@ export function registerProjectConfigHandlers(server: SolusServer): void {
     await formContainerProjects(cwd, ctx.actor)
     return saved
   })
-  server.register('listFolders', async (_args, ctx) => {
-    const visible = projectsVisibleTo(ctx.principal, await listFolders())
+  server.register('listFolders', async ([options], ctx) => {
+    const visible = projectsVisibleTo(ctx.principal, await listFolders({ includeMissing: options?.includeMissing === true }))
     return Promise.all(visible.map(async (project) => ({
       ...project,
-      repositoryKey: await resolveRepositoryKey(project.path),
+      repositoryKey: project.isMissing ? null : await resolveRepositoryKey(project.path),
     })))
   })
   server.register('listProjectIdentities', async (_args, ctx) => projectsVisibleTo(ctx.principal, await listProjectIdentities()))

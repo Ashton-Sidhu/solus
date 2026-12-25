@@ -2016,6 +2016,8 @@ export interface FolderEntry {
   addedAt: string
   lastUsedAt: string
   repositoryKey: string | null
+  /** The folder is not on disk now, for example because its drive is not mounted. */
+  isMissing?: boolean
 }
 
 export interface ProjectIdentity {
