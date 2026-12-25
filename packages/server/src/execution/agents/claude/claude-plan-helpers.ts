@@ -1,7 +1,8 @@
 import { isInsideHostPath } from '@solus/contracts/host-path'
 import { existsSync } from 'node:fs'
-import { open, readdir, stat as fsStat, type FileHandle } from 'node:fs/promises'
+import { readdir, stat as fsStat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { readJsonlLines } from '../jsonl-tail-reader'
 import { extractPlanTitle } from '../plan-text'
 import type { AnnotationIndex } from '../../../plans/annotations'
 import type { PlanDescriptor, PlanRevisionSummary } from '@solus/contracts/types'
@@ -51,7 +52,6 @@ interface PlanScan {
   plans: Map<string, ScannedPlan>
 }
 const _planFileCache = new Map<string, PlanScan>()
-const SCAN_CHUNK_BYTES = 256 * 1024
 
 function classifyToolResult(content: string, isError: boolean): DerivedStatus | 'skip' {
   if (isError && content.includes('You are not in plan mode')) return 'skip'
@@ -59,38 +59,6 @@ function classifyToolResult(content: string, isError: boolean): DerivedStatus | 
   if (isError && /user doesn't want to proceed|tool use was rejected/i.test(content)) return 'rejected'
   if (isError) return 'rejected'
   return 'pending'
-}
-
-async function* readLinesFrom(filePath: string, offset: number, end: number): AsyncGenerator<{ line: string; endOffset: number }> {
-  let file: FileHandle
-  try {
-    file = await open(filePath, 'r')
-  } catch {
-    return
-  }
-  try {
-    let position = offset
-    let pending: Buffer[] = []
-    while (position < end) {
-      const buffer = Buffer.allocUnsafe(Math.min(SCAN_CHUNK_BYTES, end - position))
-      const { bytesRead } = await file.read(buffer, 0, buffer.length, position)
-      if (bytesRead === 0) break
-      const chunk = buffer.subarray(0, bytesRead)
-      let lineStart = 0
-      for (let newline = chunk.indexOf(0x0a); newline !== -1; newline = chunk.indexOf(0x0a, lineStart)) {
-        const segment = chunk.subarray(lineStart, newline)
-        const line = pending.length ? Buffer.concat([...pending, segment]) : segment
-        pending = []
-        yield { line: line.toString('utf8'), endOffset: position + newline + 1 }
-        lineStart = newline + 1
-      }
-      if (lineStart < chunk.length) pending.push(Buffer.from(chunk.subarray(lineStart)))
-      position += bytesRead
-    }
-  } catch {
-  } finally {
-    await file.close()
-  }
 }
 
 export async function scanPlanFile(
@@ -108,10 +76,11 @@ export async function scanPlanFile(
   if (stat.size === scan.offset || stat.size < 100) return inSession([...scan.plans.values()])
 
   const place = { threadId, encodedPath, fallbackCwd, mtime: stat.mtime.getTime() }
-  for await (const { line, endOffset } of readLinesFrom(filePath, scan.offset, stat.size)) {
-    scan.offset = endOffset
+  for await (const { offset, bytes, isTerminated } of readJsonlLines(filePath, scan.offset, stat.size)) {
+    if (!isTerminated) break
+    scan.offset = offset + bytes.length + 1
     try {
-      scanLine(scan, JSON.parse(line), place)
+      scanLine(scan, JSON.parse(bytes.toString('utf8')), place)
     } catch {}
   }
 

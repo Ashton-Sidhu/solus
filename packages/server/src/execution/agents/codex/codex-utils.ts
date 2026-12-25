@@ -1,7 +1,7 @@
 import { codexSoundOutput, isCodexSound } from './codex-sound'
 import { cutText, cutTextEnd } from '@solus/contracts/text-cut'
 import { createReadStream, existsSync, writeFileSync } from 'node:fs'
-import { open, stat } from 'node:fs/promises'
+import { open, stat, type FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { mediaTypeFor } from '@solus/contracts/media-types'
@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 import { MemoryCache } from '@solus/contracts/cache'
 import { z } from 'zod'
 import { encodePathAsFolder, stripInjectedContext } from '../utils'
+import { buildJsonlAnchor, readJsonlLines, verifyJsonlAnchor, type JsonlAnchorCursor, type JsonlTailLine } from '../jsonl-tail-reader'
 import { extractPlanTitle } from '../plan-text'
 import type { AnnotationIndex } from '../../../plans/annotations'
 import { isSolusWorktreePath, worktreeProjectRoot } from '@solus/contracts/types'
@@ -231,83 +232,119 @@ export function isNormalStreamingTextNotification(
     stringValueSchema.safeParse(params?.delta).success
 }
 
-export async function scanCodexPlans(thread: CodexThreadSummary, annotations: AnnotationIndex): Promise<ScannedCodexPlan[]> {
-  if (!thread.id || !thread.path || !existsSync(thread.path)) return []
-
-  const threadId = thread.id
-  const transcriptPath = thread.path
-  const cwd = resolveHomePath(thread.cwd || process.cwd())
-  const projectPath = encodePathAsFolder(cwd)
-  const out: ScannedCodexPlan[] = []
-  let activePlanTurn: { turnId: string; timestamp: number } | null = null
-
-  await new Promise<void>((resolve) => {
-    const rl = createInterface({ input: createReadStream(transcriptPath) })
-    rl.on('line', (line: string) => {
-      try {
-        const obj = JSON.parse(line)
-        const timestamp = toEpochMs(obj.timestamp)
-
-        if (obj.type === 'event_msg' && obj.payload?.type === 'task_started') {
-          activePlanTurn = obj.payload?.collaboration_mode_kind === 'plan'
-            ? {
-                turnId: String(obj.payload?.turn_id || obj.payload?.turnId || timestamp),
-                timestamp: toEpochMs(obj.payload?.started_at ?? obj.timestamp),
-              }
-            : null
-          return
-        }
-
-        if (obj.type !== 'response_item') return
-        const payload = obj.payload
-
-        if (payload?.type === 'plan') {
-          const content = extractPlanText(payload)
-          if (content.trim()) {
-            const id = `codex-plan-${payload.id || activePlanTurn?.turnId || timestamp}`
-            out.push(makeCodexPlan({
-              threadId,
-              planToolUseId: id,
-              projectPath,
-              cwd,
-              timestamp,
-              content,
-              annotations,
-            }))
-          }
-          return
-        }
-
-        if (
-          activePlanTurn &&
-          payload?.type === 'message' &&
-          payload.role === 'assistant' &&
-          payload.phase === 'final_answer'
-        ) {
-          const content = textFromCodexMessageContent(payload.content)
-          if (content.trim()) {
-            out.push(makeCodexPlan({
-              threadId,
-              planToolUseId: `codex-plan-${activePlanTurn.turnId}`,
-              projectPath,
-              cwd,
-              timestamp: activePlanTurn.timestamp || timestamp,
-              content,
-              annotations,
-            }))
-          }
-        }
-      } catch {}
-    })
-    rl.on('close', () => resolve())
-    rl.on('error', () => resolve())
-  })
-
-  const deduped = new Map<string, ScannedCodexPlan>()
-  for (const plan of out) deduped.set(plan.planToolUseId, plan)
-  return Array.from(deduped.values())
+interface FoundCodexPlan {
+  planToolUseId: string
+  timestamp: number
+  content: string
 }
 
+interface CodexPlanScan {
+  offset: number
+  activePlanTurn: { turnId: string; timestamp: number } | null
+  plans: Map<string, FoundCodexPlan>
+}
+
+const codexPlanScans = new MemoryCache<string, CodexPlanScan & { lastLine: JsonlAnchorCursor }>({ maxEntries: 2048 })
+
+// Appends leave the last scanned line in place. A rewritten file does not, even when it reuses the inode.
+async function resumeCodexPlanScan(file: FileHandle, path: string, inode: string, size: number): Promise<CodexPlanScan> {
+  const earlier = codexPlanScans.get(path)
+  if (earlier && size >= earlier.offset) {
+    try {
+      await verifyJsonlAnchor(file, earlier.lastLine, inode, size)
+      return { ...earlier, plans: new Map(earlier.plans) }
+    } catch {}
+  }
+  return { offset: 0, activePlanTurn: null, plans: new Map() }
+}
+
+async function findCodexPlans(path: string): Promise<FoundCodexPlan[]> {
+  let scan: CodexPlanScan
+  let inode: string
+  let size: number
+  try {
+    const file = await open(path, 'r')
+    try {
+      const fileStat = await file.stat()
+      inode = String(fileStat.ino)
+      size = fileStat.size
+      scan = await resumeCodexPlanScan(file, path, inode, size)
+    } finally {
+      await file.close()
+    }
+  } catch {
+    return []
+  }
+
+  let lastLine: JsonlTailLine | undefined
+  let unterminated: Buffer | undefined
+  for await (const { offset, bytes, isTerminated } of readJsonlLines(path, scan.offset, size)) {
+    if (!isTerminated) {
+      unterminated = bytes
+      break
+    }
+    scanCodexPlanLine(scan, bytes)
+    scan.offset = offset + bytes.length + 1
+    if (bytes.length > 0) lastLine = { offset, bytes }
+  }
+  if (lastLine) {
+    codexPlanScans.set(path, {
+      ...scan,
+      plans: new Map(scan.plans),
+      lastLine: buildJsonlAnchor(lastLine.offset, inode, lastLine.bytes),
+    })
+  }
+  if (unterminated) scanCodexPlanLine(scan, unterminated)
+  return [...scan.plans.values()]
+}
+
+function scanCodexPlanLine(scan: CodexPlanScan, line: Buffer): void {
+  try {
+    const obj = JSON.parse(line.toString('utf8'))
+    if (obj.type === 'event_msg' && obj.payload?.type === 'task_started') {
+      scan.activePlanTurn = startedCodexPlanTurn(obj)
+    } else if (obj.type === 'response_item') {
+      const plan = codexPlanInItem(obj, scan.activePlanTurn)
+      if (plan?.content.trim()) scan.plans.set(plan.planToolUseId, plan)
+    }
+  } catch {}
+}
+
+function startedCodexPlanTurn({ timestamp, payload }: any): CodexPlanScan['activePlanTurn'] {
+  if (payload.collaboration_mode_kind !== 'plan') return null
+  return {
+    turnId: String(payload.turn_id || payload.turnId || toEpochMs(timestamp)),
+    timestamp: toEpochMs(payload.started_at ?? timestamp),
+  }
+}
+
+function codexPlanInItem({ timestamp, payload }: any, activePlanTurn: CodexPlanScan['activePlanTurn']): FoundCodexPlan | null {
+  const itemTimestamp = toEpochMs(timestamp)
+  if (payload?.type === 'plan') {
+    return {
+      planToolUseId: `codex-plan-${payload.id || activePlanTurn?.turnId || itemTimestamp}`,
+      timestamp: itemTimestamp,
+      content: extractPlanText(payload),
+    }
+  }
+  const isFinalAnswer = payload?.type === 'message' && payload.role === 'assistant' && payload.phase === 'final_answer'
+  if (!activePlanTurn || !isFinalAnswer) return null
+  return {
+    planToolUseId: `codex-plan-${activePlanTurn.turnId}`,
+    timestamp: activePlanTurn.timestamp || itemTimestamp,
+    content: textFromCodexMessageContent(payload.content),
+  }
+}
+
+export async function scanCodexPlans(thread: CodexThreadSummary, annotations: AnnotationIndex): Promise<ScannedCodexPlan[]> {
+  if (!thread.id || !thread.path) return []
+
+  const threadId = thread.id
+  const cwd = resolveHomePath(thread.cwd || process.cwd())
+  const projectPath = encodePathAsFolder(cwd)
+  const plans = await findCodexPlans(thread.path)
+  return plans.map((plan) => makeCodexPlan({ ...plan, threadId, projectPath, cwd, annotations }))
+}
 
 const ACTIVITY_SCAN_TAIL_BYTES = 64 * 1024
 const activityTimestampCache = new MemoryCache<string, { mtimeMs: number; size: number; timestamp: number | null }>({ maxEntries: 512 })
