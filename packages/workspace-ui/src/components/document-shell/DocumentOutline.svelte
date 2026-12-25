@@ -335,8 +335,7 @@
   .doc-outline__tick--active .doc-outline__numeral {
     color: var(--solus-accent);
   }
-  .doc-outline__tick--active .doc-outline__bar,
-  .doc-outline__tick--active.doc-outline__tick--sub .doc-outline__bar {
+  .doc-outline__tick--active .doc-outline__bar {
     background: var(--solus-accent);
   }
 
@@ -513,9 +512,7 @@
     color: var(--solus-accent);
     font-weight: 500;
   }
-  .doc-outline__item--active .doc-outline__mark,
   .doc-outline__item--active .doc-outline__index {
-    background: transparent;
     color: var(--solus-accent);
   }
   .doc-outline__item--active .doc-outline__mark {

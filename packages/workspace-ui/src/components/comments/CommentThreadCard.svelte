@@ -239,6 +239,7 @@
 
 <style>
   .ctc {
+    --plain-editor-padding: 0.25rem 0;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -312,7 +313,6 @@
   .ctc__spark--reply {
     width: 1.0625rem;
     text-align: center;
-    font-size: var(--text-xs);
     line-height: 1.0625rem;
   }
   .ctc__author {
@@ -400,7 +400,6 @@
   }
   .ctc__back {
     flex-shrink: 0;
-    font-size: var(--text-xs);
     line-height: 1;
   }
   .ctc__anchor {
@@ -448,9 +447,6 @@
     gap: 0.4375rem;
     padding-top: 0.4375rem;
     border-top: 0.0625rem solid color-mix(in srgb, var(--solus-art-border) 55%, transparent);
-  }
-  .ctc {
-    --plain-editor-padding: 0.25rem 0;
   }
   .ctc :global(.cm-editor) {
     --plain-editor-font-size: var(--text-xs);

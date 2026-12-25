@@ -1,10 +1,7 @@
 
   .session-action-root,
-  .progress-popover,
-  .files-pop {
+  .progress-popover {
     --action-scale: var(--solus-font-scale, 1);
-    --action-btn-min: calc(1.75rem * var(--action-scale));
-    --action-btn-font: calc(0.875rem * var(--action-scale));
   }
 
   .session-action-root {
@@ -40,7 +37,6 @@
 
   .progress-popover {
     --pop-title-size: calc(0.8125rem * var(--action-scale));
-    --pop-meta-size: calc(0.75rem * var(--action-scale));
     --pop-body-size: calc(0.75rem * var(--action-scale));
 
     overflow: hidden;

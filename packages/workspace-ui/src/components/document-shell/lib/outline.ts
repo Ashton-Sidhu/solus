@@ -4,12 +4,6 @@ export function hasOutlineMarginRoom(shellWidth: number): boolean {
   return shellWidth >= OUTLINE_ROOM_MIN_PX
 }
 
-const TICK_RAIL_MIN_PX = 720
-
-export function hasOutlineTickRail(shellWidth: number): boolean {
-  return shellWidth > TICK_RAIL_MIN_PX
-}
-
 export function sectionJumpIndex(code: string, sectionCount: number): number | null {
   const match = /^Digit([1-9])$/.exec(code)
   if (!match) return null

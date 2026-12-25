@@ -20,9 +20,6 @@
 <svelte:window
   onkeydown={(event) => {
     if (event.key !== "Escape") return;
-    // Claimed before the page behind it can read the same key as "close the
-    // page": the topmost surface owns Escape.
-    event.stopPropagation();
     onClose();
   }}
 />

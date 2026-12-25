@@ -187,15 +187,12 @@
   function enterPage(id: string, title: string) {
     page = { id, title };
     query = "";
-    selectedValue =
-      commands.find((command) => command.id === id)?.children?.[0]?.id ?? "";
     Promise.resolve().then(() => searchEl?.focus());
   }
 
   function back() {
     page = null;
     query = "";
-    selectedValue = commands[0]?.id ?? "";
     Promise.resolve().then(() => searchEl?.focus());
   }
 

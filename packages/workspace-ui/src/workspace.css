@@ -7,7 +7,6 @@
 @custom-variant data-open (&[data-open], &[data-state="open"]);
 @custom-variant data-closed (&[data-closed], &[data-state="closed"]);
 @custom-variant data-active (&[data-active], &[data-state="active"]);
-@custom-variant data-inactive (&[data-inactive], &[data-state="inactive"]);
 
 @font-face {
   font-family: 'Geist Mono';
@@ -125,7 +124,6 @@
   --solus-sidebar-bg: #f9f8f4;
   --solus-sidebar-bg-left: var(--solus-sidebar-bg);
   --solus-sidebar-bg-right: #fffdf8;
-  --solus-card-shadow: 0 0 0 0.0625rem rgba(0,0,0,0.04), 0 0.5rem 2rem rgba(0,0,0,0.12), 0 0.125rem 0.375rem rgba(0,0,0,0.06);
   --solus-card-shadow-collapsed: 0 0.25rem 1rem rgba(0,0,0,0.09), 0 0.0625rem 0.25rem rgba(0,0,0,0.05);
   --solus-surface-primary: #f3f3f3;
   --solus-surface-secondary: #dddad2;
@@ -241,10 +239,8 @@
   --solus-empty-state-bg: var(--solus-accent-light);
   --solus-input-bg-soft: rgba(0, 0, 0, 0.025);
   --ease-premium: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-modal: cubic-bezier(0.22, 1, 0.36, 1);
   --duration-quick: 120ms;
   --duration-base: 160ms;
-  --duration-modal: 200ms;
   --solus-font-ui-sm: 0.75rem;
   --solus-art-surface: #fdfcf9;
   --solus-art-raised: #f7f4ec;
@@ -318,7 +314,6 @@
   --solus-container-border: #77736a;
   --solus-sidebar-bg: #2d2b27;
   --solus-sidebar-bg-right: var(--solus-sidebar-bg);
-  --solus-card-shadow: 0 0 0 0.0625rem rgba(255,255,255,0.04), 0 0.5rem 2rem rgba(0,0,0,0.50), 0 0.125rem 0.5rem rgba(0,0,0,0.30);
   --solus-card-shadow-collapsed: 0 0.25rem 1.25rem rgba(0,0,0,0.40), 0 0.0625rem 0.375rem rgba(0,0,0,0.25);
   --solus-surface-primary: #36342f;
   --solus-surface-secondary: #3a3935;
