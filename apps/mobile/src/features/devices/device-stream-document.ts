@@ -4,10 +4,7 @@ import { z } from "zod";
 export interface DeviceStreamConfiguration {
   readonly platform: DevicePlatform;
   readonly kind: DeviceHostSummary["kind"];
-  readonly colors: {
-    readonly background: string;
-    readonly muted: string;
-  };
+  readonly background: string;
 }
 
 const deviceStreamMessageSchema = z.discriminatedUnion("type", [

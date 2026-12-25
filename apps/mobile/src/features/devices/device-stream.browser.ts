@@ -57,10 +57,6 @@ export function command(button: DeviceButton | "rotate") {
   activeViewer?.send(button === "rotate" ? { kind: "rotate" } : { kind: "button", button });
 }
 
-export function text(value: string) {
-  if (value) activeViewer?.send({ kind: "text", text: value });
-}
-
 function openUrl(): Promise<string> {
   return new Promise((resolve, reject) => {
     const id = ++requestId;
@@ -74,15 +70,13 @@ function openUrl(): Promise<string> {
 
 export function start(configuration: DeviceStreamConfiguration) {
   stop();
-  const { colors, platform, kind } = configuration;
+  const { background, platform, kind } = configuration;
   Object.assign(document.documentElement.style, { height: "100%", overflow: "hidden" });
   Object.assign(document.body.style, {
     margin: "0",
     height: "100%",
     overflow: "hidden",
-    background: colors.background,
-    color: colors.muted,
-    fontFamily: "system-ui",
+    background,
   });
   const container = document.createElement("div");
   Object.assign(container.style, {

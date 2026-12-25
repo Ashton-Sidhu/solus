@@ -126,10 +126,6 @@ export class IncomingShareImports {
 
   constructor(private readonly deps: ShareImportDeps) {}
 
-  phaseOf(target: ShareImportTarget): ShareImportPhase {
-    return this.entries.get(shareImportKey(target))?.phase ?? "idle";
-  }
-
   isRunning(flowKey: string): boolean {
     return this.running.has(flowKey);
   }

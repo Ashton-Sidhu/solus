@@ -86,7 +86,7 @@ export function resolvePendingThreadPromptLink(state: NavigationState | undefine
   if (step.pending === null) dropPendingLink();
   if (step.resolve !== null) {
     const { prompt } = step.resolve;
-    void applyLinkedPromptToThreadDraft(
+    applyLinkedPromptToThreadDraft(
       scopedThreadKey(ref.environmentId, ref.threadId),
       prompt,
       promptLinkNotice({ hiddenCharacters: prompt.hiddenCharacters }),

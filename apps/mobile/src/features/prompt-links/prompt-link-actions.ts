@@ -15,19 +15,11 @@ export function showPromptLinkNotice(notice: string): void {
   Dialog.alert(m(msg("Prompt from a link")), notice);
 }
 
-export async function applyLinkedPromptToThreadDraft(
+export function applyLinkedPromptToThreadDraft(
   draftKey: string,
   prompt: LinkedPrompt,
   notice: string,
-): Promise<void> {
-  try {
-  } catch {
-    Dialog.alert(
-      m(msg("Could not open link")),
-      m(msg("Drafts could not be loaded, so the prompt was not added.")),
-    );
-    return;
-  }
+): void {
   const action = linkedThreadDraftAction(getComposerDraftSnapshot(draftKey).text, prompt.text);
   if (action !== "ask") {
     if (action === "fill") setComposerDraftText(draftKey, prompt.text);

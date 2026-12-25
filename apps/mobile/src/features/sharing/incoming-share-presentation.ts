@@ -30,18 +30,14 @@ export function transitionIncomingSharePresentation(
     return { state, shareIdToPresent: null };
   }
 
-  let nextState = state;
-  if (state.presentedShareId !== null) {
-    if (input.pendingShareId === state.presentedShareId) {
-      return {
-        state: {
-          presentedShareId: null,
-          dismissedShareId: state.presentedShareId,
-        },
-        shareIdToPresent: null,
-      };
-    }
-    nextState = { ...state, presentedShareId: null };
+  if (state.presentedShareId !== null && input.pendingShareId === state.presentedShareId) {
+    return {
+      state: {
+        presentedShareId: null,
+        dismissedShareId: state.presentedShareId,
+      },
+      shareIdToPresent: null,
+    };
   }
 
   if (input.pendingShareId === null) {
@@ -51,8 +47,8 @@ export function transitionIncomingSharePresentation(
     };
   }
 
-  if (nextState.dismissedShareId === input.pendingShareId) {
-    return { state: nextState, shareIdToPresent: null };
+  if (state.dismissedShareId === input.pendingShareId) {
+    return { state, shareIdToPresent: null };
   }
 
   return {

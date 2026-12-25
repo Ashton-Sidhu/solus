@@ -341,10 +341,7 @@ export function DevicePreviewScreen({
           enabled={held}
           onTakeControl={takeControl}
           ref={streamRef}
-          colors={{
-            background: themeVariables["--color-sheet-solid"],
-            muted: themeVariables["--color-foreground-muted"],
-          }}
+          background={themeVariables["--color-sheet-solid"]}
           onStreamingChange={setStreaming}
         />
       ) : (

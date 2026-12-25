@@ -214,7 +214,6 @@ function SourceControlRow(props: {
   readonly solusProjectId: string | null;
   readonly ready: boolean;
   readonly hint: string;
-  readonly isFirst: boolean;
 }) {
   const navigation = useNavigation();
   const gt = useGT();
@@ -244,7 +243,7 @@ function SourceControlRow(props: {
 
   if (!props.ready) {
     return (
-      <ListRow title={title} subtitle={props.hint} icon={icon} disabled isFirst={props.isFirst} />
+      <ListRow title={title} subtitle={props.hint} icon={icon} disabled />
     );
   }
 
@@ -253,7 +252,6 @@ function SourceControlRow(props: {
       title={title}
       subtitle={subtitle}
       icon={icon}
-      isFirst={props.isFirst}
       onPress={() =>
         navigation.dispatch(
           StackActions.push("AddProjectRepository", {
@@ -278,13 +276,7 @@ export function AddProjectSourceScreen(props: {
   );
   const visibleHosts = useHostDisplay().rows(hostOptions, (host) => host.hostId);
   const isConnected = selectedHost?.readiness === "ready";
-  const canCloneProject = isConnected;
-  const canCreateProject = isConnected;
   const offersNewProject = solusProjectId === null && (selectedHost?.projectsRoot ?? null) !== null;
-  const readiness = (source: AddProjectRemoteSource) => ({
-    ready: source === "url" || source === "github",
-    hint: "",
-  });
   const gt = useGT();
 
   return (
@@ -356,7 +348,7 @@ export function AddProjectSourceScreen(props: {
             <ListRow
               title={gt("Local folder")}
               subtitle={
-                canCreateProject
+                isConnected
                   ? gt("Browse a folder on disk")
                   : gt("This connection cannot add projects.")
               }
@@ -369,7 +361,7 @@ export function AddProjectSourceScreen(props: {
                 />
               }
               isFirst={!offersNewProject}
-              disabled={!isConnected || !canCreateProject}
+              disabled={!isConnected}
               onPress={() =>
                 navigation.dispatch(
                   StackActions.push("AddProjectLocal", {
@@ -385,15 +377,12 @@ export function AddProjectSourceScreen(props: {
                 source={candidate}
                 selectedHostId={selectedHost.hostId}
                 solusProjectId={solusProjectId}
-                ready={canCloneProject && readiness(candidate).ready}
+                ready={isConnected}
                 hint={
-                  !canCloneProject
-                    ? gt("This connection cannot clone projects.")
-                    : readiness(candidate).ready
-                      ? remoteSourcePathHint(candidate)
-                      : (readiness(candidate).hint ?? "")
+                  isConnected
+                    ? remoteSourcePathHint(candidate)
+                    : gt("This connection cannot clone projects.")
                 }
-                isFirst={false}
               />
             ))}
           </ListSection>
@@ -470,18 +459,16 @@ export function AddProjectRepositoryScreen(props: {
   const source = sourceFromParam(props.source);
   const solusProjectId = stringParam(props.solusProjectId) ?? undefined;
   const [repositoryInput, setRepositoryInput] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gt = useGT();
 
-  const lookupRepository = async () => {
-    if (!host || repositoryInput.trim().length === 0 || isSubmitting) return;
+  const lookupRepository = () => {
+    if (!host || repositoryInput.trim().length === 0) return;
     if (source === "github" && isIncompleteGithubOwnerPath(repositoryInput)) {
       setError(m(msg("Enter the full owner/repository name.")));
       return;
     }
     setError(null);
-    setIsSubmitting(true);
     if (source === "url") {
       const remoteUrl = normalizePastedCloneUrl(repositoryInput);
       navigation.dispatch(
@@ -494,7 +481,6 @@ export function AddProjectRepositoryScreen(props: {
           repositoryName: getCloneDirectoryName(remoteUrl),
         }),
       );
-      setIsSubmitting(false);
       return;
     }
 
@@ -515,7 +501,6 @@ export function AddProjectRepositoryScreen(props: {
         }),
       );
     }
-    setIsSubmitting(false);
   };
 
   return (
@@ -537,13 +522,12 @@ export function AddProjectRepositoryScreen(props: {
                 : remoteSourcePathHint(source)
             }
             returnKeyType="next"
-            onSubmitEditing={() => void lookupRepository()}
+            onSubmitEditing={lookupRepository}
           />
           <PrimaryActionButton
             label={source === "url" ? gt("Continue") : gt("Lookup repository")}
-            disabled={isSubmitting || repositoryInput.trim().length === 0}
-            onPress={() => void lookupRepository()}
-            loading={isSubmitting}
+            disabled={repositoryInput.trim().length === 0}
+            onPress={lookupRepository}
           />
         </>
       ) : (

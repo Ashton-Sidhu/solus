@@ -159,7 +159,7 @@ function openSession(
     }),
   );
   if (prompt) {
-    void applyLinkedPromptToThreadDraft(
+    applyLinkedPromptToThreadDraft(
       scopedThreadKey(session.hostId, session.sessionId),
       prompt,
       promptLinkNotice({ hiddenCharacters: prompt.hiddenCharacters }),
@@ -168,14 +168,6 @@ function openSession(
 }
 
 async function openFolderDraft(folder: DraftFolder, request: LinkedDraftRequest) {
-  try {
-  } catch {
-    Dialog.alert(
-      m(msg("Could not open link")),
-      m(msg("Drafts could not be loaded, so the prompt was not added.")),
-    );
-    return;
-  }
   const draftKey = createNewTaskDraft({
     environmentId: folder.hostId,
     projectId: folder.path,

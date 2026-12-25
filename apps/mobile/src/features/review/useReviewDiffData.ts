@@ -109,12 +109,7 @@ export function useReviewDiffData(input: {
     parsedDiff: fileFilter.parsed,
     allFiles: parsedDiff.kind === "files" ? parsedDiff.files : EMPTY_REVIEW_FILES,
     fileFilter,
-    sectionFiles:
-      sectionDiff.kind === "files"
-        ? sectionDiff.files
-        : parsedDiff.kind === "files"
-          ? parsedDiff.files
-          : EMPTY_REVIEW_FILES,
+    sectionFiles: sectionDiff.kind === "files" ? sectionDiff.files : EMPTY_REVIEW_FILES,
     headerDiffSummary,
     nativeReviewDiffData,
     pendingReviewCommentCount,

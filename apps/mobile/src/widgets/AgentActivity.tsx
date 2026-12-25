@@ -136,11 +136,6 @@ function AgentActivity(
   const failedRow = activities.find((row) => row.phase === "failed");
   const heroRow = attentionRow ?? failedRow ?? row0;
   const tint = phaseTint(heroRow?.phase);
-  const headerTint = attentionRow
-    ? phaseTint(attentionRow.phase)
-    : failedRow
-      ? phaseTint(failedRow.phase)
-      : tint;
 
   const allDone = props.activeCount === 0;
   const doneLabel = failedRow ? (text?.failed ?? "Failed") : (text?.done ?? "Done");
@@ -166,7 +161,6 @@ function AgentActivity(
       ? "Refresh"
       : (text?.active[String(props.activeCount)] ?? `${props.activeCount} active`);
   const showCompactGlyph = !attentionRow && !failedRow && !allDone && !environment.isStale;
-  const summary = attentionSuffix || activeLabel;
 
   const deepLinkRow = attentionRow ?? activities.find((row) => row.phase === "stale") ?? row0;
   const deepLink =
@@ -222,7 +216,6 @@ function AgentActivity(
       >
         {row.threadTitle}
       </Text>
-      { }
       <Text modifiers={[font({ size: 11 }), foregroundStyle(secondaryForeground), lineLimit(1)]}>
         {row.projectTitle}
       </Text>
@@ -268,7 +261,7 @@ function AgentActivity(
             <Text
               modifiers={[
                 font({ weight: "semibold", size: 13 }),
-                foregroundStyle(allDone ? headerTint : primaryForeground),
+                foregroundStyle(allDone ? tint : primaryForeground),
                 lineLimit(1),
               ]}
             >
@@ -281,7 +274,7 @@ function AgentActivity(
               <Text
                 modifiers={[
                   font({ weight: "semibold", size: 13 }),
-                  foregroundStyle(headerTint),
+                  foregroundStyle(tint),
                   lineLimit(1),
                 ]}
               >
@@ -305,11 +298,11 @@ function AgentActivity(
           <Text
             modifiers={[
               font({ weight: "bold", size: 13 }),
-              foregroundStyle(headerTint),
+              foregroundStyle(tint),
               lineLimit(1),
             ]}
           >
-            {attentionRows.length > 0 ? summary : activeLabel}
+            {attentionSuffix || activeLabel}
           </Text>
           <Spacer minLength={6} />
         </HStack>

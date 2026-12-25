@@ -29,7 +29,6 @@ import { deviceStreamSource } from "./device-stream-source.generated";
 
 export interface DeviceStreamRef {
   readonly press: (button: DeviceButton | "rotate") => void;
-  readonly type: (text: string) => void;
 }
 
 type DeviceStreamProps = {
@@ -40,7 +39,7 @@ type DeviceStreamProps = {
   readonly kind: DeviceHostSummary["kind"];
   readonly enabled: boolean;
   readonly onTakeControl: () => Promise<boolean>;
-  readonly colors: DeviceStreamConfiguration["colors"];
+  readonly background: string;
   readonly onStreamingChange: (streaming: boolean) => void;
 };
 
@@ -50,7 +49,7 @@ export function DeviceStreamWebView({ ref, ...props }: DeviceStreamProps) {
   const configuration = JSON.stringify({
     platform: props.platform,
     kind: props.kind,
-    colors: props.colors,
+    background: props.background,
   } satisfies DeviceStreamConfiguration);
   return (
     <DeviceStreamDocumentView
@@ -83,7 +82,7 @@ function DeviceStreamDocumentView({
   kind,
   enabled,
   onTakeControl,
-  colors,
+  background,
   configuration,
   onStreamingChange,
   onRetry,
@@ -141,7 +140,6 @@ function DeviceStreamDocumentView({
   }));
   useImperativeHandle(ref, () => ({
     press: (button) => inject(`window.SolusDeviceStream?.command(${JSON.stringify(button)})`),
-    type: (text) => inject(`window.SolusDeviceStream?.text(${JSON.stringify(text)})`),
   }));
   const processTerminated = () => {
     if (!active.current || failed.current) return;
@@ -149,7 +147,7 @@ function DeviceStreamDocumentView({
     if (!onRecoverProcess()) fail("Device viewer stopped. Reconnect to try again.");
   };
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.background }}>
+    <View className="flex-1" style={{ backgroundColor: background }}>
       <WebView<object>
         ref={webView}
         source={source}
@@ -162,7 +160,7 @@ function DeviceStreamDocumentView({
         setSupportMultipleWindows={false}
         allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
-        style={{ flex: 1, backgroundColor: colors.background }}
+        style={{ flex: 1, backgroundColor: background }}
         onLoad={() => inject(`window.SolusDeviceStream?.enabled(${JSON.stringify(enabled)})`)}
         onError={() => fail("Device viewer could not load. Reconnect to try again.")}
         onHttpError={() => fail("Device viewer could not load. Reconnect to try again.")}
@@ -208,7 +206,7 @@ function DeviceStreamDocumentView({
       {status !== "streaming" ? (
         <View
           className="absolute inset-0 items-center justify-center gap-4 px-6"
-          style={{ backgroundColor: colors.background }}
+          style={{ backgroundColor: background }}
         >
           {status === "connecting" ? <ActivityIndicator colorClassName="accent-icon" /> : null}
           <AppText

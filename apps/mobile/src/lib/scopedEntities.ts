@@ -11,6 +11,3 @@ export function parseScopedThreadKey(key: string): { environmentId: string; thre
   return { environmentId: key.slice(0, separatorIndex), threadId: key.slice(separatorIndex + 1) };
 }
 
-export function threadKey(ref: { environmentId: string; threadId: string }): string {
-  return `${ref.environmentId}\u0000${ref.threadId}`;
-}
