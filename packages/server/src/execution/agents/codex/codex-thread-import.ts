@@ -1,7 +1,7 @@
 import { resolveHomePath } from '../../../platform/paths'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { CodexAppServerClient } from './codex-agent'
-import type { CodexThreadReadResponse } from './codex-protocol'
+import type { CodexThreadReadResponse, CodexThreadResumeParams, CodexThreadResumeResponse } from './codex-protocol'
 import { ensureImportedSessionLineage } from '../../../data/sessions/session-lineage'
 import { importThreadFiles, safeThreadPath, type ThreadImportRequest, type ThreadImportResult } from '../thread-import'
 
@@ -33,7 +33,7 @@ export async function importCodexThread(request: ThreadImportRequest, home: stri
   if (statePath) result.files[0].relativePath = request.files[0].relativePath
   if (result.files.some((file) => file.status === 'conflict')) return result
   request.signal?.throwIfAborted()
-  await client.request('thread/resume', { threadId: request.threadId, cwd })
+  await client.request<CodexThreadResumeResponse, CodexThreadResumeParams>('thread/resume', { threadId: request.threadId, cwd, excludeTurns: true })
   return result
 }
 

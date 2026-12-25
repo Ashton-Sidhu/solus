@@ -112,6 +112,7 @@ function hostRules(host: ManagedHostSettings | undefined): PolicyRule[] {
   if (host.continueSessionsAfterHostRestart !== undefined) add('continueSessionsAfterHostRestart', onOff(host.continueSessionsAfterHostRestart))
   if (host.archivedAutomationRetentionDays !== undefined) add('archivedAutomationRetentionDays', days(host.archivedAutomationRetentionDays))
   if (host.unfiledRecordingRetentionDays !== undefined) add('unfiledRecordingRetentionDays', days(host.unfiledRecordingRetentionDays))
+  if (host.sessionRepositoryRetentionDays !== undefined) add('sessionRepositoryRetentionDays', days(host.sessionRepositoryRetentionDays))
   if (host.updates) add('updates', host.updates.mode === 'auto' ? 'Automatic' : 'Off')
   return rules
 }
