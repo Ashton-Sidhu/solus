@@ -11,6 +11,7 @@ import { emitSessionDigestChanged } from '../../data/sessions/session-digests'
 import type { AgentBackend, RunHandle } from '../agents/agent-backend'
 import type { BackendSession, NormalizedEvent, PromptVia, ThreadGoal } from '@solus/contracts/types'
 import { encodePathAsFolder, isSessionBusyStatus } from '@solus/contracts/types'
+import { failureOfErrorEvent, failureOfRunError } from '../agents/turn-failure'
 import { indexLivePlan } from '../../plans/plan-index'
 import type { SessionRunRequest, SessionRuntime } from '../session-runtime'
 import { eventHasQuestionId } from './input-requests'
@@ -78,6 +79,14 @@ export class ProviderEvents {
     this.rt.statuses.refresh(sessionId)
     if (!this.rt.backgroundTasks.ofThread(sessionId, session.agentSessionId).length) this.rt.activeSessions.delete(sessionId)
     this.rt.orchestration?.received.backgroundEnded(sessionId)
+  }
+
+  private async defineCodexGoal(sessionId: string, threadId: string, objective: string, run: SessionRunRequest | undefined): Promise<void> {
+    try {
+      await this.rt.history.setThreadGoal('codex', { threadId, objective, status: 'active' }, { actor: run?.actor, permissionMode: run?.input.permissionMode })
+    } catch (error) {
+      log.warn('first_goal_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+    }
   }
 
   private beginAntigravityGoal(backend: AgentBackend, sessionId: string, threadId: string, initializedRun: SessionRunRequest | undefined): void {
@@ -339,6 +348,7 @@ export class ProviderEvents {
           initializedGoal = this.rt.claudeGoals.get(event.sessionId)
             ?? this.rt.claudeGoals.create({ threadId: event.sessionId, objective: goalObjective })
         }
+        if (backend.id === 'codex' && goalObjective) void this.defineCodexGoal(initSessionId, event.sessionId, goalObjective, initializedRun)
         this.beginAntigravityGoal(backend, initSessionId, event.sessionId, initializedRun)
         if (firstDispatchRun?.options.issueId) {
           void linkPreparedTask(firstDispatchRun, initSessionId)
@@ -381,6 +391,11 @@ export class ProviderEvents {
 
         if (event.type === 'error' && event.kind === 'auth') {
           this.rt.expireSeatForTurn(this.rt.activeRunRequests.get(session.sessionId)?.actor, backend.id, event.message)
+        }
+
+        if (runTurn && event.type === 'error' && event.isError) runTurn.failure = failureOfErrorEvent(event)
+        else if (runTurn?.failure && (event.type === 'text_chunk' || event.type === 'assistant_message' || event.type === 'tool_call') && !event.parentToolUseId) {
+          runTurn.failure = null
         }
 
         if (event.type === 'session_changed_files_updated') {
@@ -547,7 +562,7 @@ export class ProviderEvents {
 
       if (backend.id === 'claude-code' && event.type === 'task_complete') {
         const goal = this.rt.claudeGoals.recordCompletedTurn(agentSessionId, event.usage, event.durationMs)
-        if (goal) this.rt.publish(sessionId, { type: 'goal_updated', goal })
+        if (goal) this.rt.publish(sessionId, { type: 'goal_updated', goal: this.rt.goalHolds.shown(goal) })
       }
       if (backend.id === 'claude-code' && event.type === 'usage' && event.partialTurn) {
         const goal = this.rt.claudeGoals.recordCompletedTurn(agentSessionId, event.partialTurn.usage, event.partialTurn.durationMs ?? 0)
@@ -555,7 +570,7 @@ export class ProviderEvents {
       }
 
       if (event.type === 'assistant_message' && event.text && !event.parentToolUseId) measureReplyVisuals(event.text)
-      this.rt.publish(sessionId, event)
+      this.rt.publish(sessionId, event.type === 'goal_updated' ? { ...event, goal: this.rt.goalHolds.shown(event.goal) } : event)
       if (initializedGoal) this.rt.publish(sessionId, { type: 'goal_updated', goal: initializedGoal })
     })
 
@@ -703,6 +718,7 @@ export class ProviderEvents {
         const current = this.rt.turns.current(sessionId)
         const failedTurn = (run && this.rt.turns.ofRun(run)) ?? current
         const outcome = failedTurn?.signal.aborted ? 'interrupted' : 'dead'
+        if (failedTurn) failedTurn.failure ??= failureOfRunError(err)
         if (failedTurn && failedTurn !== current) {
           this.rt.statuses.queueTurnSettlement(sessionId, outcome, failedTurn)
           continue

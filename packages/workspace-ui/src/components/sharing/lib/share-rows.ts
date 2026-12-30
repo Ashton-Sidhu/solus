@@ -292,30 +292,6 @@ export const LINK_LIFETIME_CHOICES: ReadonlyArray<{ label: string; ms: number | 
   { label: 'Never', ms: null },
 ]
 
-export function linkExpiryValue(expiresAt: number | null, now: number): string {
-  if (expiresAt === null) return 'Never'
-  const left = expiresAt - now
-  if (left <= 0) return 'Expired'
-  const hours = Math.round(left / (60 * 60 * 1000))
-  if (hours < 1) return 'In under 1 hour'
-  if (hours < 48) return `In ${hours} ${hours === 1 ? 'hour' : 'hours'}`
-  return `In ${Math.round(hours / 24)} days`
-}
-
-export function linkExpiryLabel(expiresAt: number | null, now: number): string {
-  const value = linkExpiryValue(expiresAt, now)
-  if (value === 'Never') return 'Never expires'
-  if (value === 'Expired') return value
-  return `Expires ${value.charAt(0).toLowerCase()}${value.slice(1)}`
-}
-
-export function linkSettingsSummary(link: NonNullable<ShareList['link']>, now: number): string {
-  const expiry = linkExpiryLabel(link.expiresAt, now)
-  if (link.role !== 'custom') return expiry
-  const count = link.actions?.length ?? 0
-  return `${count} ${count === 1 ? 'permission' : 'permissions'} · ${expiry.charAt(0).toLowerCase()}${expiry.slice(1)}`
-}
-
 export function presetLinkSummary(role: ShareRole, kind: ShareList['resource']['kind']): string {
   if (role === 'editor') return 'Anyone with the link can edit it.'
   if (role === 'commenter') return 'Anyone with the link can read it and comment.'

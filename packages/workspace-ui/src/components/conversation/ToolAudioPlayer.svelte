@@ -2,15 +2,16 @@
   import { Pause, Play } from "@lucide/svelte";
   import type { ToolResultAudio } from "@solus/contracts/types";
   import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
+  import { cn } from "../../lib/tw";
   import { Button } from "../ui/button";
   import { getMarkdownImageContext } from "./lib/markdown-image";
   import { audioPlayedFraction, audioSeekForKey, audioSeekForPointer, formatAudioTime } from "@solus/client-core/tool-audio";
 
-  type Props = { label: string } & (
+  type Props = { label: string; class?: string } & (
     | { audio: ToolResultAudio; request?: never }
     | { audio?: never; request: HostMediaRequest }
   );
-  let { audio, request, label }: Props = $props();
+  let { audio, request, label, class: className }: Props = $props();
   const context = getMarkdownImageContext();
   const media = new HostMediaUrl(() => {
     if (request) return request;
@@ -19,6 +20,8 @@
   });
   let playbackFailed = $state(false);
   let hasRetried = false;
+  // A signed URL can expire in the middle of a long recording, so a retry continues where playback stopped.
+  let resume: { at: number; playing: boolean } | null = null;
   let player = $state<HTMLAudioElement | null>(null);
   let isPlaying = $state(false);
   let current = $state(0);
@@ -32,6 +35,8 @@
       return;
     }
     hasRetried = true;
+    resume = { at: current, playing: isPlaying };
+    isPlaying = false;
     await media.retry().catch(() => (playbackFailed = true));
   }
 
@@ -39,6 +44,23 @@
     if (!player) return;
     current = player.currentTime;
     duration = Number.isFinite(player.duration) ? player.duration : 0;
+  }
+
+  function handleMetadata() {
+    if (player && resume) {
+      player.currentTime = resume.at;
+      if (resume.playing) void player.play().catch(() => {});
+    }
+    readTimes();
+  }
+
+  function handleTime() {
+    if (!isSeeking) readTimes();
+    // Playback that passes the failed position shows that the retry worked, so a later expiry can retry again.
+    if (resume && isPlaying && current > resume.at + 1) {
+      resume = null;
+      hasRetried = false;
+    }
   }
 
   function toggle() {
@@ -72,10 +94,12 @@
   }
 </script>
 
-<figure class="m-0 flex max-w-[24rem] flex-col gap-1">
+<figure class={cn("m-0 flex max-w-[24rem] flex-col gap-1", className)}>
   <figcaption class="text-transcript-meta text-muted-foreground">{label}</figcaption>
-  {#if media.hasFailed || playbackFailed}
+  {#if media.hasFailed}
     <p role="status" class="m-0 text-transcript-meta text-muted-foreground">This file is no longer available.</p>
+  {:else if playbackFailed}
+    <p role="status" class="m-0 text-transcript-meta text-muted-foreground">This audio could not be played.</p>
   {:else if media.url}
     <div class="flex h-9 items-center gap-2 rounded-lg bg-muted pr-3 pl-1" role="group" aria-label={label}>
       <audio
@@ -83,11 +107,9 @@
         preload="metadata"
         src={media.url}
         onerror={recover}
-        onloadedmetadata={readTimes}
+        onloadedmetadata={handleMetadata}
         ondurationchange={readTimes}
-        ontimeupdate={() => {
-          if (!isSeeking) readTimes();
-        }}
+        ontimeupdate={handleTime}
         onplay={() => (isPlaying = true)}
         onpause={() => (isPlaying = false)}
         onended={() => (isPlaying = false)}

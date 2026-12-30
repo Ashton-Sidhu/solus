@@ -10,6 +10,8 @@ import {
   shareResourceKindSchema,
   shareRoleSchema,
   type ResourceRole,
+  type SharedSessionLink,
+  type SharedSessionLinks,
   type ShareChangedEvent,
   type ShareLink,
   type ShareList,
@@ -26,7 +28,7 @@ import { sessionActionLeafSchema, type ResourceStanding, type SessionActionLeaf 
 import { DEFAULT_LINK_ACTIONS, LINK_ACTIONS, customRoleActions, linkRoleActions } from '@solus/contracts/shareable-actions'
 import type { Db } from '../db/database'
 import { createLogger } from '../logger'
-import { isHostOwner, isOrganizationSpace, organizationForNew, type Principal } from '../admission/principal'
+import { isAnyOrganization, isHostOwner, isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../admission/principal'
 import { actorFor, ownerKeyOf, type Actor } from '../admission/actor'
 import { roleOf, roleThroughSession, standingOf, type AccessResource, type AclEntry } from '../admission/access'
 import { aclEntry } from './schema'
@@ -136,6 +138,11 @@ const openedLinkRowSchema = entryRowSchema.extend({
   home_organization_id: z.string().nullable(),
   runner_host_id: z.string().nullable(),
 })
+const sharedSessionRowSchema = entryRowSchema.extend({
+  home_owner: z.string().nullable(),
+  home_organization_id: z.string().nullable(),
+  session_title: z.string().nullable(),
+})
 const accessRowSchema = z.object({ id: z.string(), owner: z.string(), organization_id: z.string() })
 
 function aclEntryOf(row: EntryRow): AclEntry {
@@ -172,7 +179,7 @@ function byCreation(a: EntryRow, b: EntryRow): number {
 }
 
 export class ShareAccessError extends Error {
-  constructor(readonly code: 'FORBIDDEN' | 'NOT_FOUND' | 'NOT_SHARED' | 'HOST_NOT_LINKED', message: string) {
+  constructor(readonly code: 'FORBIDDEN' | 'NOT_FOUND' | 'NOT_SHARED' | 'LINK_REPLACED' | 'HOST_NOT_LINKED', message: string) {
     super(message)
     this.name = 'ShareAccessError'
   }
@@ -416,6 +423,42 @@ export class ShareManager {
     return this.listOf(withHome(access), caller, isHostOwner(principal))
   }
 
+  /** The working links to sessions that this person may end. */
+  async sessionLinks(principal: Principal): Promise<SharedSessionLinks> {
+    const now = this.now()
+    const scope = recordScopeOf(principal)
+    const rows = sharedSessionRowSchema.array().parse(await this.deps.db.all(sql`
+      SELECT e.*,
+        s.created_by AS home_owner,
+        s.organization_id AS home_organization_id,
+        COALESCE(s.custom_title, s.title) AS session_title
+      FROM ${aclEntry} l
+      JOIN ${aclEntry} e ON e.resource_kind = l.resource_kind AND e.resource_id = l.resource_id
+      LEFT JOIN ${session} s ON s.session_id = l.resource_id
+      WHERE l.subject_kind = 'everyone' AND l.subject_id = '' AND l.resource_kind = 'session'
+        AND l.link_secret_hash IS NOT NULL AND (l.expires_at IS NULL OR l.expires_at > ${now})
+        AND ${isAnyOrganization(scope) ? sql`1 = 1` : sql`COALESCE(s.organization_id, l.organization_id) = ${scope}`}
+      ORDER BY l.created_at DESC, l.id
+    `))
+    const links: SharedSessionLink[] = []
+    for (const [sessionId, entries] of Map.groupBy(rows, (row) => row.resource_id)) {
+      const link = entries.find((row) => row.subject_kind === 'everyone')
+      if (!link?.link_secret_hash) continue
+      const resource: ShareResource = { kind: 'session', id: sessionId }
+      const homeRow = link.home_owner !== null && link.home_organization_id !== null
+        ? { owner: link.home_owner, organization_id: link.home_organization_id }
+        : null
+      const access: ResourceAccess = { resource, home: this.homeFrom(resource, homeRow), entries }
+      if (!access.home || !resourceRoleAtLeast(this.roleIn(principal, access), 'editor')) continue
+      const shared: SharedSessionLink = { sessionId, title: link.session_title, linkId: link.link_secret_hash, role: link.role, expiresAt: link.expires_at }
+      const actions = actionsOf(link)
+      if (actions) shared.actions = actions
+      links.push(shared)
+    }
+    const ends = links.flatMap((link) => link.expiresAt === null ? [] : [link.expiresAt])
+    return { links, nextEndInMs: ends.length ? Math.min(...ends) - now : null }
+  }
+
   private listOf(access: RecordedAccess, caller: ResourceStanding, isOwnerReading: boolean): ShareList {
     const shown = (key: string) => keyForReader(key, isOwnerReading)
     const link = linkRowOf(access)
@@ -528,6 +571,10 @@ export class ShareManager {
     return this.deps.db.transaction(async () => {
       const access = withHome(await this.access(request.resource))
       this.assertEditor(principal, access)
+      const current = linkRowOf(access)
+      if (request.linkId !== undefined && current && current.link_secret_hash !== request.linkId) {
+        throw new ShareAccessError('LINK_REPLACED', `This link was replaced. The new link to this ${access.resource.kind} still works.`)
+      }
       const organizationId = access.home.organizationId
       const grantedBy = ownerKeyOf(actorFor(principal)) ?? hostUserKey()
       const change = await this.writeLink(access, request, request.regenerate === true, organizationId, grantedBy)

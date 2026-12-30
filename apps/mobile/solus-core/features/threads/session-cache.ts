@@ -83,6 +83,17 @@ export class MobileSessionCache {
     const write = <T>(parts: string[], value: T) =>
       current() ? this.storage.write(hostId, key(parts), value) : Promise.resolve()
     const memoryPage = (sessionId: string) => current() ? this.readMemory(scope, id(sessionId)) : null
+    const olderKey = (sessionId: string, revision: string, cursor: string) => ['older-turns', sessionId, revision, cursor]
+    const olderEntry = (parts: readonly string[]) => JSON.stringify([hostId, scope, ...parts])
+    const savedOlder = async (parts: readonly string[]) => {
+      const memory = current() && this.readMemory(scope, olderEntry(parts))
+      if (memory) return memory
+      if (this.storage.hasResponseKey(hostId, key(parts)) === false) return null
+      const saved = await this.storage.readWithSize<SessionHistoryPage>(hostId, key(parts))
+      if (!saved || !current()) return null
+      this.writeMemory(scope, olderEntry(parts), saved.value, saved.bytes)
+      return saved.value
+    }
     const diskHistory = (sessionId: string) => {
       if (!current()) return Promise.resolve(null)
       const mem = memoryPage(sessionId)
@@ -90,11 +101,17 @@ export class MobileSessionCache {
       const pending = this.historyReads.get(id(sessionId))
       if (pending) return pending
       if (this.storage.hasResponseKey(hostId, key(['history-items', sessionId])) === false) return Promise.resolve(null)
-      const result = this.storage.readWithSize<SessionHistoryPage | null>(hostId, key(['history-items', sessionId])).then(readResult => {
+      const result = this.storage.readWithSize<SessionHistoryPage | null>(hostId, key(['history-items', sessionId])).then(async readResult => {
         if (this.historyReads.get(id(sessionId)) !== result) return memoryPage(sessionId)
         if (!readResult?.value || !current()) return null
-        this.writeMemory(scope, id(sessionId), readResult.value, readResult.bytes)
-        return readResult.value
+        const page = readResult.value
+        if (page.before && page.historyRevision) {
+          await savedOlder(olderKey(sessionId, page.historyRevision, page.before)).catch(() => null)
+          if (this.historyReads.get(id(sessionId)) !== result) return memoryPage(sessionId)
+          if (!current()) return null
+        }
+        this.writeMemory(scope, id(sessionId), page, readResult.bytes)
+        return page
       }).finally(() => {
         if (this.historyReads.get(id(sessionId)) === result) this.historyReads.delete(id(sessionId))
       })
@@ -140,6 +157,10 @@ export class MobileSessionCache {
       historySavedAt: (sessionId: string) =>
         this.storage.responseWrittenAt(hostId, key(['history-items', sessionId])),
       memoryPage,
+      /** The page before `page`, when a read of `page` from this device also brought it to memory. */
+      memoryOlderPage: (sessionId: string, page: SessionHistoryPage) => current() && page.before && page.historyRevision
+        ? this.readMemory(scope, olderEntry(olderKey(sessionId, page.historyRevision, page.before)))
+        : null,
       warmMemory: diskHistory,
       hydrateMemory: async (sessionIds: readonly string[]) => {
         await this.storage.readResponseKeys(hostId)
@@ -199,22 +220,15 @@ export class MobileSessionCache {
         load: () => Promise<SessionHistoryPage | null>, active: () => boolean,
       ) => {
         if (!revision) return load()
-        const parts = ['older-turns', sessionId, revision, cursor]
-        const entry = JSON.stringify([hostId, scope, ...parts])
-        const memory = current() && this.readMemory(scope, entry)
-        if (memory) return memory
-        const saved = this.storage.hasResponseKey(hostId, key(parts)) === false ? null
-          : await this.storage.readWithSize<SessionHistoryPage>(hostId, key(parts))
+        const parts = olderKey(sessionId, revision, cursor)
+        const saved = await savedOlder(parts)
         if (!current() || !active()) return null
-        if (saved) {
-          this.writeMemory(scope, entry, saved.value, saved.bytes)
-          return saved.value
-        }
+        if (saved) return saved
         const page = await load()
         if (page && active() && current()) {
           const payload = JSON.stringify(page)
           const bytes = utf8Length(payload)
-          this.writeMemory(scope, entry, page, bytes)
+          this.writeMemory(scope, olderEntry(parts), page, bytes)
           void this.storage.writePayload(hostId, key(parts), payload, bytes)
         }
         return page

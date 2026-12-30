@@ -182,6 +182,7 @@ export function useComposerCommands(getOptions: () => ComposerCommandOptions) {
   const handleGoalCommand = createGoalCommand({
     isReadOnly: () => getOptions().isReadOnly,
     targetTabId: () => getOptions().targetTabId,
+    draftId: () => getOptions().draftId,
     sendPrompt,
     clearComposer,
     refocusComposer: () => getOptions().refocusComposer(),

@@ -1,3 +1,5 @@
+import { changedFileKind } from '@solus/client-core/change-breakdown'
+
 interface OrderableDiffFile {
   readonly additionLines: ReadonlyArray<string>
   readonly deletionLines: ReadonlyArray<string>
@@ -5,49 +7,14 @@ interface OrderableDiffFile {
 
 type DiffFileTier = 'source' | 'test' | 'generated'
 
-const GENERATED_FILE_NAMES = new Set([
-  'pnpm-lock.yaml',
-  'yarn.lock',
-  'package-lock.json',
-  'npm-shrinkwrap.json',
-  'bun.lock',
-  'bun.lockb',
-  'deno.lock',
-  'Cargo.lock',
-  'go.sum',
-  'gradle.lockfile',
-  'composer.lock',
-  'Gemfile.lock',
-  'packages.lock.json',
-  'Pipfile.lock',
-  'poetry.lock',
-  'uv.lock',
-  'flake.lock',
-  'Podfile.lock',
-  'pubspec.lock',
-  'mix.lock',
-])
-const GENERATED_DIRECTORIES = new Set(['__snapshots__', '__generated__', 'dist', 'build', 'vendor'])
-const TEST_DIRECTORIES = new Set(['__tests__', 'tests', 'test'])
 const MODULE_EXTENSIONS = ['.mts', '.cts', '.mjs', '.cjs', '.tsx', '.jsx', '.ts', '.js']
 
 function diffFileTier(path: string): DiffFileTier {
-  const segments = path.split('/')
-  const name = segments.at(-1) ?? ''
-  if (
-    GENERATED_FILE_NAMES.has(name) ||
-    name.endsWith('.snap') ||
-    name.endsWith('.min.js') ||
-    name.endsWith('.min.css') ||
-    /\.generated\./.test(name) ||
-    segments.slice(0, -1).some((segment) => GENERATED_DIRECTORIES.has(segment))
-  ) {
-    return 'generated'
-  }
-  if (/\.(?:test|spec)\./.test(name) || segments.slice(0, -1).some((segment) => TEST_DIRECTORIES.has(segment))) {
-    return 'test'
-  }
-  return 'source'
+  // Build output and snapshots go last even when the filters count them as code or mocks.
+  if (/(?:^|\/)(?:__snapshots__|dist|build|vendor)\/|\.snap$/.test(path)) return 'generated'
+  const kind = changedFileKind(path)
+  if (kind === 'generated') return 'generated'
+  return kind === 'tests' || kind === 'mocks' ? 'test' : 'source'
 }
 
 function stripExtension(path: string): string {

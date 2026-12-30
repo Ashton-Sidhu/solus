@@ -3,7 +3,7 @@ import type { HostListing } from '@solus/contracts/host-list'
 import type { HostPairRequest } from '@solus/contracts/host-pairing'
 import type { SshAddProgress, SshAddRequest, SshAddResult } from '@solus/contracts/remote-machines'
 import { otherMachineWay, sshUnreachableReason, sshUserOf, withSshUser, type AddMachineCandidate } from '@solus/client-core/add-machine-candidates'
-import { addMachineStatusCard } from '@solus/client-core/add-machine-progress'
+import { addMachineStatusCard, type SettingsCopyStep } from '@solus/client-core/add-machine-progress'
 import type { StatusCardState } from '@solus/contracts/types'
 import {
   attemptField,
@@ -33,7 +33,10 @@ export interface AddMachineCardDeps {
   sessionHostUser: () => string
   afterSshAdd: (result: SshAddResult) => Promise<void>
   deviceLabel: () => string
-  noticeAdded: (label: string, hostId: string) => void
+  /** The name of the host whose settings this new one gets, or null for none. */
+  settingsFrom: (hostId: string) => string | null
+  copySettings: (hostId: string) => Promise<void>
+  noticeAdded: (label: string, hostId: string, hasCopiedSettings: boolean) => void
 }
 
 export type AddMachineCardPhase = 'choose' | 'sending' | 'added' | 'closed'
@@ -69,6 +72,7 @@ export class AddMachineCardState {
   approval = $state<{ checkCode: string; expiresAt: number } | null>(null)
   sshSteps = $state<SshAddProgress[]>([])
   addedLabel = $state('')
+  settingsCopy = $state<SettingsCopyStep | null>(null)
   #pickedKey = $state<string | null>(null)
   #sent = $state<SentAttempt | null>(null)
 
@@ -149,6 +153,7 @@ export class AddMachineCardState {
       sshSteps: this.sshSteps,
       standing,
       error: this.failure?.message ?? '',
+      settingsCopy: this.settingsCopy,
     })
   }
 
@@ -249,8 +254,9 @@ export class AddMachineCardState {
       const added = await this.#run(build.attempt)
       if (!added) return
       this.addedLabel = added.label
+      await this.#copySettings(added.hostId)
       this.phase = 'added'
-      this.deps.noticeAdded(added.label, added.hostId)
+      this.deps.noticeAdded(added.label, added.hostId, this.settingsCopy?.standing === 'done')
       await this.deps.answer(addMachineOutcomeAnswers({ status: 'added', hostId: added.hostId, way: outcomeWay(added.attempt) }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -270,6 +276,18 @@ export class AddMachineCardState {
       this.password = ''
       this.approval = null
       if (this.phase === 'sending') this.phase = 'choose'
+    }
+  }
+
+  async #copySettings(hostId: string): Promise<void> {
+    const from = this.deps.settingsFrom(hostId)
+    if (!from) return
+    this.settingsCopy = { from, standing: 'running' }
+    try {
+      await this.deps.copySettings(hostId)
+      this.settingsCopy = { from, standing: 'done' }
+    } catch (error) {
+      this.settingsCopy = { from, standing: 'failed', error: error instanceof Error ? error.message : String(error) }
     }
   }
 

@@ -47,7 +47,7 @@ import { DIRECTORY_FOCUS_GAP_MS, directoryRefreshDelayMs } from './directory-ref
 import { askBeforeDiscardingUnsent } from '../works/work-live-discard'
 import { prDeviceCache } from '../prs/pr-device-cache'
 import { personHistoryStore } from '../person-history/person-history.store.svelte'
-import { settingsSyncStore } from '../app/settings-sync.store.svelte'
+import { newHostSettingsStore } from '../app/new-host-settings.store.svelte'
 
 const NEARBY_SHOWN_DISCOVERY_MS = 30_000
 const BACKGROUND_DISCOVERY_MS = 5 * 60_000
@@ -506,13 +506,31 @@ class ServersStore {
     return versionSkewNotice(host?.label ?? serverId, capabilities?.version, capabilities)
   }
 
-  async savePairedServer(server: KnownHost, fromHostId: string | null = null): Promise<KnownHost> {
+  async savePairedServer(server: KnownHost, options: { copiesSettings?: boolean } = {}): Promise<KnownHost> {
     if (server.hostId) this.nearby.delete(server.hostId)
+    const isKnown = !!hostCatalog.find(serverConnections.resolveId(server.hostId ?? server.id))
     const { host, listError } = await hostCatalog.pair(server)
-    settingsSyncStore.hostAdded(host.id, fromHostId)
+    if (!isKnown && options.copiesSettings !== false) void this.copySettingsTo(host)
     this.justPairedServerId = host.id
     if (listError) toasts.error(`${host.label} is paired here but not yet on your host list`)
     return host
+  }
+
+  /** The host stays added when the copy fails. */
+  async copySettingsTo(host: { id: string; label: string }): Promise<void> {
+    const sourceId = newHostSettingsStore.sourceId
+    if (!sourceId) return
+    try {
+      if (!await newHostSettingsStore.copyTo(host.id, sourceId, (hostId) => this.connectNow(hostId))) return
+      await this.noticeCopiedSettings(host, sourceId)
+    } catch (error) {
+      toasts.error(`Could not copy settings to ${host.label}`, { description: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  async noticeCopiedSettings(host: { id: string; label: string }, sourceId: string): Promise<void> {
+    const { noticeCopiedSettings } = await import('../../components/servers/lib/new-host-notice')
+    await noticeCopiedSettings(host, sourceId, this.hostFor(sourceId)?.label ?? sourceId)
   }
 
   pairForRunOn(requesterId: string): void {
@@ -527,12 +545,12 @@ class ServersStore {
     return serverId
   }
 
-  openAddServer(prefillUrl = '', tab?: AddHostMode): void {
+  openAddServer(prefillUrl = '', tab?: AddHostMode, settingsFromId?: string): void {
     this.addServerUrl = prefillUrl
     this.addServerMode = tab ?? 'address'
     this.addServerFocusedTab = tab ?? (prefillUrl ? 'address' : null)
     this.addServerOpen = true
-    settingsSyncStore.startAdd()
+    newHostSettingsStore.startAdd(settingsFromId)
   }
 
   closeAddServer(): void {

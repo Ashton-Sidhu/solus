@@ -1,4 +1,5 @@
 import type { MarkedExtension, Token } from 'marked'
+import { SESSION_URL_SOURCE, parseSessionHref } from '@solus/contracts/session-link'
 
 
 export const ALERT_TOKEN = 'solusAlert'
@@ -138,6 +139,44 @@ export const fileChipGroupMarkedExtension: MarkedExtension = {
       tokenizer: fileChipGroupTokenizer,
     },
   ],
+}
+
+const SESSION_URL_START = 'session://'
+const SESSION_URL_RE = new RegExp(`^${SESSION_URL_SOURCE}`)
+
+function sessionUrlTokenizer(this: { lexer: { state: { inLink: boolean } } }, src: string, tokens: Token[]) {
+  if (!src.startsWith(SESSION_URL_START) || this.lexer.state.inLink) return undefined
+  if (/[\w%/?#=&@+-]$/.test(tokens.at(-1)?.raw ?? '')) return undefined
+  const url = SESSION_URL_RE.exec(src)?.[0]
+  if (!url || !parseSessionHref(url)) return undefined
+  return { type: 'link', raw: url, href: url, title: null, text: url, tokens: [{ type: 'text', raw: url, text: url, escaped: false }] }
+}
+Object.assign(sessionUrlTokenizer, { [TAIL_WINDOW_SAFE]: true })
+
+export const sessionUrlMarkedExtension: MarkedExtension = {
+  extensions: [
+    {
+      name: 'solusSessionUrl',
+      level: 'inline',
+      start(src: string) {
+        const index = src.indexOf(SESSION_URL_START)
+        return index === -1 ? undefined : index
+      },
+      tokenizer: sessionUrlTokenizer,
+    },
+  ],
+}
+
+const SESSION_URL_EXTENSIONS = [sessionUrlMarkedExtension]
+const NO_EXTENSIONS: MarkedExtension[] = []
+
+export function hasSessionUrl(source: string): boolean {
+  return source.includes(SESSION_URL_START)
+}
+
+/** The extensions for prose that needs no other one. */
+export function sessionUrlExtensions(source: string): MarkedExtension[] {
+  return hasSessionUrl(source) ? SESSION_URL_EXTENSIONS : NO_EXTENSIONS
 }
 
 export function jumpWithinReply(from: HTMLElement, selector: string): void {

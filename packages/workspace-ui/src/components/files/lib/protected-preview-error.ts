@@ -58,6 +58,17 @@ const PREVIEW_KIND_BY_EXTENSION = new Map<string, ProtectedPreviewKind>([
   ['docx', 'docx'],
   ['xlsx', 'xlsx'],
   ['pptx', 'pptx'],
+  // Macro-enabled files hold the same document parts. The preview reads those and never the VBA project.
+  ['docm', 'docx'],
+  ['xlsm', 'xlsx'],
+  ['pptm', 'pptx'],
+  // Slideshows and templates hold the same parts too.
+  ['ppsx', 'pptx'],
+  ['potx', 'pptx'],
+  ['ppsm', 'pptx'],
+  ['potm', 'pptx'],
+  ['dotx', 'docx'],
+  ['xltx', 'xlsx'],
   ['odt', 'odt'],
   ['ods', 'ods'],
   ['odp', 'odp'],

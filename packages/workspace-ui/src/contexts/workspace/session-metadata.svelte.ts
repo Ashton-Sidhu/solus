@@ -11,10 +11,7 @@ import { runDirectoryName, runHost } from './run-location'
 type SessionMetadataWorkspace = Pick<WorkspaceContext,
   | 'addSystemMessage'
   | 'apiFor'
-  | 'createThreadGoal'
   | 'promptComposer'
-  | 'refreshThreadGoal'
-  | 'revealGoal'
   | 'sessionFor'
   | 'sessions'
   | 'settings'
@@ -26,27 +23,13 @@ type SessionMetadataWorkspace = Pick<WorkspaceContext,
 export class SessionMetadata {
   constructor(private readonly workspace: SessionMetadataWorkspace) {}
 
-  async definePendingGoal(tabId: string): Promise<void> {
-    const session = this.workspace.sessionFor(tabId)
-    const objective = session?.pendingGoalObjective?.trim()
-    if (!session?.agentSessionId || !session.run.provider || !objective) return
-    try {
-      await this.workspace.refreshThreadGoal(session.id)
-      if (session.goal) {
-        session.pendingGoalObjective = null
-        this.workspace.revealGoal(tabId)
-        return
-      }
-      session.pendingGoalObjective = null
-      await this.workspace.createThreadGoal(session.id, objective)
-      this.workspace.revealGoal(tabId)
-    } catch (error) {
-      session.pendingGoalObjective = objective
-      this.workspace.addSystemMessage(
-        `Couldn't create goal: ${error instanceof Error ? error.message : String(error)}`,
-        tabId,
-      )
-    }
+  /** The host sets the first goal when the thread starts. A turn that ends without it means that this failed. */
+  reportMissingGoal(sessionId: string): void {
+    const session = this.workspace.sessions.byId[sessionId]
+    if (!session?.agentSessionId || !session.pendingGoalObjective) return
+    session.pendingGoalObjective = null
+    const tabId = this.workspace.tabIdsForSession(sessionId)[0]
+    if (tabId) this.workspace.addSystemMessage("Couldn't set the goal. Send /goal with the objective to try again.", tabId)
   }
 
   metadataFinalizedTabs = new Set<string>()

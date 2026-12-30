@@ -1,15 +1,9 @@
 import type { Integration, IntegrationEnvValue, IntegrationLaunch, IntegrationCommandCreateRequest, IntegrationPlace, IntegrationUpdateRequest } from '@solus/contracts/integration-types'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
-import { checkCommandDraft, commandDraftOf, COMMAND_ADMIN_ONLY, parseEnvNames, type CommandDraftField } from '@solus/contracts/integrations/command-server'
+import { checkCommandDraft, COMMAND_ADMIN_ONLY, type CommandDraftField } from '@solus/contracts/integrations/command-server'
 import { mcpStore } from '../../../contexts/mcp'
-
-export interface EnvVariableRow {
-  readonly id: number
-  name: string
-  value: string
-}
-
-let nextRowId = 0
+import { McpArguments } from './mcp-arguments.svelte'
+import { McpEnvRows } from './mcp-env-rows.svelte'
 
 export interface CommandFormProblem {
   field: CommandDraftField | 'form'
@@ -20,20 +14,16 @@ export function envNamesOf(integration: Pick<Integration, 'auth'>): string[] {
   return integration.auth.kind === 'env' ? integration.auth.names : []
 }
 
-function newRow(name: string, value: string): EnvVariableRow {
-  nextRowId += 1
-  return { id: nextRowId, name, value }
-}
-
 function sameLaunch(a: IntegrationLaunch | undefined, b: IntegrationLaunch): boolean {
   return !!a && a.command === b.command && a.cwd === b.cwd && a.args.length === b.args.length && a.args.every((arg, index) => arg === b.args[index])
 }
 
-export class McpCommandForm {
+export class McpCommandForm extends McpEnvRows {
   name = $state('')
   line = $state('')
+  command = $state('')
+  readonly args: McpArguments
   cwd = $state('')
-  envRows = $state<EnvVariableRow[]>([])
   problem = $state<CommandFormProblem | null>(null)
   isSaving = $state(false)
 
@@ -43,11 +33,12 @@ export class McpCommandForm {
     readonly editing: Integration | null = null,
     private readonly place?: IntegrationPlace,
   ) {
+    super()
+    this.args = new McpArguments(editing?.launch?.args)
     if (editing?.launch) {
-      const draft = commandDraftOf(editing.launch, envNamesOf(editing))
-      this.line = draft.line
-      this.cwd = draft.cwd
-      this.envNames = draft.envNames
+      this.command = editing.launch.command
+      this.cwd = editing.launch.cwd ?? ''
+      this.setVariables(envNamesOf(editing).map((name) => ({ name })))
     }
   }
 
@@ -66,58 +57,8 @@ export class McpCommandForm {
     return split.ok ? null : split.reason
   }
 
-  get envNames(): string {
-    return this.envRows.map((row) => row.name.trim()).filter(Boolean).join(', ')
-  }
-
-  set envNames(text: string) {
-    const kept = new Map(this.envRows.map((row) => [row.name.trim(), row.value]))
-    this.envRows = text.split(/[\s,]+/).filter(Boolean).map((name) => newRow(name, kept.get(name) ?? ''))
-  }
-
-  setVariables(variables: readonly { name: string; value?: string }[]): void {
-    this.envRows = variables.map((variable) => newRow(variable.name, variable.value ?? ''))
-  }
-
-  addVariable(name = '', value = ''): EnvVariableRow {
-    this.envRows.push(newRow(name, value))
-    return this.envRows[this.envRows.length - 1]
-  }
-
-  removeVariable(id: number): void {
-    const index = this.envRows.findIndex((row) => row.id === id)
-    if (index >= 0) this.envRows.splice(index, 1)
-  }
-
-  pasteVariables(intoId: number, variables: readonly IntegrationEnvValue[]): void {
-    const [first, ...rest] = variables
-    const into = this.envRows.find((row) => row.id === intoId)
-    if (!first || !into) return
-    into.name = first.name
-    into.value = first.value
-    for (const variable of rest) {
-      const named = this.envRows.find((row) => row.name.trim() === variable.name)
-      if (named) named.value = variable.value
-      else this.addVariable(variable.name, variable.value)
-    }
-  }
-
-  rowProblem(row: EnvVariableRow): string | null {
-    const name = row.name.trim()
-    if (!name) return row.value ? 'Give this value a name.' : null
-    const parsed = parseEnvNames(name)
-    if (!parsed.ok) return parsed.reason
-    const first = this.envRows.find((other) => other.name.trim() === name)
-    return first && first.id !== row.id ? `${name} is named twice.` : null
-  }
-
   get hasValues(): boolean {
     return this.envRows.some((row) => row.value.length > 0)
-  }
-
-  get names(): string[] {
-    const parsed = parseEnvNames(this.envNames)
-    return parsed.ok ? parsed.names : []
   }
 
   get dropsSavedNames(): boolean {
@@ -142,7 +83,10 @@ export class McpCommandForm {
       this.problem = { field: 'form', reason: refusal }
       return null
     }
-    const check = checkCommandDraft({ name: this.editing ? undefined : this.name, line: this.line, cwd: this.cwd, envNames: this.envNames })
+    const { cwd, envNames } = this
+    const check = checkCommandDraft(this.editing
+      ? { launch: { command: this.command.trim(), args: this.args.values }, cwd, envNames }
+      : { name: this.name, line: this.line, cwd, envNames })
     if (!check.ok) {
       this.problem = { field: check.field, reason: check.reason }
       return null

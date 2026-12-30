@@ -123,7 +123,7 @@ export async function acpAttachmentBlocks(files: AcpPromptFiles): Promise<JsonVa
       blocks.push({ type: 'resource_link', uri, name: file.name, mimeType, size: file.size })
       continue
     }
-    if (kind === 'audio' && /\.(wav|m4a)$/i.test(file.path) && !await inspectAudio(file.path).catch(() => null)) continue
+    if (kind === 'audio' && /\.(wave?|m4[abr])$/i.test(file.path) && !await inspectAudio(file.path).catch(() => null)) continue
     const bytes = await readUpTo(file.path, limit)
     if (!bytes || total + bytes.length > MAX_TOTAL_BYTES) continue
     if (kind === 'audio') {

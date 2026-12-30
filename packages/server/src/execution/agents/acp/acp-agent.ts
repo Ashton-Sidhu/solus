@@ -39,6 +39,8 @@ export interface AcpAgent extends AcpAgentLifecycle {
   placeOf?(seat: TurnSeat | undefined): string
   startsDaemon?(toolCall: AcpToolCall): boolean
   isBackgroundCommand?(toolCall: AcpToolCall): boolean
+  /** The ACP tool call that started the command with the agent's own task ID. */
+  commandOfTask?(place: string, agentSessionId: string, taskId: string): string | null
   isSignInRequired(error: Error): boolean
   isQuestion(toolCallId: string): boolean
   steersWithPrompt(initialize: AcpInitializeResult): boolean

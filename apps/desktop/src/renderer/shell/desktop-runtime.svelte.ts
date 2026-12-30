@@ -62,7 +62,7 @@ import {
   track,
 } from "@solus/workspace-ui/lib/analytics";
 import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
-import { checkoutGit, checkoutPlace, runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
+import { checkoutGit, checkoutPlace } from "@solus/workspace-ui/contexts/workspace/run-location";
 type DesktopAppCore = ReturnType<typeof createAppCore>;
 export function installDesktopRuntime(core: DesktopAppCore) {
   const {
@@ -303,72 +303,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
 
   $effect(() => presenceStore.reportWorkspaceFocus(session));
   $effect(() => presenceStore.syncFollow(session));
-
-  $effect(() => {
-    let lastSourceTabId: string | null = null;
-    const pushSourceTabId = (sourceTabId: string | null) => {
-      if (sourceTabId === lastSourceTabId) return;
-      lastSourceTabId = sourceTabId;
-      localApi.setQuoteContext(sourceTabId);
-    };
-    const conversationTabIdOf = (el: Element | null | undefined) =>
-      el?.closest<HTMLElement>(".conversation-selectable")?.dataset
-        .conversationTabId ?? null;
-    const pushSelectedTab = (ownerDocument: Document) => {
-      const sel = ownerDocument.getSelection();
-      let sourceTabId: string | null = null;
-      if (
-        sel &&
-        !sel.isCollapsed &&
-        sel.rangeCount > 0 &&
-        sel.toString().trim()
-      ) {
-        const node = sel.getRangeAt(0).commonAncestorContainer;
-        sourceTabId = conversationTabIdOf(
-          node instanceof Element ? node : node.parentElement,
-        );
-      }
-      pushSourceTabId(sourceTabId);
-    };
-    const onContextMenu = (event: MouseEvent) => {
-      pushSourceTabId(
-        event.target instanceof Element ? conversationTabIdOf(event.target) : null,
-      );
-    };
-    const stopFollowing = onEveryDocument((ownerDocument) => {
-      const onSelectionChange = () => pushSelectedTab(ownerDocument);
-      ownerDocument.addEventListener("selectionchange", onSelectionChange);
-      ownerDocument.addEventListener("contextmenu", onContextMenu, true);
-      return () => {
-        ownerDocument.removeEventListener("selectionchange", onSelectionChange);
-        ownerDocument.removeEventListener("contextmenu", onContextMenu, true);
-      };
-    });
-    return () => {
-      stopFollowing();
-      localApi.setQuoteContext(null);
-    };
-  });
-
-  $effect(() =>
-    localApi.onAskSelectionInNewSession((text, sourceTabId) => {
-      void session
-        .opening.askInNewSession(sourceTabId, text)
-        .catch(() => toasts.error("Couldn't start a new session"));
-    }),
-  );
-
-  $effect(() =>
-    localApi.onOpenSelectedLink((url, sourceTabId) => {
-      const serverId = runHost(session.sessionFor(sourceTabId)?.run);
-      if (!serverId) return;
-      void session.openUrlInBrowser(url, serverId).catch((error) => {
-        toasts.error("Couldn't open the link", {
-          description: error instanceof Error ? error.message : String(error),
-        });
-      });
-    }),
-  );
 
   $effect(() => {
     const handleVoiceKey = (e: KeyboardEvent) => {

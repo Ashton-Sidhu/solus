@@ -15,10 +15,23 @@ const threadGoalSchema = z.object({
   timeUsedSeconds: z.number().optional(),
   createdAt: z.number().optional(),
   updatedAt: z.number().optional(),
+  waitsForPullRequest: z.boolean().optional(),
 })
 
 function goalKey(threadId: string): string {
   return `${KEY_PREFIX}${threadId}`
+}
+
+export function readStoredThreadGoal(database: DatabaseSync, key: string, threadId: string): ThreadGoal | null {
+  const parsedRow = goalRowSchema.safeParse(database.prepare('SELECT value FROM kv WHERE key = ?').get(key))
+  if (!parsedRow.success) return null
+
+  try {
+    const parsedGoal = threadGoalSchema.safeParse(JSON.parse(parsedRow.data.value))
+    return parsedGoal.success && parsedGoal.data.threadId === threadId ? parsedGoal.data : null
+  } catch {
+    return null
+  }
 }
 
 function turnTokens(usage: UsageData): number {
@@ -41,23 +54,9 @@ export class ClaudeGoalStore {
       const goal = this.loaded.get(threadId)
       return goal ? { ...goal } : null
     }
-    const goal = this.read(threadId)
+    const goal = readStoredThreadGoal(this.database(), goalKey(threadId), threadId)
     this.loaded.set(threadId, goal)
     return goal ? { ...goal } : null
-  }
-
-  private read(threadId: string): ThreadGoal | null {
-    const parsedRow = goalRowSchema.safeParse(this.database()
-      .prepare('SELECT value FROM kv WHERE key = ?')
-      .get(goalKey(threadId)))
-    if (!parsedRow.success) return null
-
-    try {
-      const parsedGoal = threadGoalSchema.safeParse(JSON.parse(parsedRow.data.value))
-      return parsedGoal.success && parsedGoal.data.threadId === threadId ? parsedGoal.data : null
-    } catch {
-      return null
-    }
   }
 
   create(request: ThreadGoalSetRequest): ThreadGoal {

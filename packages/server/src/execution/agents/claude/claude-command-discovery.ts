@@ -1,27 +1,28 @@
-import type { AgentSlashCommand } from '@solus/contracts/types'
 import { MemoryCache } from '@solus/contracts/cache'
 import type { ClaudeSeat } from './claude-agent'
+import type { ClaudeLoadedCommands } from './claude-plugin-helpers'
 
 export interface ClaudeCommandDiscoveryTarget {
   cwd: string
   model: string | null
   seat?: ClaudeSeat
   configDir: string
+  runtimeKey?: string
 }
 
 export class ClaudeCommandDiscovery {
-  private cache: MemoryCache<string, Promise<AgentSlashCommand[]>>
+  private cache: MemoryCache<string, Promise<ClaudeLoadedCommands>>
   private queueTail = Promise.resolve()
 
   constructor(
-    private load: (target: ClaudeCommandDiscoveryTarget) => Promise<AgentSlashCommand[]>,
+    private load: (target: ClaudeCommandDiscoveryTarget) => Promise<ClaudeLoadedCommands>,
     ttlMs: number,
   ) {
     this.cache = new MemoryCache({ ttlMs, maxEntries: 64 })
   }
 
-  get(target: ClaudeCommandDiscoveryTarget): Promise<AgentSlashCommand[]> {
-    const key = JSON.stringify([target.cwd, target.model, target.configDir])
+  get(target: ClaudeCommandDiscoveryTarget): Promise<ClaudeLoadedCommands> {
+    const key = JSON.stringify([target.cwd, target.model, target.configDir, target.runtimeKey])
     const cached = this.cache.get(key)
     if (cached) return cached
 
@@ -37,7 +38,7 @@ export class ClaudeCommandDiscovery {
     this.cache.clear()
   }
 
-  private enqueue(load: () => Promise<AgentSlashCommand[]>): Promise<AgentSlashCommand[]> {
+  private enqueue(load: () => Promise<ClaudeLoadedCommands>): Promise<ClaudeLoadedCommands> {
     const result = this.queueTail.then(load, load)
     this.queueTail = result.then(() => {}, () => {})
     return result

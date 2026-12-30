@@ -91,6 +91,7 @@ export type VideoKeyCommand =
   | { kind: 'toggle-loop' }
   | { kind: 'toggle-fullscreen' }
   | { kind: 'toggle-picture-in-picture' }
+  | { kind: 'copy-frame' }
   | { kind: 'release-focus' }
 
 const VIDEO_KEY_COMMANDS = {
@@ -110,6 +111,7 @@ const VIDEO_KEY_COMMANDS = {
   r: { kind: 'toggle-loop' },
   f: { kind: 'toggle-fullscreen' },
   p: { kind: 'toggle-picture-in-picture' },
+  c: { kind: 'copy-frame' },
   Escape: { kind: 'release-focus' },
 } as const satisfies Record<string, VideoKeyCommand>
 

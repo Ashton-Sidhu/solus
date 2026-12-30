@@ -1,5 +1,5 @@
 import type { CloneProtocol } from '@solus/contracts/types'
-import { repositoryUrlFromPage } from '@solus/client-core/clone-url'
+import { repositoryUrlFromPage, unwrapCloneCommand } from '@solus/client-core/clone-url'
 
 export type CloneIntent =
   | { kind: 'empty' }
@@ -19,8 +19,15 @@ export function repoNameFromPath(repoPath: string): string {
   return last || 'project'
 }
 
+export function cleanPastedCloneCommand(event: Event & { currentTarget: HTMLInputElement }): void {
+  if (!(event instanceof InputEvent) || event.inputType !== 'insertFromPaste') return
+  const input = event.currentTarget
+  const url = unwrapCloneCommand(input.value)
+  if (url !== input.value.trim()) input.value = url
+}
+
 export function classifyCloneInput(raw: string): CloneIntent {
-  const value = raw.trim()
+  const value = unwrapCloneCommand(raw)
   if (!value) return { kind: 'empty' }
 
   const scp = SCP_LIKE_RE.exec(value)

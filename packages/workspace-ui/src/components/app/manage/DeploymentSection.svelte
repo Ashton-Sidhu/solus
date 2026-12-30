@@ -42,6 +42,7 @@
   import SettingsRow from "../../settings/SettingsRow.svelte";
   import SettingsSection from "../../settings/SettingsSection.svelte";
   import SettingsSelect from "../../settings/SettingsSelect.svelte";
+  import HostCombobox from "../../servers/HostCombobox.svelte";
   import { appTime } from "../lib/app-view";
   import DeploymentPeople from "./DeploymentPeople.svelte";
   import ManageHeading from "./ManageHeading.svelte";
@@ -63,7 +64,7 @@
     untrack(() => void appsStore.loadPublishPlaces(hostId));
   });
   const places = $derived(appsStore.publishPlacesFor(serverId) ?? UNKNOWN_PUBLISH_PLACES);
-  const placeOptions = $derived(deploymentPlaceOptions(places.places));
+  const placeOptions = $derived(deploymentPlaceOptions(places.places).map(({ value, label }) => ({ id: value, row: { label, cloud: value === "solus-cloud" } })));
 
   $effect(() => {
     untrack(() => void sharesStore.loadDirectory().catch(() => {}));
@@ -326,7 +327,7 @@
         {@const placeProblem = deploymentPlaceProblem(places.places, choices)}
         <SettingsRow label="Where it runs" description={placeProblem ?? "The copy runs in a container of its own, with its own data."}>
           {#snippet control()}
-            <SettingsSelect ariaLabel="Where the copy runs" options={placeOptions} value={deploymentPlaceValue(choices)} disabled={isBusy} onSelect={(value) => Object.assign(choices, deploymentPlaceOf(value))} />
+            <HostCombobox label="Where the copy runs" options={placeOptions} selected={[deploymentPlaceValue(choices)]} disabled={isBusy} onSelect={(value) => Object.assign(choices, deploymentPlaceOf(value))} />
           {/snippet}
         </SettingsRow>
 

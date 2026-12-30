@@ -18,6 +18,7 @@ import type { HistoryFindResult } from '../../data/sessions/history-find'
 import type { AgentRunRequest, AgentRunSessionState } from './agent-runner'
 import type { JsonlAnchorCursor } from './jsonl-tail-reader'
 import type { SessionFolderGate } from './session-folder-gate'
+import type { GoalHoldGate } from './goal-hold-gate'
 import type { TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import type { ThreadFile } from '../../sync/sessions/session-archive-writer'
@@ -89,7 +90,11 @@ export interface AgentBackend extends EventEmitter {
   startRun(request: AgentRunRequest, sessionState?: AgentRunSessionState): RunHandle
   steerSession(
     sessionId: string,
-    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'> & { requireReady?: boolean },
+    options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'> & {
+      requireReady?: boolean
+      /** Return null unless the agent received the message, so that the caller can queue it. */
+      confirmReceipt?: boolean
+    },
   ): Promise<RunHandle | null>
   cancelSession(sessionId: string): boolean
   keepHostEvent?(sessionId: string, event: NormalizedEvent): void
@@ -100,6 +105,7 @@ export interface AgentBackend extends EventEmitter {
   stopNativeSubagent?(sessionId: string, toolId: string): Promise<boolean>
   hasBackgroundTasks?(sessionId: string): boolean
   useSessionFolders?(folders: SessionFolderGate): void
+  useGoalHolds?(holds: GoalHoldGate): void
   isSessionRunning(sessionId: string): boolean
   getSessionHandle(sessionId: string): RunHandle | undefined
   getPendingHandles(): RunHandle[]
@@ -120,7 +126,7 @@ export interface AgentBackend extends EventEmitter {
   getThreadGoal?(threadId: string): Promise<ThreadGoal | null>
   setThreadGoal?(request: ThreadGoalSetRequest): Promise<ThreadGoal>
   clearThreadGoal?(threadId: string): Promise<boolean>
-  listPluginCommands(workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat): Promise<PluginCommandsResult>
+  listPluginCommands(workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat, runtime?: ProviderRuntime): Promise<PluginCommandsResult>
   refreshPluginCommands(): Promise<void>
   refreshModels?(seat?: TurnSeat): Promise<void>
   metadataFor?(seat: TurnSeat | undefined): AgentMetadata

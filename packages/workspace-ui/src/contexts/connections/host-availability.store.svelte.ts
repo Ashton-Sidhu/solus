@@ -48,13 +48,17 @@ class HostAvailabilityStore {
     return this.sharingError?.serverId === serverId ? this.sharingError.message : null
   }
 
+  async changeAddressSharing(serverId: string, shared: boolean): Promise<void> {
+    const sharing = await serverConnections.apiFor(serverId).hostAddressSharingSet({ shared })
+    serverConnections.connectionFor(serverId)?.facts.set('addressSharing', sharing)
+  }
+
   async shareAddress(serverId: string, shared: boolean): Promise<boolean> {
     if (this.sharingServerId) return false
     this.sharingServerId = serverId
     this.sharingError = null
     try {
-      const sharing = await serverConnections.apiFor(serverId).hostAddressSharingSet({ shared })
-      serverConnections.connectionFor(serverId)?.facts.set('addressSharing', sharing)
+      await this.changeAddressSharing(serverId, shared)
       return true
     } catch (error) {
       this.sharingError = { serverId, message: error instanceof Error ? error.message : String(error) }
@@ -70,19 +74,20 @@ class HostAvailabilityStore {
     this.changing = { serverId, availability: next }
     this.error = null
     try {
-      if (next === 'connected') {
-        await this.connect(serverId)
-        return
-      }
-      if (current === 'connected') await this.disconnect(serverId)
-      const remoteAccess = hosts.get(serverId).serverInfoRecord?.remoteAccess
-      if (next === 'local-only') await connectionsStore.setRemoteAccess(serverId, 'off')
-      else if (remoteAccess === 'off') await connectionsStore.setRemoteAccess(serverId, 'private')
+      await this.changeAvailability(serverId, next)
     } catch (error) {
       this.error = { serverId, message: error instanceof Error ? error.message : String(error) }
     } finally {
       this.changing = null
     }
+  }
+
+  async changeAvailability(serverId: string, next: HostAvailability): Promise<void> {
+    if (next === 'connected') return this.connect(serverId)
+    if (this.availabilityOf(serverId) === 'connected') await this.disconnect(serverId)
+    const remoteAccess = hosts.get(serverId).serverInfoRecord?.remoteAccess
+    if (next === 'local-only') await connectionsStore.changeRemoteAccess(serverId, 'off')
+    else if (remoteAccess === 'off') await connectionsStore.changeRemoteAccess(serverId, 'private')
   }
 
   async connect(serverId: string): Promise<void> {

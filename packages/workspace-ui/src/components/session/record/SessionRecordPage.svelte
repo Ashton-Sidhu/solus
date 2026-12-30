@@ -14,12 +14,14 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { recordRunner, sessionRecordHeader } from "./lib/session-record-page";
   import RecordTranscript from "./RecordTranscript.svelte";
+  import { setSessionLinkContext } from "../../conversation/lib/session-link-context";
 
   let { params, paneId, composer, live }: RouteSurfaceProps<"sessionRecord"> & { composer?: Snippet; live?: boolean | null } = $props();
 
   const workspace = getSurfaceContext();
   const shell = getClientShellContext();
   const pane = paneActions(() => paneId);
+  setSessionLinkContext(() => params.linkedHostId ?? params.serverId);
 
   let record = $state<SessionRecordStore | null>(null);
   $effect(() => {

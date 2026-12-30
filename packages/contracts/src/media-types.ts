@@ -5,7 +5,7 @@ export const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024
 
 export const MAX_DIRECT_FILE_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 
-export type MediaKind = 'image' | 'pdf' | 'video'
+export type MediaKind = 'image' | 'pdf' | 'video' | 'audio'
 
 export interface MediaType {
   kind: MediaKind
@@ -31,6 +31,18 @@ const MEDIA_TYPE_BY_EXTENSION = new Map<string, MediaType>([
   ['m4v', { kind: 'video', mime: 'video/mp4' }],
   ['mov', { kind: 'video', mime: 'video/quicktime' }],
   ['webm', { kind: 'video', mime: 'video/webm' }],
+  ['mp3', { kind: 'audio', mime: 'audio/mpeg' }],
+  ['wav', { kind: 'audio', mime: 'audio/wav' }],
+  ['wave', { kind: 'audio', mime: 'audio/wav' }],
+  ['m4a', { kind: 'audio', mime: 'audio/mp4' }],
+  ['m4b', { kind: 'audio', mime: 'audio/mp4' }],
+  ['m4r', { kind: 'audio', mime: 'audio/mp4' }],
+  ['aac', { kind: 'audio', mime: 'audio/aac' }],
+  ['flac', { kind: 'audio', mime: 'audio/flac' }],
+  ['ogg', { kind: 'audio', mime: 'audio/ogg' }],
+  ['oga', { kind: 'audio', mime: 'audio/ogg' }],
+  ['opus', { kind: 'audio', mime: 'audio/ogg' }],
+  ['weba', { kind: 'audio', mime: 'audio/webm' }],
 ])
 
 const TEXT_MIME_BY_EXTENSION = new Map([

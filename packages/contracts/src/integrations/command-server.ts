@@ -1,5 +1,5 @@
 import { DEFAULT_IDLE_STOP_MINUTES, integrationEnvNameSchema, type Integration, type IntegrationFacts, type IntegrationIdleStop, type IntegrationLaunch, type IntegrationStopReason } from '../integration-types'
-import { splitCommandLine } from './command-line'
+import { splitCommandLine, type CommandLineSplit } from './command-line'
 import { loopbackServerPort } from './local-servers'
 
 
@@ -39,12 +39,19 @@ export function parseEnvNames(text: string): EnvNamesCheck {
   return { ok: true, names }
 }
 
-export interface CommandDraft {
-  name?: string
-  line: string
-  cwd: string
-  envNames: string
+export const COMMAND_ARGS_MAX = 64
+export const COMMAND_ARG_LENGTH_MAX = 4096
+
+export function launchProblem({ command, args }: Pick<IntegrationLaunch, 'command' | 'args'>, argLengthMax = COMMAND_ARG_LENGTH_MAX): string | null {
+  if (!command) return 'Type a command, such as npx.'
+  if (/\s/.test(command) && !/[\\/]/.test(command)) return 'Write only the program here, and each argument in its own row.'
+  if (command.length > 1024) return 'The command is too long.'
+  if (args.length > COMMAND_ARGS_MAX) return `A command can have ${COMMAND_ARGS_MAX} arguments.`
+  const long = args.findIndex((arg) => arg.length > argLengthMax)
+  return long >= 0 ? `Argument ${long + 1} is longer than ${argLengthMax} characters.` : null
 }
+
+export type CommandDraft = { name?: string; cwd: string; envNames: string } & ({ line: string } | { launch: Pick<IntegrationLaunch, 'command' | 'args'> })
 
 export type CommandDraftField = 'line' | 'cwd' | 'envNames'
 
@@ -53,18 +60,16 @@ export type CommandDraftCheck =
   | { ok: false; field: CommandDraftField; reason: string }
 
 export function checkCommandDraft(draft: CommandDraft): CommandDraftCheck {
-  const split = splitCommandLine(draft.line)
+  const split: CommandLineSplit = 'line' in draft ? splitCommandLine(draft.line) : { ok: true, launch: draft.launch }
   if (!split.ok) return { ok: false, field: 'line', reason: split.reason }
+  const problem = launchProblem(split.launch)
+  if (problem) return { ok: false, field: 'line', reason: problem }
   const cwd = draft.cwd.trim()
   if (cwd.length > 4096) return { ok: false, field: 'cwd', reason: 'The folder path is too long.' }
   const names = parseEnvNames(draft.envNames)
   if (!names.ok) return { ok: false, field: 'envNames', reason: names.reason }
   const launch: IntegrationLaunch = cwd ? { ...split.launch, cwd } : split.launch
   return { ok: true, name: draft.name?.trim() || suggestedCommandName(launch), launch, envNames: names.names }
-}
-
-export function commandDraftOf(launch: IntegrationLaunch, envNames: readonly string[]): CommandDraft {
-  return { line: commandLineText(launch), cwd: launch.cwd ?? '', envNames: envNames.join(', ') }
 }
 
 export type CommandProcessActionKind = 'start' | 'start-again' | 'test-again' | 'stop' | 'cancel'

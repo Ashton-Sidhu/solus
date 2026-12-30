@@ -48,6 +48,12 @@
     };
   });
 
+  export function focus(): void {
+    grid.scrollIntoView({ block: "center" });
+    const chosen = grid.querySelector<HTMLElement>('[aria-pressed="true"]') ?? grid.querySelector("button");
+    chosen?.focus({ preventScroll: true });
+  }
+
   async function toggleThemes() {
     expanded = !expanded;
     if (!expanded) {

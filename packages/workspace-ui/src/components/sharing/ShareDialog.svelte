@@ -14,7 +14,8 @@
   import { isSolusApiId } from "@solus/contracts/uplink";
   import { toasts } from "../../lib/toasts";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { LINK_LIFETIME_CHOICES, customActionRows, linkExpiryValue, linkSettingsSummary, presetLinkSummary, linkPresentation, ownerLabel, personCandidates, personRows, scopeKey, scopeOf, scopeOptions, linkToCopy, toggledActions, type PersonRow, type ScopeOption } from "./lib/share-rows";
+  import { linkExpiryValue, linkSettingsSummary } from "@solus/client-core/share-link-summary";
+  import { LINK_LIFETIME_CHOICES, customActionRows, presetLinkSummary, linkPresentation, ownerLabel, personCandidates, personRows, scopeKey, scopeOf, scopeOptions, linkToCopy, toggledActions, type PersonRow, type ScopeOption } from "./lib/share-rows";
   import { publishProblemMessage } from "./lib/publish-copy";
   import { inviteField, inviteFieldNote, movedCandidate, noMatchMessage, shareDialogTitle } from "./lib/share-invite";
   import { organizationConsoleUrl } from "../settings/organization/lib/organization-settings";

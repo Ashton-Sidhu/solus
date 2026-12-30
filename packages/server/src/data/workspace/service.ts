@@ -33,7 +33,7 @@ export function createWorkspaceOperations(shares: ShareManager, runAppAction?: A
     createLink: withWorkspaceBudget((context, input) => links.create(context, input)),
     deleteLink: withWorkspaceBudget((context, linkId) => links.delete(context, linkId)),
     admitSession: withWorkspaceBudget((context, sessionId, input) => sessions.admit(context, sessionId, input)),
-    admitSessionTurn: withWorkspaceBudget((context, sessionId) => sessions.admitTurn(context, sessionId)),
+    admitSessionTurn: withWorkspaceBudget((context, sessionId, turn) => sessions.admitTurn(context, sessionId, turn)),
     listInsights: withWorkspaceBudget((context, query) => readInsightPage(context, query)),
     getInsight: withWorkspaceBudget((context, insightId) => readInsight(context, insightId)),
     listMyNotifications: withWorkspaceBudget((context, query) => notifications.list(context, query)),

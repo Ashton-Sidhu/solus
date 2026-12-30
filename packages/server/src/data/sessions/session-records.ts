@@ -36,6 +36,7 @@ import type { SessionExecution } from '@solus/contracts/session-execution'
 import { writeSessionExecution } from './session-executions'
 import { session, sessionArtifactCopies, sessionDigests, sessionExecutions } from './schema'
 import { machineSessionHome, sessionIdentityOf, type SessionHome } from './session-identity'
+import { bornState } from './session-lifecycle'
 import { stateFromColumns, viewFromColumns } from './session-state-columns'
 import { sessionTranscripts, sessionTurnDiffs } from './transcript-schema'
 
@@ -567,13 +568,14 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
     if (forkActivity && stored) throw new Error('The fork session already exists.')
     const organizationId = isAnyOrganization(scope) ? birth?.organizationId ?? machineSessionHome().organizationId : scope
     const merged = mergeRecord(stored?.record ?? null, organizationId, input, birth)
+    const born = bornState(bornSettled ? merged.lastActivityAt : null)
     const written = await db.run(sql`
       INSERT INTO ${session} (
         session_id, organization_id, created_by, publication, started_at, provider, project_path, project_remote, runner_host_id,
         title, custom_title, status, model, reasoning_effort, parent_session_id, root_session_id,
         created_at, last_activity_at, size,
         cwd, slug, is_worktree, branch, project_root, delegation_exchange_id, delegation_depth, delegation_created_at,
-        place, started_by, codebase_id, attached_folders, settled_at, settled_by
+        place, started_by, codebase_id, attached_folders, ${born.columns}
       ) VALUES (
         ${merged.sessionId}, ${merged.organizationId}, ${merged.ownerKey}, ${merged.publication}, ${now}, ${merged.provider}, ${merged.projectPath},
         ${merged.projectRemote}, ${merged.runnerHostId}, ${merged.title}, ${merged.customTitle}, ${merged.status},
@@ -583,7 +585,7 @@ async function upsertRecordNow(scope: RecordScope, input: SessionRecordUpsert, b
         ${merged.delegation?.messageId ?? null}, ${merged.delegation?.depth ?? null}, ${merged.delegation?.createdAt ?? null},
         ${merged.place}, ${merged.startedBy ? JSON.stringify(merged.startedBy) : null},
         ${merged.projectId}, ${JSON.stringify(merged.attachedFolders)},
-        ${bornSettled ? merged.lastActivityAt : null}, ${bornSettled ? 'idle' : null}
+        ${born.values}
       )
       ON CONFLICT(session_id) DO UPDATE SET
         started_at = COALESCE(session_records.started_at, excluded.started_at),

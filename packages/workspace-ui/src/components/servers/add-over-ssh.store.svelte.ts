@@ -138,6 +138,7 @@ class AddOverSshStore {
         return
     }
     if (outcome.kind === 'save-forwarded' || outcome.kind === 'forwarded-elsewhere') {
+      if (outcome.kind === 'forwarded-elsewhere' && result.status === 'forwarded') void serversStore.copySettingsTo({ id: result.host.hostId, label: result.host.label })
       this.resultMessage = outcome.message
       this.phase = 'done'
       return

@@ -17,7 +17,9 @@
     liveToolStep,
     type BackgroundWait,
   } from "./lib/activity-summary";
-  import { hasVisibleTurnBody, turnDurationMs, type Turn } from "./lib/turns";
+  import { hasVisibleTurnBody, turnDurationMs, turnStop, type Turn } from "./lib/turns";
+  import { turnStopper } from "@solus/client-core/turn-end";
+  import { presenceStore } from "../../contexts/presence/presence.store.svelte";
   import type { TurnStartKind } from "@solus/contracts/types";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { conversationIsVisible } from "./lib/conversation-visibility";
@@ -37,6 +39,7 @@
     onToggle: () => void;
     onRetry?: () => void;
     strip?: Snippet;
+    serverId?: string;
   }
 
   let {
@@ -52,11 +55,15 @@
     onToggle,
     onRetry,
     strip,
+    serverId,
   }: Props = $props();
 
   const rowState = $derived(
     live ? "live" : turn.end?.kind === "failed" ? "failed" : "done",
   );
+  const stop = $derived(live ? null : turnStop(turn));
+  const stopper = $derived(stop && turnStopper(stop, serverId ? presenceStore.currentUserId(serverId) : null));
+  const stopperName = $derived(stopper?.isYou ? "You" : stopper?.name);
   const canExpand = $derived(hasVisibleTurnBody(turn));
   const kinds = $derived(activityKinds(turn.tools));
 
@@ -174,6 +181,8 @@
   {#snippet label()}
     {#if rowState === "live"}
       <span class:activity-shimmer={!waiting}>{liveLabel}</span>
+    {:else if rowState === "done" && stop}
+      {stopperName ? `${stopperName} stopped` : "Stopped"}{duration ? " after " : stopperName ? " this response" : ""}<span class="turn-figure">{duration}</span>
     {:else if rowState === "done"}
       Worked{duration ? " for " : ""}<span class="turn-figure">{duration}</span>
     {:else}

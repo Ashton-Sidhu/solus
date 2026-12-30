@@ -17,6 +17,10 @@ export const settingsDefinitions = {
     label: "Resize image attachments",
     description: "Limit photos and screenshots to 2,000 pixels on the longest side on this device. Larger files may still shrink to fit the 10 MB upload limit.",
   },
+  "chat.fold-updates": {
+    label: "Fold background updates",
+    description: "On this device, fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.",
+  },
   "chat.turn-diff-summary": {
     label: "Show changed files after turns",
     description: "Show a diff summary after each turn.",

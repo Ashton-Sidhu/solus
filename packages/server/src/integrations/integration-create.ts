@@ -1,6 +1,7 @@
 import { integrationSlug, solusServerIdOf, type Integration, type IntegrationAuth, type IntegrationAuthChoice, type IntegrationCommandCreateRequest, type IntegrationIdleStop, type IntegrationOAuthClientInput, type IntegrationLaunch, type IntegrationProbeResult, type IntegrationProbeUndeterminedReason, type IntegrationPlaceKeys, type IntegrationUpdateRequest, type IntegrationUrlCreateRequest } from '@solus/contracts/integration-types'
 import { basename } from 'node:path'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
+import { isSameAddressOrigin } from '@solus/contracts/integrations/project-server'
 import { OAuthSignInError } from '@solus/contracts/integrations/oauth-protocol'
 import { organizationForNew, recordScopeOf, type Principal } from '../admission/principal'
 import { createLogger } from '../logger'
@@ -109,7 +110,7 @@ export interface IntegrationWritesDeps {
     removing(principal: Principal, integration: Integration): Promise<void>
   }
   gateway: Pick<IntegrationGateway, 'forget' | 'invalidate' | 'idleStopChanged'>
-  connections: Pick<IntegrationConnections, 'removeAllFor'>
+  connections: Pick<IntegrationConnections, 'removeAllFor' | 'valueNamesChanged'>
   oauth: Pick<IntegrationOAuth, 'oauthAuthAt' | 'withOwnerClient' | 'registerAhead'>
 }
 
@@ -181,7 +182,7 @@ export class IntegrationWrites {
     if (request.envNames) patch.auth = commandAuth(request.envNames)
     const integration = this.updated(existing, patch, principal)
     this.deps.gateway.forget(existing.id)
-    if (request.envNames) this.deps.connections.removeAllFor(existing)
+    if (request.envNames) this.deps.connections.valueNamesChanged(existing, integration)
     this.changed(existing)
     return integration
   }
@@ -199,7 +200,10 @@ export class IntegrationWrites {
     if (patch.hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
     const integration = this.updated(existing, patch, principal)
     if (patch.name !== undefined || patch.url !== undefined || patch.auth !== undefined) this.deps.gateway.invalidate(existing.id)
-    if (headerNamesOf(existing) !== headerNamesOf(integration)) this.deps.connections.removeAllFor(existing)
+    if (headerNamesOf(existing) !== headerNamesOf(integration)) {
+      if (isSameAddressOrigin(existing.url, integration.url)) this.deps.connections.valueNamesChanged(existing, integration)
+      else this.deps.connections.removeAllFor(existing)
+    }
     this.changed(existing)
     this.toProfile(principal, integration)
     return integration
@@ -257,6 +261,13 @@ export class IntegrationWrites {
     if (!choice && url === existing.url) return existing
     const auth = choice ? await chosenAuth(url, choice, this.deps.oauth) : await authAtNewAddress(existing, url, this.deps.oauth)
     return this.changeServer(existing, url === existing.url ? { auth } : { url, auth }, principal)
+  }
+
+  async changeProjectAddress(existing: Integration, url: string, choice: IntegrationAuthChoice | undefined, principal: Principal): Promise<Integration> {
+    const integration = await this.changeAddress(existing, url, choice, principal)
+    // A different person can edit the project, so secrets saved for one server must not go to another.
+    if (!isSameAddressOrigin(existing.url, url)) this.deps.connections.removeAllFor(existing)
+    return integration
   }
 
   private updated(existing: Integration, patch: IntegrationPatch, principal: Principal): Integration {

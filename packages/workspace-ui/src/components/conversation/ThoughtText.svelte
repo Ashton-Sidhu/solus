@@ -2,6 +2,7 @@
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
   import { assistantMarkdownOptions } from "./lib/assistant-markdown";
+  import { sessionUrlExtensions } from "./lib/markdown-extensions";
   import { settledMarkdownBlocks, splitSettledThought } from "./lib/settled-markdown";
   import FencedBlock from "./FencedBlock.svelte";
   import MarkdownLink from "./MarkdownLink.svelte";
@@ -13,7 +14,6 @@
 
   const markdownRenderers = { code: FencedBlock, codespan: CodeSpan, link: MarkdownLink, list: MarkdownList, blockquote: MarkdownBlockquote };
   const thoughtMarkdownOptions = { ...assistantMarkdownOptions, breaks: true };
-  const emptyExtensions: [] = [];
 </script>
 
 <div
@@ -22,7 +22,8 @@
 >
   {#each thoughts as thought, i (i)}
     {@const parts = splitSettledThought(thought)}
-    {@const settledBlocks = parts.settled ? settledMarkdownBlocks(parts.settled, emptyExtensions) : null}
+    {@const extensions = sessionUrlExtensions(thought)}
+    {@const settledBlocks = parts.settled ? settledMarkdownBlocks(parts.settled, extensions) : null}
     <div class="prose prose-thought response-markdown min-w-0" class:is-step={step}>
       {#if settledBlocks}
         {#each settledBlocks as block, blockIndex (blockIndex)}
@@ -33,6 +34,7 @@
               source={block.tokens}
               options={thoughtMarkdownOptions}
               renderers={markdownRenderers}
+              {extensions}
               sanitizeUrl={markdownSanitizeUrl}
             />
           {/if}
@@ -42,6 +44,7 @@
           source={parts.settled}
           options={thoughtMarkdownOptions}
           renderers={markdownRenderers}
+          {extensions}
           sanitizeUrl={markdownSanitizeUrl}
         />
       {/if}
@@ -50,6 +53,7 @@
           source={parts.tail}
           options={thoughtMarkdownOptions}
           renderers={markdownRenderers}
+          {extensions}
           sanitizeUrl={markdownSanitizeUrl}
         />
       {/if}

@@ -17,6 +17,10 @@ Playwright locator. If a reference expires, the agent needs a new snapshot.
 For a canvas or other area without individual controls, the agent can click
 or hover at a specific point.
 
+When the agent waits for text, the text can be on the page or inside a visible
+embedded frame, including a frame from another site. Waits for an element or a
+URL check only the page itself.
+
 Files must be on the browser host. When targeting a file input directly,
 the agent can use paths relative to its working directory. If the page
 already opened a file picker, the agent can supply absolute paths or cancel
@@ -176,6 +180,11 @@ has focus.
 | Shift+T | Reopen the last closed address |
 | F | Find text. Use Enter for next and Shift+Enter for previous. |
 | Shift+R | Reload without the cache |
+| = | Zoom in the page |
+| - | Zoom out the page |
+| 0 | Reset the page zoom |
+
+To control the browser from the conversation or from a separate session window, see [Control the browser panel](./keyboard-shortcuts.md#control-the-browser-panel).
 
 ## Watch the browser page of another person
 
@@ -259,7 +268,7 @@ floats over the bottom of the video. It stays while the video is paused and
 goes away during playback until you move the pointer.
 
 The control bar has Play, the time, a seek bar, speed, loop, mute, picture in
-picture, **Download**, and **Full Screen**. A narrow video shows fewer controls;
+picture, **Copy frame**, **Download**, and **Full Screen**. A narrow video shows fewer controls;
 **Full Screen** shows all of them. Hold the pointer over the seek bar to see the
 time at that point.
 
@@ -278,10 +287,17 @@ Select the video, then use these keys:
 | R | Loop on or off |
 | F | Full screen |
 | P | Picture in picture |
+| C | Copy the current frame |
 | Esc | Go back to the message field |
 
 The same control bar and keys apply to other videos in a conversation, such as
 a video attachment.
+
+**Copy frame** puts the picture you see on the clipboard as a PNG at the video's
+full size, without the control bar. You can paste it into the message field. In
+the desktop app, you can also right-click a video and select **Copy video
+frame**, which copies the frame at the size you see. **Copy frame** is not available for a video that loads from another
+site, or in a browser that opened Solus over plain HTTP from another device.
 
 ## Attach a saved capture to chat
 

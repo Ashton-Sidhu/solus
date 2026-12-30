@@ -6,6 +6,12 @@ A standalone server may download an update in advance. You decide when to instal
 
 Solus reconnects after the host restarts. If the update fails, check the reason in the host’s overview before retrying.
 
+## When an update check fails
+
+A failed check does not mean that a host is up to date. In **Settings → Hosts**, the button beside **Add machine** counts the available updates and the failed checks. Select it to see them for each host you administer, with the reason a check failed. From there you can install the updates or select **Check again**. The host’s **AI providers** page shows the same reason beside the agent. On mobile, open **Settings → Maintenance**.
+
+If Solus already knew about an update, you can still install it. Other hosts and agents update as usual.
+
 ## Update the desktop app
 
 Choose **Install updates** in desktop Settings to download the app update and update eligible connected hosts. Choose **Restart to update** to install the desktop app update. Quitting alone leaves it pending.

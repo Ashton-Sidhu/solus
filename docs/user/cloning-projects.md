@@ -1,12 +1,21 @@
 # Add a folder or a Git repository
 
-One dialog adds code in each place: **Open project** (⌘⇧O), **Add a folder** in a
-project, and the folders of a session. Type in its one field:
+On desktop and web, choose **Open project…** from the command palette to search
+known projects by name or folder path. Select a project to open its folder on
+the listed host. **Browse folders…** opens the host’s file browser, and
+**Clone repository…** opens its Git URL field. Pasting a Git URL into the project
+search carries it into the clone form. For GitHub.com repositories, the host
+looks up the description, visibility, default branch, primary language, stars,
+and last push. You can continue while the preview loads.
+
+When adding a folder to an existing project or session, you can type:
 
 - a folder name or a path, to use a folder that is on the host;
 - a Git URL from any Git host, or `owner/name` for GitHub, to clone a repository.
-  You can also paste the link of a GitHub pull request, issue, or commit: Solus
-  clones the repository of that page;
+  You can also paste a `git clone` or `gh repo clone` command, or the link of a
+  page in a GitHub, GitLab, Forgejo, or Bitbucket repository, such as a pull
+  request, a file, or the settings. Solus clones that repository. A command with
+  options or a target folder does not work: paste only its URL;
 - part of a repository name, to find one of your GitHub repositories.
 
 With an empty field, the list shows your recent folders, your newest GitHub
@@ -52,7 +61,9 @@ To remove the project, delete it on the **Projects** page. On a phone, open
 ## Make a new project
 
 Select **New project** on the Projects page, in the project picker, or in **Open
-project** (⌥N). The dialog has the same field and the same list.
+project** (⌥N). Choose **Add repository…** to enter a Git URL or GitHub
+`owner/name`. Pasting a supported clone command fills in its URL. For folders
+already on the host, select **Choose folders…**.
 
 1. Push Enter or click to choose a folder or a repository. Do it again to remove
    it. Backspace in the empty field removes the last one. To make a folder, type

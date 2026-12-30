@@ -1,13 +1,10 @@
 <script lang="ts">
   import { getWorkspaceContext } from "../../../contexts";
+  import { Button } from "../../ui/button";
 
   const workspace = getWorkspaceContext();
 </script>
 
-<button
-  type="button"
-  class="shrink-0 rounded-sm font-medium text-(--solus-accent) underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent)/40"
-  onclick={() => workspace.selectSettingsTab("policy")}
->
+<Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => workspace.selectSettingsTab("policy")}>
   Open Policy
-</button>
+</Button>

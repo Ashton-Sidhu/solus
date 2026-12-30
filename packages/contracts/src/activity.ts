@@ -31,6 +31,7 @@ export type ActivityKind =
   | { kind: 'moved_to_folder'; path: string; chat?: true }
   | { kind: 'worktree_offered'; path: string; branch?: string; resolution?: WorktreeOfferResolution }
   | { kind: 'worktree_offer_decided'; offerId: string; resolution: WorktreeOfferResolution }
+  | { kind: 'worktree_space_reclaimed'; folders: string[] }
   | { kind: 'claude_auto_fallback'; providerSessionId: string; restriction: ClaudeAutoRestriction | null }
   | { kind: 'codebase_formed'; codebaseId: string; name: string }
   | { kind: 'agent_switched'; provider: AgentId; model?: string; fromProvider?: AgentId; fromModel?: string }
@@ -111,6 +112,7 @@ export const activityKindSchema: z.ZodType<ActivityKind> = z.discriminatedUnion(
   z.object({ kind: z.literal('moved_to_folder'), path: z.string(), chat: z.literal(true).optional() }),
   z.object({ kind: z.literal('worktree_offered'), path: z.string(), branch: z.string().optional() }),
   z.object({ kind: z.literal('worktree_offer_decided'), offerId: z.string(), resolution: worktreeOfferResolutionSchema }),
+  z.object({ kind: z.literal('worktree_space_reclaimed'), folders: z.string().array() }),
   z.object({ kind: z.literal('claude_auto_fallback'), providerSessionId: z.string(), restriction: claudeAutoRestrictionSchema.nullable() }),
   z.object({ kind: z.literal('codebase_formed'), codebaseId: z.string(), name: z.string() }),
   z.object({ kind: z.literal('agent_switched'), provider: agentIdSchema, model: z.string().optional(), fromProvider: agentIdSchema.optional(), fromModel: z.string().optional() }),

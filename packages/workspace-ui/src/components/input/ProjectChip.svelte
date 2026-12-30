@@ -30,7 +30,7 @@
   import { Button } from "../ui/button";
   import ProjectRowAction from "../ui/ProjectRowAction.svelte";
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
-  import { MenuSearch } from "../ui/menu";
+  import ProjectPickerMenu from "./ProjectPickerMenu.svelte";
   import { matchesSearch } from "../../lib/search-match";
   import {
     folderChipOptions,
@@ -300,19 +300,9 @@
       </TooltipUI.Root>
     {/snippet}
   </Popover.Trigger>
-  <Popover.Content
-    data-solus-ui
-    customAnchor={anchor ?? triggerEl}
-    side={anchor ? anchorSide : onAllProjects ? "bottom" : "top"}
-    align="start"
-    sideOffset={6}
-    collisionPadding={8}
-    onCloseAutoFocus={handleCloseAutoFocus}
-    class="menu-surface z-[10002] {onAllProjects ? 'w-[min(32rem,calc(100vw-2rem))]' : 'w-[288px]'} gap-0 rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome lg:text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0 [&_.menu-row]:text-workspace-chrome [&_[data-slot=command-input]]:text-workspace-chrome"
-  >
-    <Command.Root bind:ref={commandEl} shouldFilter={false}>
-      <MenuSearch bind:value={query} placeholder="Search projects" />
-      <Command.List class="max-h-[256px] overflow-y-auto p-1.5">
+  <ProjectPickerMenu bind:ref={commandEl} bind:query wide={!!onAllProjects}
+    customAnchor={anchor ?? triggerEl} side={anchor ? anchorSide : onAllProjects ? "bottom" : "top"}
+    onCloseAutoFocus={handleCloseAutoFocus}>
         <Command.Empty
           class="px-2.5 py-3 text-center text-xs text-(--solus-text-tertiary)"
         >
@@ -419,7 +409,5 @@
           </Command.Item>
         {/if}
         {/if}
-      </Command.List>
-    </Command.Root>
-  </Popover.Content>
+  </ProjectPickerMenu>
 </Popover.Root>

@@ -14,13 +14,15 @@
   import { serverConnections } from "@solus/client-core/server-connections";
   import { readSessionMeta } from "@solus/client-core/session-meta";
   import { getAgentContext, getWorkspaceContext, hosts, runtime, serversStore } from "../../contexts";
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
   import { useKeybinding, useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { projectDirLabel } from "../../lib/paths";
   import { toasts } from "../../lib/toasts";
   import { Textarea } from "../ui/textarea";
   import { SubPageCrumbLine } from "../ui/list-page";
-  import * as DropdownMenu from "../ui/dropdown-menu";
+  import HostCombobox from "../servers/HostCombobox.svelte";
+  import { hostOptionOf } from "../servers/lib/host-options";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
   import AutomationBuilder from "./AutomationBuilder.svelte";
 
@@ -178,24 +180,22 @@
                 <Folder size={16} class="shrink-0" /><span class="max-w-40 truncate">{projectDirLabel(cwd)}</span><ChevronDown size={13} />
               </button>
               {#if machines.length > 1 || !machine}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <button {...props} type="button" disabled={!!pending || !machines.length} aria-label="Choose machine"
-                        class="flex max-w-40 cursor-pointer items-center gap-1 rounded-lg px-1 py-1.5 text-(--solus-text-secondary) hover:bg-[var(--wash-2)]">
-                        <span class="truncate">{machine?.label ?? (machines.length ? "Choose machine" : "No machine connected")}</span>
-                        <ChevronDown size={13} class="shrink-0" />
-                      </button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="start">
-                    {#each machines as host (host.id)}
-                      <DropdownMenu.Item onSelect={() => { if (serverId !== host.id) cwd = NEW_CHAT_DIRECTORY; serverId = host.id; }}>
-                        {host.label}
-                      </DropdownMenu.Item>
-                    {/each}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
+                <HostCombobox
+                  label="Choose machine"
+                  align="start"
+                  options={hostDisplay.rows(machines, (host) => host.id).map((host) => hostOptionOf(host, serversStore))}
+                  selected={machine ? [machine.id] : []}
+                  canPin
+                  onSelect={(id) => { if (serverId !== id) cwd = NEW_CHAT_DIRECTORY; serverId = id; }}
+                >
+                  {#snippet trigger({ props })}
+                    <button {...props} type="button" disabled={!!pending || !machines.length} aria-label="Choose machine"
+                      class="flex max-w-40 cursor-pointer items-center gap-1 overflow-hidden rounded-lg px-1 py-1.5 text-(--solus-text-secondary) hover:bg-[var(--wash-2)]">
+                      <span class="truncate">{machine?.label ?? (machines.length ? "Choose machine" : "No machine connected")}</span>
+                      <ChevronDown size={13} class="shrink-0" />
+                    </button>
+                  {/snippet}
+                </HostCombobox>
               {/if}
               <button type="button" class="ml-auto flex h-[31px] cursor-pointer items-center gap-2 rounded-lg bg-foreground px-2.5 font-medium text-background disabled:cursor-default disabled:bg-[var(--wash-3)] disabled:text-muted-foreground"
                 disabled={!machine || !description.trim() || !!pending} onclick={submitDescription}>

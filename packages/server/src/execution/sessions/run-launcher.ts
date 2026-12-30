@@ -23,9 +23,9 @@ import { composeHandoffSeed } from '../agents/session-handoff'
 import { buildSystemPrompt } from '../agents/system-hint'
 import { portableSessionPathNote } from '../agents/runtime-instructions'
 import { workingTaskOfSession } from '../../data/tasks/task-sessions'
-import { SessionShelf } from '../../data/sessions/session-states'
+import { recordSessionPrompt } from '../../data/sessions/session-states'
 import { getSessionRecord, organizationOfSession, sessionIsOrganizationWork } from '../../data/sessions/session-records'
-import { workspaceToolContext } from '../../data/workspace/tool-context'
+import { sessionListContext } from '../../data/workspace/tool-context'
 import { DEFAULT_EXECUTION_PREFERENCES } from '@solus/contracts/settings'
 import { ANY_ORGANIZATION, INTERNAL_PRINCIPAL, isHostAdmin, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
 import { clearForeignTaskSnapshot } from '../../data/tasks/foreign-tasks'
@@ -40,10 +40,12 @@ import { gitCheckoutFromState, isSessionBusyStatus, projectScopeOf } from '@solu
 import { annotateDispatch, dispatchStep, dispatchStepSync } from '../observability/session-emitter'
 import { shareTurnTranscripts } from '../seats/member-transcripts'
 import { SeatRequiredError } from '../seats/seat-manager'
+import { failureOfRunError } from '../agents/turn-failure'
 import { HOST_ACTOR, ownerKeyOf, type Actor } from '../../admission/actor'
 import { skillRequest, withSkillInstructions } from '../../integrations/integration-skills'
 import { integrationToolbox } from '../../integrations/integration-tools'
 import { appOperationAgentTools } from '../agents/tools/app-tools'
+import type { AgentTool } from '../agents/tools/agent-tool'
 import { withActorScope } from '../seats/acting-identity'
 import { AGENT_SETUP_STEP, PROJECT_COPY_STEP_LABEL, PROJECT_SETUP_SCRIPT_STEP, SESSION_SYNC_SETUP_STEP, WORKTREE_SETUP_STEPS, worktreeSetupCardId } from '@solus/contracts/setup-card'
 import { GithubConnectionRequiredError } from '../../providers/github/connection-required'
@@ -228,7 +230,11 @@ export class RunLauncher {
         || this.rt.activeSessions.get(request.sessionId) !== session || session.agentSessionId !== agentSessionId
         || !this.rt.scheduler.canSteerAutomation(request, session)) return null
     }
-    const handle = await backend.steerSession(agentSessionId, request.automationId ? { ...input, requireReady: true } : input)
+    const handle = await backend.steerSession(agentSessionId, {
+      ...input,
+      requireReady: !!request.automationId,
+      confirmReceipt: !!request.reportExchangeIds?.length,
+    })
     if (!handle) return null
     if (request.reportExchangeIds?.length) this.rt.orchestration?.reportsAccepted(request.reportExchangeIds)
     const steeredIds = request.exchangeIds?.splice(0) ?? []
@@ -1075,8 +1081,9 @@ export class RunLauncher {
     this.rt.statuses.refresh(sessionId, true)
     this.rt.publish(sessionId, { type: 'provider_startup', startup: { provider, phase: 'starting' } })
     this.rt.statuses.notifyActiveWork()
-    await new SessionShelf(sessionId).recordPrompt(request.actor ? ownerKeyOf(request.actor) : null, Date.now(), isPullRequestMergeWake(options))
-    void admitTurnAtHome(sessionId)
+    const followsEndedPullRequest = isPullRequestMergeWake(options)
+    await recordSessionPrompt(sessionId, request.actor ? ownerKeyOf(request.actor) : null, { followsEndedPullRequest })
+    void admitTurnAtHome(sessionId, followsEndedPullRequest)
 
     if (pendingHandoff && !options.issueId) {
       const existingTask = await dispatchStep('task_lookup', {
@@ -1181,13 +1188,18 @@ export class RunLauncher {
           return { runProject, toolbox }
         }),
       ])
-      const { runProject, toolbox: { tools: connectedTools, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
+      const { runProject, toolbox: { tools: connectedTools, toolChanges, instructions: integrationInstructions, cliSkip } } = projectAndIntegrations
       const runTools = resources?.tools ?? []
-      const runToolNames = new Set(runTools.map((tool) => tool.name))
-      const integrationTools = [...runTools, ...connectedTools.filter((tool) => !runToolNames.has(tool.name))]
       const solusTools = isServiceTurn ? serviceRunTools(request.tools) : request.tools
       const agentPrompt = await withOfficeText(await withNotebookJsonOutputs(withSkillInstructions(providerPrompt, projectAndIntegrations.toolbox.skill), promptFiles), promptFiles)
-      const appTools = isServiceTurn ? [] : await appOperationAgentTools(actor, new Set([...solusTools, ...integrationTools].map((tool) => tool.name)))
+      const appTools = isServiceTurn ? [] : await appOperationAgentTools(actor, new Set([...solusTools, ...runTools, ...connectedTools].map((tool) => tool.name)))
+      const otherToolNames = new Set([...solusTools, ...runTools, ...appTools].map((tool) => tool.name))
+      const toolsWith = (connected: AgentTool[]) => credentialScopedAgentTools([
+        ...solusTools,
+        ...runTools,
+        ...connected.filter((tool) => !otherToolNames.has(tool.name)),
+        ...appTools,
+      ], request.actor)
       if (this.rt.isShuttingDown) throw new Error('Interrupted')
       turn.signal.throwIfAborted()
       releaseLaunch()
@@ -1221,11 +1233,8 @@ export class RunLauncher {
         approvalProject: provider === 'codex' && runProject && !runProject.deletedAt && isHostAdmin(actor.principal)
           ? { id: runProject.id, name: runProject.name, tools: new Set(request.tools.map((tool) => tool.name)) }
           : undefined,
-        tools: credentialScopedAgentTools([
-          ...solusTools,
-          ...integrationTools,
-          ...appTools,
-        ], request.actor),
+        tools: toolsWith(connectedTools),
+        toolChanges: toolChanges && { watch: (changed) => toolChanges.watch((connected) => changed(toolsWith(connected))) },
         model: effectiveInput.model,
         reasoningEffort: effectiveInput.reasoningEffort,
         permissionMode: effectiveInput.permissionMode,
@@ -1272,6 +1281,7 @@ export class RunLauncher {
       }
     } catch (err) {
       this.rt.activeRunRequests.delete(sessionId)
+      turn.failure = failureOfRunError(err instanceof Error ? err : new Error(String(err)))
       if (!turn.signal.aborted) this.rt.statuses.endTurn(sessionId, 'failed', turn)
       this.rt.activeSessions.delete(sessionId)
       if (err instanceof SeatRequiredError && request.servedQueueId) {
@@ -1290,10 +1300,10 @@ function hasSameAgentSettings(input: SessionRunInput, active: SessionRunInput | 
   return !!active && input.model === active.model && input.reasoningEffort === active.reasoningEffort && input.permissionMode === active.permissionMode
 }
 
-async function admitTurnAtHome(sessionId: string): Promise<void> {
-  const home = await workspaceToolContext(sessionId, INTERNAL_PRINCIPAL).catch(() => null)
+async function admitTurnAtHome(sessionId: string, followsEndedPullRequest: boolean): Promise<void> {
+  const home = await sessionListContext(sessionId, INTERNAL_PRINCIPAL).catch(() => null)
   if (!home?.remote) return
-  await home.operations.admitSessionTurn(home.context, sessionId).catch((error) => {
+  await home.operations.admitSessionTurn(home.context, sessionId, followsEndedPullRequest ? { wake: 'pull-request-ended' } : {}).catch((error) => {
     log.warn('session_turn_admission_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
   })
 }

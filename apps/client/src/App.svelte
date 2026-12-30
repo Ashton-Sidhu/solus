@@ -3,7 +3,7 @@
   import LazyDialog from "@solus/workspace-ui/components/pickers/LazyDialog.svelte";
   import Onboarding from "@solus/workspace-ui/components/onboarding/Onboarding.svelte";
   import LoadingCover from "@solus/workspace-ui/components/onboarding/LoadingCover.svelte";
-  import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
+  import { checkHostUpdates } from "@solus/workspace-ui/contexts/updates/check-all-updates";
   import { onMount, untrack } from "svelte";
   import SessionPrompts from "@solus/workspace-ui/components/session/SessionPrompts.svelte";
   import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
@@ -67,6 +67,8 @@
   import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
   import { activeSessionShareTarget, connectRequestStore, listenForProjectDirectory, logShareDialog, presenceStore, foldersStore, seatsStore, sharesStore, uplinkStore } from "@solus/workspace-ui/contexts";
   import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
+  import { installThemeShortcuts } from "@solus/workspace-ui/components/settings/lib/theme-commands";
+  import { installBrowserShortcuts } from "@solus/workspace-ui/components/browser/lib/page-shortcuts";
   import { ReviewPrPalette, requestPrReview, type PaletteGitTarget } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
   import { createWebAttachments } from "./components/input/lib/attachments";
   import { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
@@ -298,7 +300,7 @@
   installGlobalDispatcher(keybindings, () => settings.keybindings);
 
   useKeybinding("global.select-project", () => {
-    projectPicker.startOpenProject({ tabId: composerSourceId });
+    projectPicker.startOpenProject({ tabId: composerSourceId, source: "palette" });
   });
   useKeybinding("global.open-host-project", () => {
     projectPicker.startOpenProject({ tabId: composerSourceId, source: "local" });
@@ -392,6 +394,8 @@
   useKeybinding("global.toggle-workspace", () => session.toggleFolio("keybinding"));
   useKeybinding("global.toggle-notifications", () => session.toggleNotifications("keybinding"));
   useKeybinding("global.toggle-projects", () => session.toggleProjects("keybinding"));
+  installBrowserShortcuts(session);
+  installThemeShortcuts(session);
   useKeybinding("global.focus-input", () => requestInputFocus());
   useKeybinding("global.toggle-worktree", () =>
     session.toggleWorktreeMode(session.focusedSourceId ?? undefined, "keybinding"),
@@ -402,7 +406,7 @@
   });
   useKeybinding("global.command-palette", () => openCommandPalette());
 
-  useKeybinding("global.check-for-updates", () => void hostUpdatesStore.checkAll());
+  useKeybinding("global.check-for-updates", () => void checkHostUpdates());
   const shareTarget = $derived(activeSessionShareTarget(session));
   useKeybinding("global.copy-pane-target", () => void copyPaneTarget(session));
   useKeybinding("global.share", () => { if (shareTarget) sharesStore.open(shareTarget); });

@@ -9,16 +9,19 @@ export function useDraftPreflight(getDraft: () => SessionDraft | null | undefine
   const session = getWorkspaceContext()
   const theme = getSettingsContext()
 
+  const identityOf = (draft: SessionDraft) =>
+    `${session.lifecycle.pluginCommandsRevision}\0${draftPluginCommandIdentity(draft.run, theme.activeAgent)}`
+
   const commandIdentity = $derived.by(() => {
     const current = getDraft()
-    return current ? draftPluginCommandIdentity(current.run, theme.activeAgent) : null
+    return current ? identityOf(current) : null
   })
   let loadedCommands = $state<{ identity: string; commands: PluginCommandsResult } | null>(null)
   let requestedIdentity: string | null = null
 
   function readPluginCommands(identity: string): void {
     const current = getDraft()
-    if (!current || draftPluginCommandIdentity(current.run, theme.activeAgent) !== identity) return
+    if (!current || identityOf(current) !== identity) return
     const scope = draftPluginCommandScope(
       current.run,
       theme.activeAgent,

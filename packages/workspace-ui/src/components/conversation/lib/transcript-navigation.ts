@@ -27,7 +27,7 @@ export async function revealTranscriptMatch(options: {
   if (!turnId) return false
   const turn = options.turns.find((candidate) => candidate.id === turnId)
   if (turn && !turn.live && turn.body.some((item) => 'message' in item
-    ? item.message.id === match.messageId
+    ? item.message.id === match.messageId && !(item.kind === 'assistant' && turn.visibleWhenCollapsed.includes(item))
     : item.messages.some((message) => message.id === match.messageId))) {
     options.expand(turn)
     await tick()

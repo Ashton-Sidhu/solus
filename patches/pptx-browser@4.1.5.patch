@@ -1,0 +1,87 @@
+diff --git a/src/index.js b/src/index.js
+index eddc206af12a1fbf1204a3509199bf0d8b12dc73..adc26be7604f54473f6eba78ac4933982e76d078 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -89,7 +89,12 @@ export default class PptxRenderer {
+     }
+ 
+     onProgress(0.05, 'Decompressing…');
+-    this._files = await readZip(buf);
++    return this.loadFiles(await readZip(buf), onProgress);
++  }
++
++  async loadFiles(files, onProgress = () => {}, localFontsOnly = false) {
++    this._files = files;
++    this.localFontsOnly = localFontsOnly;
+ 
+     // ── presentation.xml ─────────────────────────────────────────────────
+     onProgress(0.1, 'Parsing presentation…');
+@@ -153,7 +158,6 @@ export default class PptxRenderer {
+         this.masterDoc    = parseXml(masterXml);
+         this.masterRels   = await getRels(this._files, masterRel.fullPath);
+         this.masterImages = await loadImages(this._files, this.masterRels);
+-        this._trackBlobs(this.masterImages);
+         const clrMap = parseClrMap(this.masterDoc);
+         this.themeColors = buildThemeColors(this.themeData, clrMap);
+       }
+@@ -183,7 +187,6 @@ export default class PptxRenderer {
+     const slideDoc    = parseXml(slideXml);
+     const slideRels   = await getRels(this._files, slidePath);
+     const slideImages = await loadImages(this._files, slideRels);
+-    this._trackBlobs(slideImages);
+ 
+     // Layout
+     let layoutDoc = null, layoutRels = {}, layoutImages = {};
+@@ -194,7 +197,6 @@ export default class PptxRenderer {
+         layoutDoc    = parseXml(layoutXml);
+         layoutRels   = await getRels(this._files, layoutRel.fullPath);
+         layoutImages = await loadImages(this._files, layoutRels);
+-        this._trackBlobs(layoutImages);
+       }
+     }
+ 
+@@ -203,7 +205,7 @@ export default class PptxRenderer {
+ 
+     // Load Google Font substitutes for MS fonts used in this slide
+     const usedFonts = collectUsedFonts([slideDoc, layoutDoc, this.masterDoc]);
+-    await loadGoogleFontsFor(usedFonts, this.themeData);
++    if (!this.localFontsOnly) await loadGoogleFontsFor(usedFonts, this.themeData);
+ 
+     // Canvas setup
+     const scale  = width / this.slideSize.cx;
+diff --git a/src/render.js b/src/render.js
+index 8d0e215b7823cb7fa8ae1c0b6f2d5d6e8dd6bdac..fabcc6efdff6e60c66d6959471ef3d0c0c2b2064 100644
+--- a/src/render.js
++++ b/src/render.js
+@@ -303,6 +303,7 @@ export async function loadImages(files, rels) {
+         image.onerror = () => resolve(null);
+         image.src = url;
+       });
++      URL.revokeObjectURL(url);
+       cache[rId] = img;
+     } catch(e) {}
+   }
+@@ -597,13 +598,13 @@ export async function renderTextBody(ctx, txBody, bx, by, bw, bh, scale, themeCo
+     const indent = attrInt(pPr, 'indent', 0) * scale;
+ 
+     // ── Bullet / list marker ─────────────────────────────────────────────────
++    const defRPr = g1(pPr, 'defRPr');
+     const bullet = pPr ? parseBullet(pPr, defRPr, themeColors, themeData) : null;
+ 
+     // Spacing
+     const spcBef = g1(pPr, 'spcBef');
+     const spcAft = g1(pPr, 'spcAft');
+     const lnSpc = g1(pPr, 'lnSpc');
+-    const defRPr = g1(pPr, 'defRPr');
+ 
+     // Default font size: lstStyle (lowest) → pPr defRPr (higher) → run rPr (highest)
+     let paraDefSz = defaultFontSz;
+@@ -869,7 +870,7 @@ export async function renderTextBody(ctx, txBody, bx, by, bw, bh, scale, themeCo
+       // ── Draw each run ──────────────────────────────────────────────────────
+       for (const run of runs) {
+         const c = run.color;
+-        ctx.fillStyle = c ? colorToCss(c) : '#000000';
++        ctx.fillStyle = c || '#000000';
+ 
+         // Superscript / subscript: smaller font + vertical offset
+         let drawY = baseline;

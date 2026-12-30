@@ -6,7 +6,7 @@ import { chmod, mkdir, mkdtemp, open, readFile, readdir, rename, rm, writeFile }
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { SetupAgent } from '@solus/contracts/types'
-import type { ProviderInstallation, ProviderUpdateOperation, ProviderUpdateStatus } from '@solus/contracts/host-update-types'
+import { updateCheckError, type ProviderInstallation, type ProviderUpdateOperation, type ProviderUpdateStatus } from '@solus/contracts/host-update-types'
 import { AgentExecutable, agentExecutables, findOnPath, getCliPath, hostCliEnv, startableCommand, warmCliPath, type AgentSelection } from '../cli-env'
 import type { CodexReleaseUpdate } from '../execution/agents/codex/codex-process-update'
 import { createLogger } from '../logger'
@@ -132,6 +132,7 @@ export class AgentSoftware extends EventEmitter {
     const revision = this.revision
     const previous = this.status.check
     const latestVersion = 'latestVersion' in previous ? previous.latestVersion : null
+    let current: string | null = null
     this.status.check = { kind: 'checking' }
     try {
       if (this.agent === 'agy') await probeAntigravityPath(this.existingBinary)
@@ -139,7 +140,7 @@ export class AgentSoftware extends EventEmitter {
       this.status.installation = installation
       if (installation.path !== previousPath) this.status.installedVersion = null
       this.changed()
-      const current = installation.path ? await (this.options.version ?? readExecutableVersion)(installation.path) : null
+      current = installation.path ? await (this.options.version ?? readExecutableVersion)(installation.path) : null
       if (revision !== this.revision) return
       this.status.installedVersion = current
       if (!current && installation.path) throw new Error('The selected agent executable is unavailable.')
@@ -152,7 +153,10 @@ export class AgentSoftware extends EventEmitter {
     } catch (error) {
       if (revision !== this.revision) return
       const message = error instanceof Error ? error.message : String(error)
-      this.status.check = { kind: 'error', message, latestVersion, checkedAt: this.now }
+      const known = current && latestVersion ? checkResult(current, latestVersion, this.now) : null
+      this.status.check = known?.kind === 'available'
+        ? { ...known, checkError: message }
+        : { kind: 'error', message, latestVersion, checkedAt: this.now }
       log.warn('host_update_check_failed', { target: this.agent, error: message })
     }
     this.changed()
@@ -160,7 +164,7 @@ export class AgentSoftware extends EventEmitter {
 
   private updateAutomatically(): void {
     const installation = this.status.installation
-    if (this.installing || this.status.check.kind !== 'available' || !installation?.managed || !installation.automatic || this.options.canInstall?.() === false) return
+    if (this.installing || this.status.check.kind !== 'available' || updateCheckError(this.status.check) || !installation?.managed || !installation.automatic || this.options.canInstall?.() === false) return
     if (this.now - this.lastAutomaticAttempt < 4 * 60 * 60 * 1000) return
     this.lastAutomaticAttempt = this.now
     void this.install(this.agent === 'agy' ? 'native' : undefined).catch((error) => { log.warn('provider_auto_update_failed', { agent: this.agent, error: error instanceof Error ? error.message : String(error) }) })

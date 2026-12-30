@@ -6,6 +6,7 @@
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { useKeybinding } from "../../../lib/keybindings/use-keybinding.svelte";
   import { messageTimestampClock } from "../../../lib/shared-clock";
+  import { downloadWithFeedback } from "../../../lib/download-feedback";
   import { copyText, toasts } from "../../../lib/toasts";
   import { formatFileSize } from "../../files/lib/non-text-file";
   import { Button } from "../../ui/button";
@@ -155,13 +156,8 @@
   async function download(file: AppFileView) {
     if (busyFileId) return;
     busyFileId = file.id;
-    try {
-      await downloadFile(hostCall(), file);
-    } catch (cause) {
-      toasts.error("The file was not downloaded", { description: cause instanceof Error ? cause.message : String(cause) });
-    } finally {
-      busyFileId = null;
-    }
+    await downloadWithFeedback(file.name, () => downloadFile(hostCall(), file));
+    busyFileId = null;
   }
 
   async function copyId(file: AppFileView) {

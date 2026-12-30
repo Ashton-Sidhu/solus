@@ -229,6 +229,9 @@ function isAfterWatermark(remark: Pick<WatchRemark, 'id' | 'at'>, state: RemarkW
 const LIST_LIMIT = 10
 const EXCERPT_LENGTH = 200
 
+export const PULL_REQUEST_ENDED_NOTE =
+  'If your reply asks the user a question or leaves work unfinished, call solus_session_organize with action unsettle before you reply. Otherwise the ended pull request can settle this session when your turn ends, and the user can miss your reply. If nothing is left, let it settle.'
+
 export function wakeText(
   pullRequest: Pick<PullRequest, 'number' | 'url' | 'headSha'>,
   news: WatchNews[],
@@ -243,9 +246,9 @@ export function wakeText(
   lines.push('')
   if (end === 'merged') {
     lines.push('- The pull request merged. Solus stopped watching it.')
-    lines.push('Report the merge and any remaining work to the user.')
+    lines.push('Report the merge and any remaining work to the user.', PULL_REQUEST_ENDED_NOTE)
   } else if (end === 'closed') {
-    lines.push('The pull request was closed, so Solus stopped watching it. If it is reopened, call watch_pull_request to watch it again.')
+    lines.push('The pull request was closed, so Solus stopped watching it. If it is reopened, call watch_pull_request to watch it again.', PULL_REQUEST_ENDED_NOTE)
   } else if (end === 'remark-limit') {
     lines.push(`Solus stopped watching after ${REMARK_ONLY_WAKE_LIMIT} updates in a row that were only comments. Act on these, then call watch_pull_request to watch it again if you still need to.`)
   } else {

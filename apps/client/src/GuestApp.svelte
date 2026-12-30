@@ -12,7 +12,7 @@
   import * as Empty from '@solus/workspace-ui/components/ui/empty';
   import SessionPrompts from '@solus/workspace-ui/components/session/SessionPrompts.svelte';
   import WorkPane from '@solus/workspace-ui/components/work/WorkPane.svelte';
-  import TranscriptContextMenu from './shell/desktop/TranscriptContextMenu.svelte';
+  import SelectionContextMenu from '@solus/workspace-ui/components/conversation/SelectionContextMenu.svelte';
   import WebDesktopLayout from './shell/desktop/WebDesktopLayout.svelte';
   import { GuestShell } from './shell/guest-shell.svelte';
   import { guestBoot, type GuestShare } from './lib/guest-boot.svelte';
@@ -66,7 +66,7 @@
   >
     <main class="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="guest-main">
       {#if sharedSessionId}
-        <TranscriptContextMenu guest readOnly={!!readOnlyReason} />
+        <SelectionContextMenu readOnly={!!readOnlyReason} />
         <WebDesktopLayout onAttachFile={attachFile} {readOnlyReason} />
       {:else if activeWork}
         <WorkPane params={activeWork.params} paneId={activeWork.paneId} />

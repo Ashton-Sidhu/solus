@@ -42,6 +42,8 @@ import { hostKey, splitHostKey } from '@solus/client-core/host-key'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hosts } from '../hosts/hosts.svelte'
+import { downloadWithFeedback } from '../../lib/download-feedback'
+import { saveSignedUrl, signedFileUrl } from '../../lib/signed-file-download'
 import { toasts } from '../../lib/toasts'
 
 
@@ -76,6 +78,7 @@ export class BrowserStore {
   targetsByServer = new SvelteMap<string, BrowserDiscoveredTarget[]>()
   activeKey = $state<string | null>(null)
   loadingTargets = $state(false)
+  isAddressRequested = $state(false)
   private queuedViewports = new Map<string, BrowserViewportRequest>()
   private applyingViewports = new Set<string>()
   private pageLoadVersions = new Map<string, number>()
@@ -195,15 +198,10 @@ export class BrowserStore {
 
   async saveDownload(key: string, download: BrowserDownload): Promise<void> {
     const { serverId } = splitHostKey(key)
-    try {
+    await downloadWithFeedback(download.fileName, async () => {
       const signed = await serverConnections.apiFor(serverId).assetCreateUrl(undefined, { assetId: download.assetId, name: download.fileName })
-      const link = document.createElement('a')
-      link.href = new URL(signed.relativeUrl, serverConnections.httpOriginFor(serverId)).toString()
-      link.download = download.fileName
-      link.click()
-    } catch (error) {
-      toasts.error("Couldn't save the download", { description: error instanceof Error ? error.message : undefined })
-    }
+      return saveSignedUrl(signedFileUrl(signed.relativeUrl, serverConnections.httpOriginFor(serverId)).href, download.fileName)
+    })
   }
 
   setZoom(key: string, zoomFactor: number): Promise<void> {

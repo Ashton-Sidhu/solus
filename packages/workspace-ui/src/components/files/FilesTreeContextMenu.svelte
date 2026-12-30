@@ -27,6 +27,7 @@
     onOpen: (action: FileOpenAction) => void;
     onOpenInNewTab?: () => void;
     onCopyFile?: () => void;
+    saveLabel?: string;
     onSave?: () => void;
     canWrite: boolean;
     onCreate: (kind: FileTreeEntryKind) => void;
@@ -35,7 +36,7 @@
     onClose: () => void;
   }
 
-  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onOpenInNewTab, onCopyFile, onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
+  let { x, y, name, openRoute, absolutePath, copyPath, isFolder, onOpen, onOpenInNewTab, onCopyFile, saveLabel = "Save file", onSave, canWrite, onCreate, onRename, onDelete, onClose }: Props = $props();
 
   function select(action: () => void) {
     action();
@@ -72,7 +73,7 @@
     {#if onSave}
       <ContextMenu.Item onSelect={() => select(onSave)}>
         <DownloadIcon />
-        Save file
+        {saveLabel}
       </ContextMenu.Item>
     {/if}
     {#if onCopyFile}

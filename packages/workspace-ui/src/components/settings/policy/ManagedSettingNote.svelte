@@ -14,6 +14,6 @@
         <span>{line}</span>
       </p>
     {/each}
-    <p class="pl-5"><OpenPolicyLink /></p>
+    <div class="pt-1.5 pl-5"><OpenPolicyLink /></div>
   </div>
 {/if}

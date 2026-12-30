@@ -3,7 +3,7 @@ import type {
   WorkspaceAdmitSession, WorkspaceCreateLink, WorkspaceCreateWork, WorkspaceInsightDetail, WorkspaceInsightPage, WorkspaceInsightQuery, WorkspaceLink,
   WorkspaceNotification, WorkspaceNotificationCount, WorkspaceNotificationDetail, WorkspaceNotificationPage, WorkspaceNotificationQuery,
   WorkspacePageQuery, WorkspaceRequestWorkReview, WorkspaceRunNotificationAction, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery,
-  WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage,
+  WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceSessionTurn, WorkspaceTranscriptPage,
   WorkspaceUpdateNotification, WorkspaceUpdateSession, WorkspaceUpdateWork, WorkspaceWork, WorkspaceWorkPage, WorkspaceWorkQuery, WorkspaceWorkReview,
   WorkspaceWorkSearchPage, WorkspaceWorkSearchQuery,
 } from '@solus/contracts/solus-api'
@@ -30,7 +30,7 @@ export interface WorkspaceOperations {
   createLink(context: WorkspaceRequestContext, input: WorkspaceCreateLink): Promise<WorkspaceLink>
   deleteLink(context: WorkspaceRequestContext, linkId: string): Promise<void>
   admitSession(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceAdmitSession): Promise<WorkspaceSessionAdmission>
-  admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
+  admitSessionTurn(context: WorkspaceRequestContext, sessionId: string, turn: WorkspaceSessionTurn): Promise<void>
   listInsights(context: WorkspaceRequestContext, query: WorkspaceInsightQuery): Promise<WorkspaceInsightPage>
   getInsight(context: WorkspaceRequestContext, insightId: string): Promise<WorkspaceInsightDetail>
   listMyNotifications(context: WorkspaceRequestContext, query: WorkspaceNotificationQuery): Promise<WorkspaceNotificationPage>

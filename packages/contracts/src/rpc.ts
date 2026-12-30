@@ -43,8 +43,27 @@ export interface SessionAttachmentUrlRequest {
 
 export interface AssetCreateUrlResult {
   imageDimensions?: { width: number; height: number }
+  /** Changes when the file changes. The URL changes on every request, so a client cache is keyed by this. */
+  revision?: string
   relativeUrl: string
   expiresAt: number
+}
+
+export interface ProjectFilesArchiveRequest {
+  /** Paths relative to the checkout. A folder ends in "/" and stands for every file that the Files tree lists in it. */
+  paths: string[]
+  cwd?: string
+}
+
+export interface ProjectFilesArchiveResult {
+  relativeUrl: string
+  expiresAt: number
+  name: string
+  fileCount: number
+  /** Files the host could not read. The archive holds the rest. */
+  skipped: string[]
+  /** The checkout has more files than the host lists, so a folder in the archive can lack some. */
+  isTruncated: boolean
 }
 
 export interface AssetFindUrlRequest {
@@ -170,6 +189,7 @@ export const RPC_INVOKE_METHODS = [
   'mutateHostPath',
   'readProjectFile',
   'listProjectFiles',
+  'projectFilesArchive',
   'mutateProjectFile',
   'writeFile',
   'updateAgentFiles',
@@ -359,6 +379,7 @@ export const RPC_INVOKE_METHODS = [
   'shareGet',
   'shareSet',
   'shareSetLink',
+  'shareSessionLinks',
   'shareLinkOrigin',
   'claudeAutoModeRestriction',
   'providerInstanceStatus',
@@ -423,7 +444,6 @@ export const RPC_INVOKE_METHODS = [
   'personalSettingsGet',
   'personalSettingsPatch',
   'personalSettingsChanged',
-  'personalSettingsSyncSet',
   'presenceSnapshot',
   'presenceSetFocus',
   'presenceSetComposing',
@@ -450,6 +470,7 @@ export const RPC_INVOKE_METHODS = [
   'discoverServers',
   'setProjectsBaseDirectory',
   'setupInstallAgentCli',
+  'setupGithubClonePreview',
   'setupListGithubRepos',
   'setupCloneProject',
   'setupAdoptProject',

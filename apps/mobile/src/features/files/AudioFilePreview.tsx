@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { formatAudioTime } from "@solus/client-core/tool-audio";
 import { useAudioPlayerStatus } from "expo-audio";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -7,11 +8,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
 import { createAudioPlaybackSession } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
-
-function timestamp(seconds: number) {
-  const value = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
-}
 
 export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
   const player = usePlaybackAudioPlayer(props.uri);
@@ -42,7 +38,7 @@ export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
   return (
     <View className="flex-1 items-center justify-center gap-5 p-6">
       <Text className="text-foreground-muted">
-        {timestamp(status.currentTime)} / {timestamp(status.duration)}
+        {formatAudioTime(status.currentTime)} / {formatAudioTime(status.duration)}
       </Text>
       <View className="flex-row items-center gap-4">
         <Button

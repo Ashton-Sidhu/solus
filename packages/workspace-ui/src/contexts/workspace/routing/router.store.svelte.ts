@@ -227,6 +227,15 @@ export class RouterStore {
     this.commit(null, {})
   }
 
+  surfaceInStrip<K extends RouteName>(name: K, destinationKey = this.shownDestinationKey): RouteRef<K> | null {
+    const shown = destinationKey === this.shownDestinationKey ? this.companionPane : null
+    const strip = shown ?? this.strips.get(destinationKey)
+    if (!strip) return null
+    const isNamed = (ref: RouteRef | undefined): ref is RouteRef<K> => ref?.name === name
+    const active = strip.surfaces[strip.activeSurfaceIndex]
+    return isNamed(active) ? active : strip.surfaces.find(isNamed) ?? null
+  }
+
   isSurfaceUnread(ref: RouteRef): boolean {
     return this.unreadSurfaceKeys.has(surfaceKey(ref))
   }

@@ -8,7 +8,11 @@
     diffFileStatus,
   } from "../../lib/diffTreeAdapter";
   import { toTreeDisplayPath } from "../../lib/diffTreeAdapter";
+  import { matchesSearch } from "../../lib/search-match";
   import { MiddleTruncate } from "../ui/middle-truncate";
+  import { SearchField } from "../ui/search-field";
+  import VirtualList from "../ui/list-page/VirtualList.svelte";
+  import { changedFileCountText } from "./lib/review-header";
 
   interface Props {
     files: FileDiffMetadata[];
@@ -17,6 +21,15 @@
   }
 
   let { files, onClose, onSelect }: Props = $props();
+
+  const ROW_HEIGHT = 58;
+  const LIST_PADDING = 12;
+
+  let query = $state("");
+  let listHeight = $state(0);
+  const shownFiles = $derived(
+    query.trim() ? files.filter((file) => matchesSearch(diffFilePath(file), query)) : files,
+  );
 
   const totals = $derived(
     files.reduce(
@@ -61,7 +74,7 @@
     <span class="mobile-tree-label">Changed files</span>
     <span class="flex-1"></span>
     <span class="mobile-tree-count tabular-nums"
-      >{files.length} file{files.length === 1 ? "" : "s"}</span
+      >{changedFileCountText(shownFiles.length, files.length)}</span
     >
     <button
       type="button"
@@ -90,8 +103,20 @@
     </div>
   {/if}
 
-  <div class="mobile-tree-list">
-    {#each files as file (diffFilePath(file))}
+  <div class="flex shrink-0 px-3 pt-2.5 pb-1.5">
+    <SearchField bind:value={query} placeholder="Find a file by path" class="min-h-11" />
+  </div>
+
+  {#if shownFiles.length === 0}
+    <p class="px-4 py-3 text-(--solus-text-tertiary)">No matching files</p>
+  {/if}
+  <div
+    class="min-h-0 shrink px-2"
+    style:height="{shownFiles.length * ROW_HEIGHT + LIST_PADDING}px"
+    bind:clientHeight={listHeight}
+  >
+    <VirtualList items={shownFiles} height={listHeight} itemSize={() => ROW_HEIGHT} keyOf={diffFilePath} showScrollbar>
+    {#snippet children(file, _index, style)}
       {@const filePath = diffFilePath(file)}
       {@const status = diffFileStatus(file)}
       {@const stats = diffFileStats(file)}
@@ -99,6 +124,7 @@
       <button
         type="button"
         class="mobile-tree-row"
+        {style}
         onclick={() => onSelect(filePath)}
       >
         <span class="mobile-tree-status" data-status={status}>{status}</span>
@@ -119,7 +145,8 @@
             >{/if}
         </span>
       </button>
-    {/each}
+    {/snippet}
+    </VirtualList>
   </div>
 </div>
 
@@ -178,14 +205,6 @@
   .mobile-tree-close:active {
     background: var(--solus-surface-hover);
   }
-  .mobile-tree-list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    padding: 0.25rem 0.5rem 0.5rem;
-  }
   .mobile-tree-label {
     font-size: var(--text-xs);
     font-weight: 500;
@@ -232,7 +251,6 @@
     align-items: center;
     gap: 0.625rem;
     width: 100%;
-    min-height: 3.625rem;
     padding: 0.5rem 0.625rem;
     border-radius: 0.75rem;
     background: transparent;

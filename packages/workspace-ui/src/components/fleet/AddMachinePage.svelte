@@ -11,6 +11,8 @@
   import FoundMachineRow from "./FoundMachineRow.svelte";
   import { openSshAdd } from "./add-machine";
   import { AddSeveral, canAddTogether } from "./add-several.svelte";
+  import UseSettingsFrom from "../servers/UseSettingsFrom.svelte";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
   import { discoverStore } from "./discover.store.svelte";
   import type { AddWay } from "./lib/fleet-model";
 
@@ -23,6 +25,8 @@
   ];
 
   let chosen = $state<OtherWay | null>(connectionsNav.addWay === "nearby" ? null : connectionsNav.addWay);
+
+  newHostSettingsStore.startAdd();
 
   const found = $derived(discoverStore.found);
   const several = new AddSeveral();
@@ -94,6 +98,9 @@
         {discoverStore.isScanning ? "Looking on your network, on Tailscale, and in your SSH config…" : "No machine nearby yet. Choose another way below."}
       </p>
     {/each}
+    {#if found.length > 0}
+      <div class="px-4 py-3.5"><UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={several.isRunning} /></div>
+    {/if}
   </SettingsSection>
 
   <section class="flex flex-col gap-3">

@@ -97,6 +97,7 @@ class AddWslDistroStore {
         return
       }
       if (outcome.kind === 'save-forwarded') await serversStore.savePairedServer(serverFromSshAdd(result, null))
+      else void serversStore.copySettingsTo({ id: result.host.hostId, label: result.host.label })
       this.resultMessage = outcome.message
       this.phase = 'done'
       void forwardedHostsStore.load(hostId)

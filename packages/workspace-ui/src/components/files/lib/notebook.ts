@@ -14,6 +14,9 @@ export interface NotebookCell {
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 const MAX_SVG_NODES = 100_000
+const MAX_JSON_CHARS = 100_000
+// IPython saves this text beside a value that has no text form of its own. GeoJSON leaves out `core`.
+const IPYTHON_PLACEHOLDER = /^<IPython\.(core\.)?display\.(JSON|GeoJSON|Latex|Math) object>$/
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const RASTER_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const
 // Jupyter colours tracebacks with ANSI escapes; the preview shows them plain.
@@ -47,6 +50,17 @@ export function isDrawableSvg(svg: string): boolean {
 // nbformat stores multiline strings as a string or an array of lines.
 const multiline = z.union([z.string(), z.array(z.string())]).transform((value) => (Array.isArray(value) ? value.join('') : value))
 
+const jsonText = z.unknown().transform((value) => {
+  try {
+    const text = JSON.stringify(value, null, 2)
+    return text.length > MAX_JSON_CHARS
+      ? `${text.slice(0, MAX_JSON_CHARS)}\n… (cut short; select Source to see all of it)`
+      : text
+  } catch {
+    return undefined
+  }
+})
+
 const mimeBundle = z.object({
   'text/plain': multiline.optional(),
   'image/png': multiline.optional(),
@@ -54,6 +68,9 @@ const mimeBundle = z.object({
   'image/gif': multiline.optional(),
   'image/webp': multiline.optional(),
   'image/svg+xml': multiline.optional(),
+  'text/latex': multiline.optional(),
+  'application/json': jsonText.optional(),
+  'application/geo+json': jsonText.optional(),
 })
 
 const outputSchema = z.discriminatedUnion('output_type', [
@@ -74,7 +91,18 @@ const cellSchema = z.object({
   outputs: z.array(z.unknown()).catch([]),
 })
 
-const notebookSchema = z.object({ cells: z.array(z.unknown()) })
+const languageInfo = z.object({ name: z.string() }).optional().catch(undefined)
+const kernelSpec = z.object({ language: z.string() }).optional().catch(undefined)
+const notebookSchema = z.object({
+  cells: z.array(z.unknown()),
+  metadata: z.object({ language_info: languageInfo, kernelspec: kernelSpec }).optional().catch(undefined),
+})
+
+function textOutput(data: z.infer<typeof mimeBundle>): string | null {
+  const plain = data['text/plain']
+  if (plain?.trim() && !IPYTHON_PLACEHOLDER.test(plain.trim())) return plain
+  return data['application/geo+json'] ?? data['application/json'] ?? (data['text/latex'] || plain || null)
+}
 
 function displayOutput(data: z.infer<typeof mimeBundle>): NotebookOutput | null {
   const label = data['text/plain']
@@ -88,7 +116,8 @@ function displayOutput(data: z.infer<typeof mimeBundle>): NotebookOutput | null 
   if (svg && isDrawableSvg(svg)) {
     return { kind: 'image', src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, alt: label ?? 'Output image' }
   }
-  return label ? { kind: 'text', text: label, isError: false } : null
+  const text = textOutput(data)
+  return text ? { kind: 'text', text, isError: false } : null
 }
 
 function cellOutput(output: z.infer<typeof outputSchema>): NotebookOutput | null {
@@ -120,7 +149,7 @@ function notebookCell(cell: z.infer<typeof cellSchema>): NotebookCell {
 }
 
 /** Reads an .ipynb file (nbformat 4); null when it is not a notebook. */
-export function parseNotebook(contents: string): NotebookCell[] | null {
+export function parseNotebook(contents: string) {
   let parsed
   try {
     parsed = notebookSchema.safeParse(JSON.parse(contents))
@@ -128,8 +157,10 @@ export function parseNotebook(contents: string): NotebookCell[] | null {
     return null
   }
   if (!parsed.success) return null
-  return parsed.data.cells.flatMap((raw) => {
+  const cells = parsed.data.cells.flatMap((raw) => {
     const cell = cellSchema.safeParse(raw)
     return cell.success ? [notebookCell(cell.data)] : []
   })
+  const metadata = parsed.data.metadata
+  return { cells, language: metadata?.language_info?.name ?? metadata?.kernelspec?.language }
 }

@@ -65,6 +65,12 @@ export function toChangedFileSummaries(files: FileDiffMetadata[]): ChangedFileSu
   })
 }
 
+export function changedFileCountText(shown: number, total: number): string {
+  const files = total === 1 ? 'file' : 'files'
+  const count = shown === total ? '' : `${shown.toLocaleString()} of `
+  return `${count}${total.toLocaleString()} ${files}`
+}
+
 export function turnScrubberLabel(
   turns: TurnSnapshot[],
   selectedTurnIndex: number | null,

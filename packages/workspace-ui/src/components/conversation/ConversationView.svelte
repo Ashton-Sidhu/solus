@@ -15,6 +15,8 @@
     CircleAlert as CircleAlertIcon,
     FileText as FileTextIcon,
   } from "@lucide/svelte";
+  import { chatPreferences } from "../../lib/chat-preferences.svelte";
+  import { turnsWithChangesInView } from "@solus/client-core/background-updates";
   import { computeCurrentActivity } from "../../contexts/workspace/session.utils";
   import {
     getWorkspaceContext,
@@ -82,6 +84,7 @@
   import { setMarkdownImageContext } from "./lib/markdown-image";
   import { setSessionLinkContext } from "./lib/session-link-context";
   import { setHtmlBlockOrigin } from "./lib/html-block-origin";
+  import { setRenderCiteTab } from "../artifact/lib/render-citation";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { showsBackgroundWork } from "@solus/client-core/background-work";
   import { checkoutPlace, runHost, workingPlace } from "../../contexts/workspace/run-location";
@@ -128,9 +131,10 @@
   const transcript = new TranscriptTurns(
     () => sess?.messages ?? [],
     () => isTurnLive,
+    () => chatPreferences.foldUpdates.enabled,
   );
   const detachedHistory = $derived(historyWindow.forSession(sess));
-  const detachedTranscript = new TranscriptTurns(() => detachedHistory?.messages ?? [], () => false);
+  const detachedTranscript = new TranscriptTurns(() => detachedHistory?.messages ?? [], () => false, () => chatPreferences.foldUpdates.enabled);
   const recentFirstTurn = $derived(transcript.turns[0]?.id);
   const visibleMessages = $derived(detachedHistory ? detachedHistory.messages.concat(sess?.messages ?? []) : sess?.messages ?? []);
   const readFindHistory = (request: HistoryFindRequest, extension?: Parameters<typeof session.lifecycle.readFindHistory>[2]) =>
@@ -196,6 +200,7 @@
     conversationTaskId,
   });
   setHtmlBlockOrigin(() => ({ tabId, linkContext, sideRoom: view.size.wideRoom, onFocusedFrameResized: () => view.follower?.release() }));
+  setRenderCiteTab(() => tabId);
   const sessionHostId = $derived(runHost(sess?.run));
   const hostState = $derived(sessionHostId ? serversStore.readinessFor(sessionHostId) : null);
   const isHostAway = $derived(!!hostState?.away);
@@ -547,7 +552,9 @@
           serverId={runHost(sess.run)} {transcriptItem}
           settledSetupCard={turnIdx === view.turns.length - 1 && sess.statusCard?.status === "done" ? sess.statusCard : undefined} />
         {#if settings.showDiffSummaryAfterTurn}
-          <TurnChangesSummary {tabId} sessionId={sess.id} turns={view.turns} {turnIdx} {turnSnapshots} />
+          {#each turnsWithChangesInView(turn, view.isExpanded(turn, turnIdx)) as part (part.id)}
+            <TurnChangesSummary {tabId} sessionId={sess.id} turns={view.builtTurns} turnIdx={view.builtTurns.indexOf(part)} {turnSnapshots} />
+          {/each}
         {/if}
       {/snippet}
 

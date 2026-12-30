@@ -10,7 +10,8 @@ export function availabilityOptions(offersLocalOnly: boolean): ReadonlyArray<{ v
   return offersLocalOnly ? OPTIONS : OPTIONS.filter((option) => option.value !== 'local-only')
 }
 
-export function availabilityDescription(availability: HostAvailability, isWaitingForSignIn: boolean): string {
+export function availabilityDescription(availability: HostAvailability, isWaitingForSignIn: boolean, hasTailscaleHttps: boolean): string {
+  if (availability === 'local-only' && hasTailscaleHttps) return 'This computer and your paired Tailscale devices use this host. Your local network cannot reach it. No session data goes to Solus Cloud.'
   if (availability === 'local-only') return 'Only the desktop on this computer uses this host. No session data goes to Solus Cloud.'
   if (availability === 'reachable') return 'Your paired devices use this host over your local network or tailnet. No session data goes to Solus Cloud.'
   if (isWaitingForSignIn) return 'Connected · waiting for your sign-in. Sign in to Solus on this host or on a paired device to sync again.'

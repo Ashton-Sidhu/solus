@@ -3,10 +3,10 @@ import { mcpAppToolMetadataSchema } from '@solus/contracts/mcp-apps'
 import { integrationToolName, type Integration, type IntegrationFacts, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { HOST_USE } from '@solus/contracts/permissions'
 import { ownerKeyOf, type Actor } from '../admission/actor'
-import { recordScopeOf } from '../admission/principal'
+import { ANY_ORGANIZATION, recordScopeOf } from '../admission/principal'
 import { createLogger } from '../logger'
 import { runPlaceOf, type RunPlace } from './integration-places'
-import type { AgentTool } from '../execution/agents/tools/agent-tool'
+import type { AgentTool, RunToolChanges } from '../execution/agents/tools/agent-tool'
 import type { IntegrationGateway, UpstreamTool } from './gateway'
 import { retiredGoogleConnectorMessage } from './google-workspace'
 import { mayRunCommands, type CommandStarter } from './command-admission'
@@ -14,6 +14,7 @@ import { cliSkipLog, cliSkipOf, type CliSkip, type RunCliSkip } from './cli-skip
 import { loadSkill, type SkillRequest } from './integration-skills'
 import { resourceAgentTools } from './resource-tools'
 import { askForProjectServers, syncProjectServers } from './project-servers'
+import { watchRunTools } from './run-tool-watch'
 
 const log = createLogger('integrations', 'integration-tools.ts')
 
@@ -49,11 +50,13 @@ function failureCacheFor(source: IntegrationGateway): Map<string, number> {
   return cache
 }
 
+const failureKey = (integrationId: string, personKey: string | null) => `${integrationId}\0${personKey ?? ''}`
+
 export const RUN_LIST_TIMEOUT_MS = 10_000
 
 async function toolsForRun(source: IntegrationGateway, integration: Integration, personKey: string | null): Promise<{ tools: UpstreamTool[]; facts: IntegrationFacts } | null> {
   const cache = failureCacheFor(source)
-  const key = `${integration.id}\0${personKey ?? ''}`
+  const key = failureKey(integration.id, personKey)
   const failedAt = cache.get(key)
   if (failedAt !== undefined && Date.now() - failedAt < FAILURE_COOLDOWN_MS) return null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -112,6 +115,7 @@ const isProjectServer = ({ projectId, folderKey }: Integration): boolean => proj
 
 export async function integrationToolbox(actor: Actor, projectPath?: string | null, projectId?: string | null, sessionId?: string, skill?: SkillRequest | null, signal?: AbortSignal, servers: 'all' | 'project' = 'all'): Promise<{
   tools: AgentTool[]
+  toolChanges?: RunToolChanges
   instructions: IntegrationInstruction[]
   cliSkip: RunCliSkip
   skill?: { prefix: string; instructions: string }
@@ -129,22 +133,57 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
   }
   const joined = await integrationsForRun(current, actor, place)
   const integrations = servers === 'project' ? joined.filter(isProjectServer) : joined
+  const revisions = integrations.map((integration) => current.toolRevision(integration.id))
   const [listed, loaded] = await Promise.all([
     Promise.all(integrations.map((integration) => toolsForRun(current, integration, personKey))),
     skill ? loadSkill(current, personKey, integrations, skill, signal, actor.principal) : null,
   ])
+  const listedTools = listed.map((server) => server?.tools ?? [])
+  const { tools: serverTools, included } = agentToolsOf(current, actor, integrations, listedTools)
+  const listedIntegrations = integrations.filter((_integration, index) => listed[index] !== null)
+  const facts = listed.flatMap((server) => server?.facts ?? [])
+  const instructions: IntegrationInstruction[] = []
+  listedIntegrations.forEach((integration, index) => {
+    const text = facts[index].instructions
+    if (text && included.has(integration.id)) instructions.push({ name: integration.name, slug: integration.slug, text })
+  })
+  const resourceServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources)
+  const watchServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources && facts[index].capabilities.resourceSubscribe)
+  const resourceTools = loaded ? [loaded.tool] : resourceAgentTools(resourceServers, watchServers, current, actor.principal)
+  const toolChanges: RunToolChanges = {
+    watch: (changed) => watchRunTools(current, integrations, revisions, async (index) => {
+      const integration = current.store.get(integrations[index].id, ANY_ORGANIZATION) ?? integrations[index]
+      failureCacheFor(current).delete(failureKey(integration.id, personKey))
+      const next = (await toolsForRun(current, integration, personKey))?.tools
+      if (!next || JSON.stringify(next) === JSON.stringify(listedTools[index])) return
+      listedTools[index] = next
+      integrations[index] = integration
+      log.info('integration_tools_changed_in_run', { sessionId, integrationId: integration.id, count: next.length })
+      return () => changed(withResourceTools(agentToolsOf(current, actor, integrations, listedTools).tools, resourceTools))
+    }),
+  }
+  const skips = integrations.filter((integration) => included.has(integration.id)).map(cliSkipOf).filter((skip): skip is CliSkip => skip !== null)
+  return {
+    tools: withResourceTools(serverTools, resourceTools), toolChanges, instructions,
+    ...(loaded && { skill: { prefix: loaded.prefix, instructions: loaded.instructions } }),
+    cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll),
+  }
+}
+
+function agentToolsOf(source: IntegrationGateway, actor: Actor, integrations: Integration[], listed: UpstreamTool[][]) {
+  const personKey = ownerKeyOf(actor)
   const tools: AgentTool[] = []
   const included = new Set<string>()
   const names = new Set<string>()
   integrations.forEach((integration, index) => {
     const disabled = new Set(integration.disabledTools)
-    const account = current.accountOf(integration.id, personKey)
+    const account = source.accountOf(integration.id, personKey)
     const described = account ? { ...integration, name: `${integration.name} (${account})` } : integration
-    for (const upstream of listed[index]?.tools ?? []) {
+    for (const upstream of listed[index]) {
       if (disabled.has(upstream.name)) continue
       const appMetadata = mcpAppToolMetadataSchema.safeParse(upstream._meta)
       if (appMetadata.success && appMetadata.data.ui?.visibility && !appMetadata.data.ui.visibility.includes('model')) continue
-      const agentTool = upstreamToolToAgentTool(described, upstream, current, actor.principal)
+      const agentTool = upstreamToolToAgentTool(described, upstream, source, actor.principal)
       if (names.has(agentTool.name)) {
         if (!reportedCollisions.has(agentTool.name)) {
           reportedCollisions.add(agentTool.name)
@@ -158,27 +197,12 @@ export async function integrationToolbox(actor: Actor, projectPath?: string | nu
       included.add(integration.id)
     }
   })
-  const listedIntegrations = integrations.filter((_integration, index) => listed[index] !== null)
-  const facts = listed.flatMap((server) => server?.facts ?? [])
-  const instructions: IntegrationInstruction[] = []
-  listedIntegrations.forEach((integration, index) => {
-    const text = facts[index].instructions
-    if (text && included.has(integration.id)) instructions.push({ name: integration.name, slug: integration.slug, text })
-  })
-  const resourceServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources)
-  const watchServers = listedIntegrations.filter((_integration, index) => facts[index].capabilities.resources && facts[index].capabilities.resourceSubscribe)
-  const resourceTools = loaded ? [loaded.tool] : resourceAgentTools(resourceServers, watchServers, current, actor.principal)
-  for (const resourceTool of resourceTools) {
-    if (names.has(resourceTool.name)) continue
-    names.add(resourceTool.name)
-    tools.push(resourceTool)
-  }
-  const skips = integrations.filter((integration) => included.has(integration.id)).map(cliSkipOf).filter((skip): skip is CliSkip => skip !== null)
-  return {
-    tools, instructions,
-    ...(loaded && { skill: { prefix: loaded.prefix, instructions: loaded.instructions } }),
-    cliSkip: runCliSkip(personKey, integrations.map((integration) => integration.id), skips, skipsAll),
-  }
+  return { tools, included }
+}
+
+function withResourceTools(tools: AgentTool[], resourceTools: AgentTool[]): AgentTool[] {
+  const names = new Set(tools.map((tool) => tool.name))
+  return [...tools, ...resourceTools.filter((tool) => !names.has(tool.name))]
 }
 
 function runCliSkip(personKey: string | null, joined: string[], servers: CliSkip[], all: boolean): RunCliSkip {

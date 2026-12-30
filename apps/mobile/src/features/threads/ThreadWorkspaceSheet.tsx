@@ -1,16 +1,14 @@
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { hostPathBaseName } from "@solus/contracts/host-path";
-import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
-import { projectDestinationSearch, workspaceDestinations } from "@solus/client-core/project-destination-search";
+import { projectIconSourceOf } from "@solus/client-core/project-icon";
+import { searchDestinations, workspaceDestinations } from "@solus/client-core/project-destination-search";
 import type { SessionWorkspaceState } from "@solus/contracts/session-workspace";
 import { useListened } from "@solus-mobile/app/app-context";
 import { isHomeFolder } from "@solus-mobile/features/workspace/folder-choices";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { useGT } from "gt-react-native";
-import { useRef, useState, type ReactNode } from "react";
-import { Platform, Pressable, ScrollView, View, type TextInputInstance } from "react-native";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Platform, ScrollView, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -18,6 +16,8 @@ import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SearchField } from "../../components/ui/SearchField";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { solus } from "../../runtime";
+import { NewTaskProjectRows } from "./NewTaskProjectRows";
+import { folderUseTimes, projectLastUsed, type ProjectPickerRow } from "./project-picker";
 import { moveSessionWorkspace, useSessionWorkspace } from "./session-workspace";
 import { folderChoices } from "../layout/workspace/host-stores";
 
@@ -77,21 +77,27 @@ function WorkspaceSummary({ workspace, recovery, scratch }: {
   );
 }
 
-function useWorkspaceChoices({ environmentId, recovery, scratch }: WorkspaceTarget, workspace: SessionWorkspaceState | null, query: string) {
-  const matches = projectDestinationSearch(query);
-  const showNoProject = !recovery && query.trim() === "";
+function useDestinationRows({ environmentId, scratch }: WorkspaceTarget, workspace: SessionWorkspaceState | null, query: string): ProjectPickerRow[] {
   const projects = useListened(solus.projects.changes, () => solus.projects.projects());
-  const tracked = useListened(folderChoices.changes, () => folderChoices.choicesOf(environmentId));
-  const destinations = workspace && !scratch ? workspaceDestinations(
-    projects, environmentId,
-    tracked.filter((choice) => !isHomeFolder(choice)).map((choice) => choice.folder),
-    workspace.cwd, workspace.projectRoot ?? undefined,
-  ).filter(({ name, path }) => matches(name, path)) : [];
-  const folders = exactNameMatchesFirst(destinations, query, ({ name, path }) => [name, hostPathBaseName(path)]);
-  const [chosen, setSelection] = useState<{ path: string | null } | null>(null);
-  const selection = (chosen?.path === null ? showNoProject : folders.some((folder) => folder.path === chosen?.path))
-    ? chosen : null;
-  return { folders, selection, setSelection, showNoProject };
+  const choices = useListened(folderChoices.changes, folderChoices.choices);
+  const pinnedIds = useListened(solus.personal.changes, () => solus.personal.current().pinnedProjectIds);
+  const destinations = useMemo(() => {
+    if (!workspace || scratch) return [];
+    const usedAt = folderUseTimes(choices);
+    return workspaceDestinations({
+      projects: projects.map((project) => ({ ...project, id: project.details?.sharedProjectId ?? project.id })),
+      folders: choices.filter((choice) => choice.hostId === environmentId && !isHomeFolder(choice)).map((choice) => choice.folder),
+      hostId: environmentId,
+      cwd: workspace.cwd,
+      pinnedIds,
+      lastUsedAt: (project) => projectLastUsed(project, usedAt),
+    });
+  }, [projects, choices, pinnedIds, workspace, scratch, environmentId]);
+  return searchDestinations(destinations, query).map(({ name, path, project }) => ({
+    key: path, name, searchText: "", lastUsed: 0, selected: false, hostLabel: null,
+    icon: project ? projectIconSourceOf(project) : null,
+    target: { hostId: environmentId, path },
+  }));
 }
 
 export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarget>) {
@@ -103,18 +109,19 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
   const workspace = state.data;
   const [query, setQuery] = useState("");
   const inputRef = useRef<TextInputInstance>(null);
-  const { folders, selection, setSelection, showNoProject } = useWorkspaceChoices(route.params, workspace, query);
+  const rows = useDestinationRows(route.params, workspace, query);
+  const showsNoProject = !recovery && query.trim() === "";
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = scratch ? gt("Continue without project") : recovery ? gt("Choose a replacement folder") : gt("Move to project");
   const blocked = !workspace || workspace.busy || (recovery === true && !workspace.missing);
   const close = () => navigation.goBack();
-  const submit = async () => {
-    if (!workspace || blocked || moving || (!scratch && !selection)) return;
+  const move = async (folder: string | null) => {
+    if (!workspace || blocked || moving) return;
     setMoving(true);
     setError(null);
     try {
-      await moveSessionWorkspace(environmentId, threadId, { from: workspace.cwd, folder: selection?.path ?? null, onlyIfMissing: recovery });
+      await moveSessionWorkspace(environmentId, threadId, { from: workspace.cwd, folder, onlyIfMissing: recovery });
       if (navigation.isFocused()) close();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : gt("Could not move the session."));
@@ -140,12 +147,11 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
             <SearchField inputRef={inputRef} autoFocus={false} value={query} onChangeText={setQuery}
               placeholder={gt("Search by project name or folder path")}
               accessibilityLabel={gt("Search projects by name or folder path")} clearAccessibilityLabel={gt("Clear search")} />
-            <WorkspaceChoices showNoProject={showNoProject} folders={folders} selected={selection}
-              disabled={moving} choose={(choice) => {
-                inputRef.current?.blur();
-                setError(null);
-                setSelection(choice);
-              }} />
+            {rows.length > 0 || showsNoProject ? (
+              <NewTaskProjectRows rows={rows} showsPath disabled={moving}
+                onChoose={({ path }) => { inputRef.current?.blur(); void move(path); }}
+                onClear={showsNoProject ? () => void move(null) : undefined} />
+            ) : <Text accessibilityLiveRegion="polite">{gt("No matching projects")}</Text>}
           </>
         ) : null}
       </ScrollView>
@@ -153,44 +159,13 @@ export function ThreadWorkspaceSheet({ route }: StaticScreenProps<WorkspaceTarge
         {problem ? <Text accessibilityRole="alert" className="text-danger-foreground">{problem}</Text> : null}
         {blocked ? (
           <Button label={state.isPending ? gt("Checking…") : gt("Check again")} disabled={state.isPending} onPress={state.refresh} />
+        ) : scratch ? (
+          <Button label={gt("Continue")} tone="primary" onPress={() => void move(null)} loading={moving} fullWidth />
         ) : (
-          <>
-            {!scratch ? <Button label={gt("Choose folder")} disabled={moving} onPress={browse} fullWidth /> : null}
-            <Button label={scratch ? gt("Continue") : gt("Move session")} tone="primary"
-              onPress={() => void submit()} loading={moving} disabled={!scratch && !selection} fullWidth />
-          </>
+          <Button label={gt("Choose folder")} onPress={browse} loading={moving} fullWidth />
         )}
       </View>
     </WorkspaceSheet>
-  );
-}
-
-function WorkspaceChoices({ folders, selected, disabled, choose, showNoProject }: {
-  showNoProject: boolean;
-  folders: readonly { name: string; path: string }[];
-  selected: { path: string | null } | null;
-  disabled: boolean;
-  choose: (destination: { path: string | null }) => void;
-}) {
-  const gt = useGT();
-  const choices: { name: string; path: string | null }[] = [...folders];
-  if (showNoProject) choices.push({ name: gt("No project"), path: null });
-  return (
-    <View className="gap-2">
-      {choices.length === 0 ? <Text accessibilityLiveRegion="polite">{gt("No matching projects")}</Text> : null}
-      {choices.map(({ name, path }) => (
-        <Pressable key={path ?? "scratch"} accessibilityRole="radio"
-          accessibilityState={{ checked: selected?.path === path }}
-          disabled={disabled} onPress={() => choose({ path })}
-          className={selected?.path === path ? "rounded-xl border border-primary bg-subtle p-3" : "rounded-xl border border-subtle-strong p-3"}>
-          <View className="flex-row items-center gap-2">
-            <Text className="flex-1 font-t3-medium">{name}</Text>
-            {selected?.path === path ? <SymbolView name="checkmark" size={16} tintColorClassName="accent-icon" /> : null}
-          </View>
-          {path ? <Text className="font-mono text-xs text-foreground-secondary">{path}</Text> : null}
-        </Pressable>
-      ))}
-    </View>
   );
 }
 

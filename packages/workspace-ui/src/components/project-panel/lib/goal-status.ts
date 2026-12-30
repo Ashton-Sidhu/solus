@@ -4,7 +4,8 @@ export function isGoalTerminal(status: ThreadGoalStatus): boolean {
   return status === 'complete' || status === 'blocked'
 }
 
-export function goalStatusLabel(status: ThreadGoalStatus): string {
+export function goalStatusLabel({ status, waitsForPullRequest }: ThreadGoal): string {
+  if (waitsForPullRequest) return 'Waiting'
   if (status === 'budgetLimited') return 'Budget'
   if (status === 'usageLimited') return 'Usage'
   return status.charAt(0).toUpperCase() + status.slice(1)
@@ -25,7 +26,8 @@ export function objectiveOverflows(objective: string): boolean {
 export function goalMetaLine(goal: ThreadGoal): string {
   const used = formatTokens(goal.tokensUsed ?? 0)
   const tokens = goal.tokenBudget === undefined ? used : `${used} / ${formatTokens(goal.tokenBudget)}`
-  return `${tokens} tokens · ${formatElapsed(goal.timeUsedSeconds ?? 0)}`
+  const spent = `${tokens} tokens · ${formatElapsed(goal.timeUsedSeconds ?? 0)}`
+  return goal.waitsForPullRequest ? `Waiting for PR · ${spent}` : spent
 }
 
 function formatTokens(value: number): string {

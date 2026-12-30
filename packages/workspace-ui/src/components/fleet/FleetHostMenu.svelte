@@ -1,7 +1,10 @@
 <script lang="ts">
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { ArrowUpRight, Bot, CircleArrowUp, Link2, Play, Plus, RefreshCw, RotateCw, Square, Trash2 } from "@lucide/svelte";
+  import { serversStore } from "../../contexts";
   import * as ContextMenu from "../ui/context-menu";
+  import HostMenuList from "../servers/HostMenuList.svelte";
+  import { hostOptionForId } from "../servers/lib/host-options";
   import type { FleetMachine } from "./lib/fleet-model";
   import { HOST_MENU_ACCESS_ITEMS, type HostMenuAccessAction } from "./lib/host-menu";
 
@@ -79,10 +82,13 @@
           <Link2 />
           Introduce to
         </ContextMenu.SubTrigger>
-        <ContextMenu.SubContent class="min-w-44">
-          {#each candidates as candidate (candidate.serverId)}
-            <ContextMenu.Item onSelect={() => select(() => onIntroduce(candidate.serverId))}>{candidate.label}</ContextMenu.Item>
-          {/each}
+        <ContextMenu.SubContent class="w-72 max-w-[calc(100vw-1rem)] overflow-hidden p-0">
+          <HostMenuList
+            label="Introduce to"
+            options={candidates.map((candidate) => hostOptionForId(candidate.serverId, candidate.label, serversStore))}
+            selected={[]}
+            onSelect={(id) => select(() => onIntroduce(id))}
+          />
         </ContextMenu.SubContent>
       </ContextMenu.Sub>
     {/if}

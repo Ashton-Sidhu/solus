@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { ArrowUpRight as ArrowUpRightIcon, KeyRound as KeyIcon, Plus as PlusIcon, Terminal as TerminalIcon } from "@lucide/svelte";
   import { rankAddMachineCandidates, userOfHome } from "@solus/client-core/add-machine-candidates";
   import { defaultDeviceLabel } from "@solus/client-core/device-label";
@@ -27,8 +27,8 @@
   import { stepTextParts } from "../../lib/step-text";
   import { approveSteps, OTHER_MACHINE_KEY, reachableMachines, wayLabel } from "./lib/add-machine-card";
   import { AddMachineCardState } from "./lib/add-machine-card.svelte";
-  import { settingsSyncStore } from "../../contexts/app/settings-sync.store.svelte";
-  import { Switch } from "../ui/switch";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
+  import UseSettingsFrom from "../servers/UseSettingsFrom.svelte";
 
   interface Props {
     tabId: string;
@@ -78,7 +78,10 @@
     return answered;
   }
 
-  settingsSyncStore.startAdd();
+  const SETTINGS_COPY_WAIT_MS = 15_000;
+  /** A host that this client already has keeps its own settings. */
+  let knownHostIds: ReadonlySet<string> = new Set();
+  let settingsFromId = $state(newHostSettingsStore.defaultSource(untrack(() => sessionHostId)));
   const card = new AddMachineCardState({
     candidates: () => candidates,
     ask: () => ask,
@@ -96,12 +99,16 @@
         : unencryptedPasswordMessage(sessionHostName),
     sessionHostUser: () => userOfHome(hosts.get(sessionHostId)?.machineInfo?.homePath),
     afterSshAdd: async (result) => {
-      if (result.status === "forwarded" && sessionHostId === hosts.device?.id) await serversStore.savePairedServer(serverFromSshAdd(result, null));
+      if (result.status === "forwarded" && sessionHostId === hosts.device?.id) await serversStore.savePairedServer(serverFromSshAdd(result, null), { copiesSettings: false });
     },
     deviceLabel: defaultDeviceLabel,
-    noticeAdded: (label, hostId) => {
-      settingsSyncStore.hostAdded(hostId, sessionHostId);
-      toasts.success(`${label} is added`);
+    settingsFrom: (hostId) => settingsFromId && !knownHostIds.has(serverConnections.resolveId(hostId)) ? serversStore.hostFor(settingsFromId)?.label ?? null : null,
+    copySettings: async (hostId) => {
+      if (settingsFromId) await newHostSettingsStore.copyTo(hostId, settingsFromId, (id) => serversStore.connectNow(id, { timeoutMs: SETTINGS_COPY_WAIT_MS }));
+    },
+    noticeAdded: (label, hostId, hasCopiedSettings) => {
+      if (hasCopiedSettings && settingsFromId) void serversStore.noticeCopiedSettings({ id: hostId, label }, settingsFromId);
+      else toasts.success(`${label} is added`);
     },
   });
 
@@ -135,6 +142,7 @@
 
   async function submit() {
     const wasOpen = card.isSshDetailsOpen;
+    knownHostIds = new Set(serversStore.executionServers.map((server) => serverConnections.resolveId(server.id)));
     await card.add();
     if (!wasOpen && card.isSshDetailsOpen) void tick().then(() => sshUserInput?.focus());
   }
@@ -422,6 +430,11 @@
           <button type="button" class="interrupt-link w-fit" disabled={closed || isBusy} onclick={() => card.askApproval()}>Ask {name} to approve instead</button>
         {/if}
       {/if}
+      {#if !closed && !selected?.serverId}
+        <div class="border-t border-(--hairline) pt-3">
+          <UseSettingsFrom bind:sourceId={settingsFromId} disabled={isBusy} />
+        </div>
+      {/if}
     </form>
     {#snippet footer()}
       {#if !request.expired}
@@ -434,15 +447,6 @@
             {/if}
             <span class="interrupt-key truncate" aria-hidden="true">{card.isSshDetailsOpen ? "↵ add" : "↑↓ pick · ↵ add"}</span>
           </div>
-          {#if !settingsSyncStore.isSignedIn && !closed && !isBusy}
-            <label
-              class="mr-1.5 flex shrink-0 cursor-pointer items-center gap-1.5 text-transcript-meta text-(--solus-text-secondary)"
-              title="Copy your settings to the new host, and keep them the same on your hosts."
-            >
-              <Switch size="sm" checked={settingsSyncStore.copyOnAdd} onCheckedChange={(checked) => (settingsSyncStore.copyOnAdd = checked)} />
-              Sync settings
-            </label>
-          {/if}
           {#if card.isSshDetailsOpen}
             <button type="button" class="interrupt-pill is-text" disabled={closed || isBusy} onclick={back}>Back</button>
           {:else}

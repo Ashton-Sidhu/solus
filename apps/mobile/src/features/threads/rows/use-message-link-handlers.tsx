@@ -569,6 +569,10 @@ export function useMessageMedia(input: {
       />
     );
   };
+  const sessionLabelOf = (href: string) => {
+    const thread = resolveLinkedThread(href);
+    return (thread && sessionLinkTitle(thread, solus.threads)) ?? gt("Thread");
+  };
   const latest = useRef({
     onLinkPress,
     fileContextMenu,
@@ -580,6 +584,7 @@ export function useMessageMedia(input: {
     resolveImageSource,
     fileEmbedLabel: (href: string, standalone: boolean) =>
       markdownFileEmbedLabel(href, { environmentId, threadId, workspaceRoot }, standalone),
+    sessionLabelOf,
   });
   latest.current = {
     onLinkPress,
@@ -592,6 +597,7 @@ export function useMessageMedia(input: {
     resolveImageSource,
     fileEmbedLabel: (href, standalone) =>
       markdownFileEmbedLabel(href, { environmentId, threadId, workspaceRoot }, standalone),
+    sessionLabelOf,
   };
   const stable = useMemo(() => {
     const linkHandlers: MessageLinkHandlers = {
@@ -602,6 +608,7 @@ export function useMessageMedia(input: {
       onImagePress: (href, withGallery) => latest.current.onLinkPress(href, true, undefined, withGallery),
       resolveImageSource: (...args) => latest.current.resolveImageSource(...args),
       fileEmbedLabel: (href, standalone) => latest.current.fileEmbedLabel(href, standalone),
+      sessionLinkLabel: (href) => latest.current.sessionLabelOf(href),
       linkCustomization: enrichedThreadLinkCustomization,
     };
     return {

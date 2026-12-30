@@ -7,6 +7,7 @@
     Square as StopIcon,
     LoaderCircle as CircleNotchIcon,
     Check as CheckIcon,
+    ChevronDown as CaretDownIcon,
     Pen as PencilSimpleIcon,
   } from "@lucide/svelte";
   import type {
@@ -56,6 +57,8 @@
   import AutomationInstructions from "./AutomationInstructions.svelte";
   import AutomationPreRunScript from "./AutomationPreRunScript.svelte";
   import AutomationRailSelect from "./AutomationRailSelect.svelte";
+  import HostCombobox from "../servers/HostCombobox.svelte";
+  import { hostOptionForId } from "../servers/lib/host-options";
   import SessionChip from "../pickers/SessionChip.svelte";
   import type { PickerSelection } from "../pickers/lib/picker-selection";
   import AutomationRunChart from "./AutomationRunChart.svelte";
@@ -694,13 +697,21 @@
             <span class={VALUE}>{selectedHostLabel}</span>
           </div>
         {:else}
-          <AutomationRailSelect
+          <HostCombobox
             label="Machine"
-            value={selectedServerId}
-            options={hostDisplay.rows(hostOptions, (host) => host.value)}
-            placeholder={selectedHostLabel}
+            options={hostDisplay.rows(hostOptions, (host) => host.value).map((host) => ({ ...hostOptionForId(host.value, serversStore.hostFor(host.value)?.label ?? host.label, serversStore), disabled: host.disabled }))}
+            selected={selectedServerId ? [selectedServerId] : []}
+            canPin
             onSelect={changeHost}
-          />
+          >
+            {#snippet trigger({ props })}
+              <button {...props} type="button" class={ROW_BUTTON}>
+                <span class={LABEL}>Machine</span>
+                <span class="ml-auto {VALUE}">{selectedHostLabel}</span>
+                <CaretDownIcon size={12} strokeWidth={1.5} class="shrink-0 text-(--solus-text-tertiary)" />
+              </button>
+            {/snippet}
+          </HostCombobox>
         {/if}
 
         {#if supportsTargets || targetSessionId}

@@ -69,7 +69,7 @@
         data-testid="review-scope-picker"
       >
         <TriggerIcon class="size-4 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
-        <span class="whitespace-nowrap tabular-nums text-(--solus-text-primary)">{label}</span>
+        <span class="whitespace-nowrap tabular-nums text-(--solus-text-primary) @min-[30rem]/band:@max-[38rem]/band:hidden">{label}</span>
         <CaretDownIcon class="size-3.5 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
       </button>
     {/snippet}

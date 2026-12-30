@@ -34,6 +34,7 @@ import { ATLASSIAN_CALLBACK_PATH, answerOAuthCallback as answerAtlassianOAuthCal
 import { readWav } from '../transcription/wav'
 import { MAX_VOICE_WAV_BYTES } from '@solus/contracts/voice-audio'
 import { serveAssetToken } from '../data/assets/assets'
+import { readFilesArchiveToken, serveFilesArchive } from '../data/assets/files-archive'
 import { getAssetSigningSecret } from '../admission/signed-token'
 import { readGithubMediaToken, serveGithubMedia } from '../providers/github/media'
 import { managePendingAttachment, receiveAttachmentUpload } from './handlers/attachment-handlers'
@@ -383,10 +384,13 @@ export function buildHttpServer(opts: HttpServerOptions = {}): BuiltHttpServer {
     if (githubMedia) {
       return serveGithubMedia(githubMedia, { method: c.req.method, range: c.req.header('range'), ifRange: c.req.header('if-range') })
     }
+    const filesArchive = readFilesArchiveToken(token, getAssetSigningSecret())
+    if (filesArchive) return serveFilesArchive(filesArchive, { method: c.req.method, signal: c.req.raw.signal })
     return serveAssetToken(token, {
       method: c.req.method,
       range: c.req.header('range'),
       ifNoneMatch: c.req.header('if-none-match'),
+      signal: c.req.raw.signal,
     })
   }
   app.get('/api/assets/:token', serveSignedAsset)

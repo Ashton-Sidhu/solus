@@ -225,6 +225,7 @@
   <SubagentGroup messages={item.messages} {tabId} {skipMotion} />
 {:else if item.kind === "system"}
   {#if item.message.relay}
+    <span data-nav-msg-id={item.message.id}></span>
   {:else if item.message.activity}
     <ActivityDivider
       activity={item.message.activity}

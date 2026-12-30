@@ -3,13 +3,14 @@
   import { onMount } from "svelte";
   import { MessageSquare as SessionIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from "../../contexts";
+  import { sessionProjectLabel } from "../../contexts/workspace/session-sidebar-rows.svelte";
   import { linkTabToTask, tabsLinkableTo } from "../../contexts/workspace/session-task-link";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { sessionTitle } from "../../lib/sessionUtils";
   import { toasts } from "../../lib/toasts";
-  import { matchesSearch } from "../../lib/search-match";
   import * as Command from "../ui/command";
   import { MenuSearch } from "../ui/menu";
+  import { searchLinkRows } from "./lib/link-picker-search";
 
   interface Props {
     taskId: string;
@@ -20,14 +21,15 @@
 
   const workspace = getWorkspaceContext();
   let query = $state("");
-  const rows = $derived(
+  const linkable = $derived(
     tabsLinkableTo(workspace, taskId).flatMap((tabId) => {
       const linked = workspace.sessionFor(tabId);
       if (!linked) return [];
-      const title = sessionTitle(linked);
-      return matchesSearch(title, query) ? [{ tabId, title }] : [];
+      const project = sessionProjectLabel(workspace, linked);
+      return [{ tabId, title: sessionTitle(linked), project: project === "~" ? "" : project }];
     }),
   );
+  const rows = $derived(searchLinkRows(linkable, query, ({ title, project }) => ({ names: [title], project })));
 
   let linkingTabId = $state<string | null>(null);
   let dialogEl = $state<HTMLDivElement | null>(null);
@@ -86,7 +88,7 @@
       <span class="font-medium">Link to session</span>
     </div>
     <Command.Root shouldFilter={false}>
-      <MenuSearch bind:value={query} placeholder="Search open sessions" />
+      <MenuSearch bind:value={query} placeholder="Search by title or project" />
       <Command.List class="max-h-[18rem] overflow-y-auto p-1.5">
         {#if rows.length === 0}
           <Command.Empty class="px-2.5 py-3 text-center text-xs text-(--solus-text-tertiary)">
@@ -99,6 +101,8 @@
             <span class="min-w-0 flex-1 truncate">{row.title}</span>
             {#if linkingTabId === row.tabId}
               <span class="shrink-0 text-(--solus-text-tertiary)">Linking…</span>
+            {:else if row.project}
+              <span class="max-w-[40%] shrink-0 truncate text-(--solus-text-tertiary)">{row.project}</span>
             {/if}
           </Command.Item>
         {/each}

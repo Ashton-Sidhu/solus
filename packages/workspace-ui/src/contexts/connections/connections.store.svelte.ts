@@ -11,7 +11,7 @@ export interface PairToken {
 }
 
 export type { ConnectionsServerInfo, PairedDevice } from '@solus/contracts/host-api'
-import type { AppAccess, AppAddressSource, PairedDevice, SolusAPI, TailscaleServeStatus } from '@solus/contracts/host-api'
+import type { AppAccess, AppAddressSource, PairedDevice, RemoteAccessMode, SolusAPI, TailscaleServeStatus } from '@solus/contracts/host-api'
 
 export type AppEndpoint = Awaited<ReturnType<SolusAPI['connectionsAppEndpoint']>>
 export type AppAddressTestState =
@@ -266,7 +266,12 @@ export class ConnectionsStore {
     }
   }
 
-  async setRemoteAccess(serverId: string, remoteAccess: import('@solus/contracts/host-api').RemoteAccessMode): Promise<void> {
+  async changeRemoteAccess(serverId: string, remoteAccess: RemoteAccessMode): Promise<void> {
+    const info = await serverConnections.apiFor(serverId).connectionsSetRemoteAccess({ remoteAccess })
+    hosts.get(serverId).patchServerInfo({ remoteAccess: info.remoteAccess, host: info.host, port: info.port, allowLan: info.allowLan, requireAuth: info.requireAuth })
+  }
+
+  async setRemoteAccess(serverId: string, remoteAccess: RemoteAccessMode): Promise<void> {
     const host = hosts.get(serverId)
     const current = host.serverInfoRecord
     if (!current || this.remoteAccessUpdating) return
@@ -275,8 +280,7 @@ export class ConnectionsStore {
     host.patchServerInfo({ remoteAccess })
     this.remoteAccessUpdating = true
     try {
-      const info = await serverConnections.apiFor(serverId).connectionsSetRemoteAccess({ remoteAccess })
-      host.patchServerInfo({ remoteAccess: info.remoteAccess, host: info.host, port: info.port, allowLan: info.allowLan, requireAuth: info.requireAuth })
+      await this.changeRemoteAccess(serverId, remoteAccess)
       await this.refreshServerMetadata(serverId)
     } catch (e) {
       host.patchServerInfo({ remoteAccess: previousRemoteAccess })
@@ -287,22 +291,31 @@ export class ConnectionsStore {
     }
   }
 
+  async changeTailscaleServe(serverId: string, enabled: boolean, port: number): Promise<void> {
+    const api = serverConnections.apiFor(serverId)
+    const status = enabled
+      ? await api.connectionsEnableTailscaleServe({ port })
+      : await api.connectionsDisableTailscaleServe()
+    hosts.get(serverId).patchServerInfo({ tailscaleServe: status })
+  }
+
   async setTailscaleServe(serverId: string, enabled: boolean, port: number): Promise<void> {
     if (!hosts.get(serverId).serverInfoRecord || this.tailscaleServeUpdating) return
     this.tailscaleServeUpdating = true
     this.tailscaleServeError = null
     try {
-      const api = serverConnections.apiFor(serverId)
-      const status = enabled
-        ? await api.connectionsEnableTailscaleServe({ port })
-        : await api.connectionsDisableTailscaleServe()
-      hosts.get(serverId).patchServerInfo({ tailscaleServe: status })
+      await this.changeTailscaleServe(serverId, enabled, port)
       await this.refreshServerMetadata(serverId)
     } catch (error) {
       this.tailscaleServeError = error instanceof Error ? error.message : String(error)
     } finally {
       this.tailscaleServeUpdating = false
     }
+  }
+
+  async changeTrustLocalNetwork(serverId: string, trustLocalNetwork: boolean): Promise<void> {
+    const result = await serverConnections.apiFor(serverId).connectionsSetTrustLocalNetwork({ trustLocalNetwork })
+    hosts.get(serverId).patchServerInfo({ trustLocalNetwork: result.trustLocalNetwork })
   }
 
   async setTrustLocalNetwork(serverId: string, trustLocalNetwork: boolean): Promise<void> {
@@ -313,8 +326,7 @@ export class ConnectionsStore {
     host.patchServerInfo({ trustLocalNetwork })
     this.trustLocalNetworkUpdating = true
     try {
-      const result = await serverConnections.apiFor(serverId).connectionsSetTrustLocalNetwork({ trustLocalNetwork })
-      host.patchServerInfo({ trustLocalNetwork: result.trustLocalNetwork })
+      await this.changeTrustLocalNetwork(serverId, trustLocalNetwork)
     } catch (e) {
       host.patchServerInfo({ trustLocalNetwork: previousTrustLocalNetwork })
       console.error('set trust local network failed', e)

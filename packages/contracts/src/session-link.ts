@@ -41,6 +41,25 @@ export function parseSessionHref(href: string): SessionLinkParams | null {
   }
 }
 
+/** A session URL without a label. It ends before the punctuation or the emphasis marks of the sentence around it. */
+export const SESSION_URL_SOURCE = String.raw`session:\/\/(?:open|ref)\?[\w%=&+*.~-]*[A-Za-z0-9%=&+-]`;
+
+const UNLABELED_SESSION_URL = new RegExp(String.raw`(?<![\w%/?#=&@+-])${SESSION_URL_SOURCE}`, "g");
+
+export function sessionUrlMatches(text: string): Array<{ index: number; url: string }> {
+  return [...text.matchAll(UNLABELED_SESSION_URL)].flatMap(({ index, 0: url }) =>
+    parseSessionHref(url) ? [{ index, url }] : []);
+}
+
+// `provider` comes last: a streamed URL then names no session until it is whole.
+export function sessionUrl(session: { sessionId: string; provider: AgentId; cwd?: string | null; serverId?: string | null }): string {
+  const params = new URLSearchParams({ sessionId: session.sessionId });
+  if (session.serverId) params.set("serverId", session.serverId);
+  if (session.cwd) params.set("cwd", session.cwd);
+  params.set("provider", session.provider);
+  return `session://open?${params}`;
+}
+
 export function sessionReferenceHref(reference: SessionReference): string {
   const params = new URLSearchParams({
     sessionId: reference.sessionId,

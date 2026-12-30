@@ -5,7 +5,8 @@ import { createHash, randomUUID } from 'crypto'
 import { z } from 'zod'
 import { createLogger } from '../logger'
 import { isInsideRoot } from '../paths'
-import { gitOutputPath, runAsync } from './exec'
+import { gitOutputPath, runAsync, runGitBytes } from './exec'
+import { countUtf16Lines, decodeDiffText, showUtf16Text, type RunDiff } from './utf16-diff'
 import { turnActivity } from './turn-activity'
 import { getCheckoutComparisonBase } from './worktree-manager'
 import type {
@@ -338,16 +339,15 @@ async function resolvePrev(repoRoot: string, sidecar: Sidecar): Promise<{ commit
 async function diffStats(repoRoot: string, fromTreeish: string, toTreeish: string): Promise<{ filesChanged: number; additions: number; deletions: number }> {
   if (fromTreeish === toTreeish) return { filesChanged: 0, additions: 0, deletions: 0 }
   try {
-    const out = await runAsync('git', ['diff', '--numstat', fromTreeish, toTreeish], repoRoot)
-    const lines = out.split('\n').filter(Boolean)
+    const files = await readStats((format) => runAsync('git',
+      ['-c', 'core.quotepath=false', 'diff', ...format, fromTreeish, toTreeish], repoRoot, { raw: true }), repoRoot)
     let additions = 0
     let deletions = 0
-    for (const line of lines) {
-      const parts = line.split('\t')
-      additions += parseInt(parts[0], 10) || 0
-      deletions += parseInt(parts[1], 10) || 0
+    for (const file of files) {
+      additions += file.additions
+      deletions += file.deletions
     }
-    return { filesChanged: lines.length, additions, deletions }
+    return { filesChanged: files.length, additions, deletions }
   } catch {
     return { filesChanged: 0, additions: 0, deletions: 0 }
   }
@@ -806,31 +806,32 @@ async function pathsOfSessionsSharing(workTree: string, repoRoot: string, sessio
   return others
 }
 
-async function diffSessionCheckout(
+/** Returns one result for each group of paths, because one command line cannot hold them all. */
+async function diffSessionCheckout<T>(
   workTree: string,
   repoRoot: string,
   sessionId: string,
   base: string,
-  diffArgs: string[],
-): Promise<string> {
+  read: (run: RunDiff, cwd: string) => Promise<T>,
+): Promise<T[]> {
   return withWorkingTreeIndex(workTree, repoRoot, async (env) => {
-    const run = (paths: string[]) => runAsync('git',
-      ['--literal-pathspecs', '-c', 'core.quotepath=false', 'diff', base, ...diffArgs, '--', ...paths],
+    const readPaths = (paths: string[]) => read((format) => runAsync('git',
+      ['--literal-pathspecs', '-c', 'core.quotepath=false', 'diff', base, ...format, '--', ...paths],
       workTree,
       { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
-    )
+    ), workTree)
     let paths: string[]
     if (ownsCheckout(workTree, repoRoot)) {
       const others = await pathsOfSessionsSharing(workTree, repoRoot, sessionId)
-      if (others.size === 0) return run([])
+      if (others.size === 0) return [await readPaths([])]
       paths = (await runAsync('git', ['diff', '--name-only', '--no-renames', '-z', base], workTree, { env, raw: true }))
         .split('\0').filter((path) => path && !others.has(path))
     } else {
       paths = await ownLivePaths(workTree, repoRoot, sessionId, env)
     }
-    let out = ''
-    for (const chunk of chunkPathspecs(paths)) out += await run(chunk)
-    return out
+    const results: T[] = []
+    for (const chunk of chunkPathspecs(paths)) results.push(await readPaths(chunk))
+    return results
   })
 }
 
@@ -851,6 +852,15 @@ function diffFormatArgs(): string[] {
 }
 
 const EMPTY_DIFF: DiffResult = { patch: '' }
+
+async function readPatch(run: RunDiff, cwd: string): Promise<string> {
+  return showUtf16Text(await run(diffFormatArgs()), run, cwd)
+}
+
+async function readStats(run: RunDiff, cwd: string): Promise<ChangedFileStat[]> {
+  const out = await run(['--numstat', '--summary'])
+  return countUtf16Lines(parseChangedFileStats(out), out, run, cwd)
+}
 
 async function copyCheckoutIndex(workTree: string, tmpIndex: string): Promise<boolean> {
   try {
@@ -898,11 +908,11 @@ export async function getEpisodeDiff(
   baseSha: string,
 ): Promise<DiffResult> {
   const combined = await withWorkingTreeIndex(workTree, repoRoot, (env, head) =>
-    runAsync('git',
-      ['-c', 'core.quotepath=false', 'diff', ...diffFormatArgs(), '--end-of-options', baseSha === 'HEAD' ? head : baseSha, '--'],
+    readPatch((format) => runAsync('git',
+      ['-c', 'core.quotepath=false', 'diff', ...format, '--end-of-options', baseSha === 'HEAD' ? head : baseSha, '--'],
       workTree,
       { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
-    ),
+    ), workTree),
   )
   return { patch: combined }
 }
@@ -921,17 +931,16 @@ export async function getEpisodeNumstats(
   repoRoot: string,
   baseShas: Array<string | Promise<string>>,
 ): Promise<ChangedFileStat[][]> {
-  const outputs = await withWorkingTreeIndex(workTree, repoRoot, async (env, head) => {
+  return withWorkingTreeIndex(workTree, repoRoot, async (env, head) => {
     const bases = await Promise.all(baseShas)
     const refs = bases.map((base) => base === 'HEAD' ? head : base)
-    const outputs = new Map(Array.from(new Set(refs), (ref) => [ref, runAsync('git',
-      ['-c', 'core.quotepath=false', 'diff', '--numstat', '--summary', '--end-of-options', ref, '--'],
+    const stats = new Map(Array.from(new Set(refs), (ref) => [ref, readStats((format) => runAsync('git',
+      ['-c', 'core.quotepath=false', 'diff', ...format, '--end-of-options', ref, '--'],
       workTree,
-      { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER },
-    )]))
-    return Promise.all(refs.map((ref) => outputs.get(ref)!))
+      { env, maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
+    ), workTree)]))
+    return Promise.all(refs.map((ref) => stats.get(ref)!))
   })
-  return outputs.map(parseChangedFileStats)
 }
 
 export function parseChangedFileStats(out: string): ChangedFileStat[] {
@@ -990,18 +999,18 @@ export async function getDiff(
 
   if (scope.kind === 'session' && workTree) {
     const base = await resolveSessionBase(repoRoot, sessionId)
-    if (base) return { patch: await diffSessionCheckout(workTree, repoRoot, sessionId, base, diffFormatArgs()) }
+    if (base) return { patch: (await diffSessionCheckout(workTree, repoRoot, sessionId, base, readPatch)).join('') }
   }
 
   const range = await resolveScope(repoRoot, sessionId, scope)
   if (!range) return null
   if (range.from === range.to) return EMPTY_DIFF
   return {
-    patch: await runAsync('git',
-      ['-c', 'core.quotepath=false', 'diff', range.from, range.to, ...diffFormatArgs()],
+    patch: await readPatch((format) => runAsync('git',
+      ['-c', 'core.quotepath=false', 'diff', range.from, range.to, ...format],
       repoRoot,
       { maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
-    ),
+    ), repoRoot),
   }
 }
 
@@ -1017,10 +1026,7 @@ async function readBlobAt(
 ): Promise<DiffFileContent | null> {
   try {
     const objectId = await runAsync('git', ['rev-parse', '--verify', `${ref}:${path}`], repoRoot)
-    const contents = await runAsync('git', ['cat-file', 'blob', objectId], repoRoot, {
-      maxBuffer: COMBINED_DIFF_MAX_BUFFER,
-      raw: true,
-    })
+    const contents = decodeDiffText(await runGitBytes(['cat-file', 'blob', objectId], repoRoot, { maxBuffer: COMBINED_DIFF_MAX_BUFFER }))
     return { name: path, contents, cacheKey: objectId }
   } catch {
     return null
@@ -1050,10 +1056,7 @@ async function readWorktreeFile(
     }
 
     const objectId = await runAsync('git', ['hash-object', '-w', `--path=${path}`, '--', absolutePath], workTree)
-    const contents = await runAsync('git', ['cat-file', 'blob', objectId], workTree, {
-      maxBuffer: COMBINED_DIFF_MAX_BUFFER,
-      raw: true,
-    })
+    const contents = decodeDiffText(await runGitBytes(['cat-file', 'blob', objectId], workTree, { maxBuffer: COMBINED_DIFF_MAX_BUFFER }))
     return { name: path, contents, cacheKey: objectId }
   } catch {
     return null
@@ -1147,17 +1150,16 @@ export async function getDiffStats(
 
   if (scope.kind === 'session' && workTree) {
     const base = await resolveSessionBase(repoRoot, sessionId)
-    if (base) return parseChangedFileStats(await diffSessionCheckout(workTree, repoRoot, sessionId, base, ['--numstat', '--summary']))
+    if (base) return (await diffSessionCheckout(workTree, repoRoot, sessionId, base, readStats)).flat()
   }
 
   const range = await resolveScope(repoRoot, sessionId, scope)
   if (!range || range.from === range.to) return []
-  const out = await runAsync('git',
-    ['-c', 'core.quotepath=false', 'diff', range.from, range.to, '--numstat', '--summary'],
+  return readStats((format) => runAsync('git',
+    ['-c', 'core.quotepath=false', 'diff', range.from, range.to, ...format],
     repoRoot,
-    { maxBuffer: COMBINED_DIFF_MAX_BUFFER },
-  )
-  return parseChangedFileStats(out)
+    { maxBuffer: COMBINED_DIFF_MAX_BUFFER, raw: true },
+  ), repoRoot)
 }
 
 export async function listTurnSnapshots(repoRoot: string, sessionId: string): Promise<TurnSnapshot[]> {

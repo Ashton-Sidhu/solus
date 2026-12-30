@@ -60,6 +60,7 @@ export function useSessionSendActions(
     readonly pendingMessageEditBlocked: boolean;
     readonly hostId: string;
     readonly toolCallVisibility: Parameters<ConversationStore["feed"]["setVisibility"]>[0];
+    readonly foldsUpdates: boolean;
     readonly composerSlotHidden: boolean;
     readonly savingQueuedEdit: boolean;
     readonly voiceInputSession: ReturnType<typeof useGlobalVoiceInput>["session"];
@@ -71,7 +72,7 @@ export function useSessionSendActions(
     shownQuestion, shownPermission, store, gt, composer, anchorMessageId,
     setAnchorMessageId, connection, composerEditorRef, defaultComposerEditorRef,
     contentPresentationKind, scrollCoordinator, setUsageLimitsPanel, reduceMotion, threadScope,
-    draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility,
+    draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility, foldsUpdates,
     composerSlotHidden, savingQueuedEdit, voiceInputSession, composerKey, selectedThreadKey,
   } = inputs;
   const redirectsApproval =
@@ -204,6 +205,9 @@ export function useSessionSendActions(
   useLayoutEffect(() => {
     store.feed.setVisibility(toolCallVisibility);
   }, [store, toolCallVisibility]);
+  useLayoutEffect(() => {
+    store.feed.setFoldsUpdates(foldsUpdates);
+  }, [store, foldsUpdates]);
 
   const collapseComposer = () => {
     composerEditorRef.current?.blur();

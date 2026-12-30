@@ -69,7 +69,7 @@ const GOAL_TITLES = {
 } satisfies Record<ThreadGoal["status"], string>;
 
 export function goalFloatingTitle(goal: ThreadGoal, resolve: MessageResolver = m): string {
-  return resolve(GOAL_TITLES[goal.status]);
+  return resolve(goal.waitsForPullRequest ? msg("Goal waiting for a pull request") : GOAL_TITLES[goal.status]);
 }
 
 export function goalCanResume(goal: ThreadGoal): boolean {

@@ -80,7 +80,7 @@
     const references = readSessionDrag(event.dataTransfer);
     drag.end();
     if (references.length !== 1 || references[0].sessionId !== sessionId || references[0].serverId !== serverId) return;
-    session.ui.sessionWorkspace = { sessionId, serverId, destinationPath };
+    session.ui.sessionWorkspace = { sessionId, serverId, destinationPath, anchor: { x: event.clientX, y: event.clientY } };
   }
 
   function newSessionIn(folder: SidebarFolder): (() => void) | undefined {

@@ -8,6 +8,8 @@
   import { pairCodeSteps } from "@solus/client-core/pairing";
   import { stepTextParts } from "../../lib/step-text";
   import PairingBridge from "./PairingBridge.svelte";
+  import UseSettingsFrom from "./UseSettingsFrom.svelte";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
   import { thisDevice, type PairingPhase } from "./lib/pairing-bridge";
 
   interface Props {
@@ -118,6 +120,11 @@
         </Button>
       {/if}
     </p>
+  {/if}
+  {#if store.pairingView !== "connecting" && store.pairingView !== "error"}
+    <div class="mt-5 border-t border-(--hairline) pt-4">
+      <UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={store.pairingBusy} />
+    </div>
   {/if}
   <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Continue</button>
 </form>

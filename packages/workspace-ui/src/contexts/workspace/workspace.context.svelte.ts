@@ -338,7 +338,10 @@ export class WorkspaceContext implements SurfaceContext {
         if (active?.id === sessionId) this.rememberLastProject(active.run)
       },
       closePlanModal: () => this.closePlanModal(),
-      onTurnSettled: (sessionId, cwd) => this.onTurnSettled?.(sessionId, cwd),
+      onTurnSettled: (sessionId, cwd) => {
+        this.metadata.reportMissingGoal(sessionId)
+        this.onTurnSettled?.(sessionId, cwd)
+      },
       onGoalDefined: (sessionId) => {
         const tabId = this.tabIdForSession(sessionId)
         if (tabId) this.revealGoal(tabId)
@@ -348,7 +351,6 @@ export class WorkspaceContext implements SurfaceContext {
       onSessionInitialized: (sessionId) => {
         const tabId = this.tabIdForSession(sessionId)
         if (!tabId) return
-        void this.metadata.definePendingGoal(tabId)
         void this.metadata.generateSessionMetadata(tabId)
       },
       handlePendingInputSync: (session, events) => syncPendingInputFromEvent(this, session, events),
@@ -911,8 +913,8 @@ export class WorkspaceContext implements SurfaceContext {
     return this.goalSync.set(sessionId, update)
   }
 
-  createThreadGoal(sessionId: string, objective: string): Promise<ThreadGoal> {
-    return this.goalSync.create(sessionId, objective)
+  createThreadGoal(sessionId: string, objective: string, options?: Pick<ThreadGoalSetRequest, 'promptFollows'>): Promise<ThreadGoal> {
+    return this.goalSync.create(sessionId, objective, options)
   }
 
   clearThreadGoal(sessionId: string): Promise<void> {
@@ -1010,6 +1012,7 @@ export class WorkspaceContext implements SurfaceContext {
       task: spec.task,
       boundWorkId: spec.boundWorkId,
       prReview: spec.prReview ?? null,
+      pendingGoalObjective: spec.pendingGoalObjective ?? null,
       prompt: spec.prompt,
     })
     const tabId = uuid()
@@ -1620,6 +1623,39 @@ export class WorkspaceContext implements SurfaceContext {
     if (browserPageId) params.browserPageId = browserPageId
     if (serverId) params.serverId = serverId
     this.router.navigate({ name: 'browser', params }, { automatic: opts.automatic })
+  }
+
+  private get sessionBrowser(): RouteRef<'browser'> | null {
+    const windowSessionId = this.tabs[this.focusedSessionWindowTabId ?? '']?.sessionId
+    const isBesideMain = !windowSessionId || this.focusedSessionWindowTabId === this.chatSurfaceTabId
+    return this.router.surfaceInStrip('browser', isBesideMain ? undefined : `session:${windowSessionId}`)
+  }
+
+  get browserPageKey(): string | null {
+    const params = this.sessionBrowser?.params
+    return params?.browserPageId ? browserStore.keyOf(params.serverId ?? this.fallbackServerId, params.browserPageId) : null
+  }
+
+  private showSessionBrowser(via: Via): void {
+    const windowTabId = this.focusedSessionWindowTabId
+    const browser = this.sessionBrowser
+    if (windowTabId) this.selectTab(windowTabId, via)
+    this.router.navigate(browser ?? { name: 'browser', params: {} }, { via })
+    if (windowTabId) this.sessionWindows.revealMain()
+  }
+
+  toggleBrowser(via: Via = 'click'): void {
+    if (!this.focusedSessionWindowTabId && !this.router.at('settings') && this.router.companionSurface?.name === 'browser') {
+      this.router.hideCompanion()
+      requestInputFocus()
+      return
+    }
+    this.showSessionBrowser(via)
+  }
+
+  focusBrowserAddress(via: Via = 'click'): void {
+    this.showSessionBrowser(via)
+    browserStore.isAddressRequested = true
   }
 
   openDevices(sessionId?: string, serverId?: string, opts: { automatic?: boolean; newTab?: boolean } = {}): void {

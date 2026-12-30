@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    Copy as CopyIcon,
     Download as DownloadIcon,
     Maximize as MaximizeIcon,
     Minimize as MinimizeIcon,
@@ -17,6 +18,8 @@
   import { cn } from "../../../lib/tw";
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { getOwnerWindow } from "../../../lib/owner-window";
+  import { downloadWithFeedback } from "../../../lib/download-feedback";
+  import { canCopyPng, copyPng } from "../../../lib/png-clipboard";
   import { saveSignedUrl } from "../../../lib/signed-file-download";
   import VideoControlButton from "./VideoControlButton.svelte";
   import VideoScrubber from "./VideoScrubber.svelte";
@@ -46,6 +49,7 @@
     toggleVideoFullscreen,
     toggleVideoPictureInPicture,
   } from "./video-commands";
+  import { videoCrossOrigin, videoFramePng } from "./video-frame";
 
   interface Props {
     src: string | null;
@@ -66,10 +70,14 @@
     onRetry,
     class: className,
   }: Props = $props();
-  const ownerDocument = getOwnerWindow().document;
+  const ownerWindow = getOwnerWindow();
+  const ownerDocument = ownerWindow.document;
 
   let playerEl = $state<HTMLSpanElement | null>(null);
   let videoEl = $state<HTMLVideoElement | null>(null);
+  let videoWidth = $state(0);
+  let videoHeight = $state(0);
+  const displayRatio = $derived(videoWidth && videoHeight ? videoWidth / videoHeight : aspectRatio);
   let hasSettledInView = $state(false);
   let playingSrc = $state<string | null>(null);
   let failedSrc = $state<string | null>(null);
@@ -98,6 +106,8 @@
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
 
   const currentSrc = $derived(videoPlaybackSource(src, playingSrc));
+  const crossOrigin = $derived(currentSrc === null ? undefined : videoCrossOrigin(currentSrc));
+  const canCopyFrame = $derived(crossOrigin !== undefined && canCopyPng(ownerWindow));
   const hasFailed = $derived(
     currentSrc === null ? sourceFailed : failedSrc === currentSrc,
   );
@@ -275,10 +285,10 @@
     isPointerActive = false;
   }
 
-  function showFlash(text: string) {
+  function showFlash(text: string, durationMs = 700) {
     flash = text;
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => (flash = null), 700);
+    flashTimer = setTimeout(() => (flash = null), durationMs);
   }
 
   function setRate(rate: number) {
@@ -309,13 +319,24 @@
     }
   }
 
-  async function download() {
-    if (!currentSrc) return;
+  async function copyFrame() {
+    const video = videoEl;
+    if (!video) return;
+    if (!canCopyFrame) return showFlash("Copy frame is not available", 2500);
     try {
-      await saveSignedUrl(currentSrc, label);
-    } catch {
-      showFlash("Download failed");
+      await copyPng(() => videoFramePng(video), ownerWindow);
+      showFlash("Frame copied", 1500);
+    } catch (error) {
+      const isRefused = error instanceof Error && error.name === "NotAllowedError";
+      showFlash(isRefused || !(error instanceof Error) ? "The clipboard is not available" : error.message, 2500);
     }
+  }
+
+  function download() {
+    const source = currentSrc;
+    if (!source) return;
+    if (isFullscreen) showFlash("Downloading…");
+    void downloadWithFeedback(label, () => saveSignedUrl(source, label));
   }
 
   function runCommand(video: HTMLVideoElement, command: VideoKeyCommand) {
@@ -333,6 +354,7 @@
       case "toggle-loop": return toggleLoop();
       case "toggle-fullscreen": return void toggleFullscreen();
       case "toggle-picture-in-picture": return void togglePictureInPicture();
+      case "copy-frame": return void copyFrame();
       case "release-focus":
         playerEl?.blur();
         return requestInputFocus();
@@ -363,12 +385,12 @@
   }
 </script>
 
-<span class={cn("relative block w-full", className)}>
+<span class={cn("relative block w-full", className)} style:--video-ratio={displayRatio}>
   {#if hasFailed}
     <span
       role="alert"
       class="flex w-full flex-col items-center justify-center gap-3 rounded-lg border border-(--solus-surface-secondary) bg-(--solus-surface-primary) p-4 text-center text-sm text-(--solus-text-secondary)"
-      style:aspect-ratio={aspectRatio}
+      style:aspect-ratio={displayRatio}
     >
       <span class="inline-flex max-w-full items-center gap-1.5">
         <TriangleAlertIcon size={14} aria-hidden="true" class="shrink-0" />
@@ -391,7 +413,7 @@
           <Button
             size="sm"
             variant="ghost"
-            onclick={() => void download()}
+            onclick={download}
             class="pointer-coarse:tap-area "
           >
             <DownloadIcon aria-hidden="true" />
@@ -410,7 +432,7 @@
       class="@container/video relative block w-full overflow-hidden rounded-lg bg-black outline-none [contain:layout_paint] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--solus-tx-focus-ring) [&:fullscreen]:rounded-none {controlsShown || paused
         ? ''
         : 'cursor-none'}"
-      style:aspect-ratio={aspectRatio}
+      style:aspect-ratio={displayRatio}
       onkeydown={handleKeydown}
       onpointermove={wakeControls}
       onpointerdown={wakeControls}
@@ -427,7 +449,10 @@
           bind:muted
           bind:playbackRate
           bind:duration
+          bind:videoWidth
+          bind:videoHeight
           bind:buffered
+          crossorigin={crossOrigin}
           src={currentSrc}
           {poster}
           loop={isLooping}
@@ -536,11 +561,19 @@
             onclick={() => void togglePictureInPicture()}
           />
         {/if}
+        {#if canCopyFrame}
+          <VideoControlButton
+            label="Copy frame (c)"
+            icon={CopyIcon}
+            class="@max-[28rem]/video:hidden"
+            onclick={() => void copyFrame()}
+          />
+        {/if}
         <VideoControlButton
           label="Download"
           icon={DownloadIcon}
           class="@max-[26rem]/video:hidden"
-          onclick={() => void download()}
+          onclick={download}
         />
         <VideoControlButton
           label={isFullscreen ? "Exit full screen (f)" : "Full screen (f)"}
@@ -554,7 +587,7 @@
       role="status"
       aria-label="Loading video"
       class="block w-full rounded-lg bg-(--solus-surface-primary)"
-      style:aspect-ratio={aspectRatio}
+      style:aspect-ratio={displayRatio}
     ></span>
   {/if}
 </span>

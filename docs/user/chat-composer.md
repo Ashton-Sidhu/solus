@@ -87,6 +87,18 @@ When you open **New project** from the composer, it starts with the host
 selected in **Run on**. Use the same picker to change the machine before
 you create the project.
 
+## Search for names with spaces
+
+You can type a file, folder, or session name with its spaces in the composer
+picker. For example, type `@Foreign Subsidiaries` to find a folder with that
+name. On desktop and web, type `#` for sessions, plans, and other references.
+On mobile, `@` finds sessions too.
+
+After the first space, the picker shows only names and paths that contain
+the text you typed. If there are none, the picker closes and your text stays a normal
+message. On desktop and web, press **Esc** to close the picker yourself.
+This follows the [T3 Code picker change](https://github.com/pingdotgg/t3code/pull/64672).
+
 ## Mention a repository
 
 Type `@` and part of a repository name in the composer. The project suggestions

@@ -9,7 +9,8 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { toasts } from "../../lib/toasts";
   import { requestInputFocus } from "../../lib/inputFocus";
-  import { canCopyTablePng, copyMarkdownTable, copyTablePng, copyTableText } from "./lib/table-clipboard";
+  import { canCopyPng, copyPng } from "../../lib/png-clipboard";
+  import { copyMarkdownTable, copyTableText } from "./lib/table-clipboard";
   import { rowsToCsv, rowsToMarkdown, tableRows } from "./lib/table-copy";
 
   let { children }: { children?: Snippet } = $props();
@@ -31,7 +32,7 @@
     try {
       if (format === "html" || format === "chat") await copyMarkdownTable(source, format);
       else if (format === "png") {
-        await copyTablePng(async () => {
+        await copyPng(async () => {
           const { renderTablePng } = await import("./lib/table-png");
           return renderTablePng(source);
         });
@@ -106,7 +107,7 @@
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("html")}>Copy as HTML</DropdownMenu.Item>
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("markdown")}>Copy as Markdown</DropdownMenu.Item>
         <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("csv")}>Copy as CSV</DropdownMenu.Item>
-        {#if canCopyTablePng()}
+        {#if canCopyPng()}
           <DropdownMenu.Item disabled={isCopying} onSelect={() => copyAs("png")}>Copy as PNG</DropdownMenu.Item>
         {/if}
       </DropdownMenu.Content>

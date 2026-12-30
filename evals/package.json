@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "orchestration": "bun --preload ../tests/preload.ts orchestration/run.ts",
+    "pull-request-read": "bun --preload ../tests/preload.ts pull-request-read/run.ts",
+    "sudo-fingerprint": "bun --preload ../tests/preload.ts sudo-fingerprint/run.ts",
     "visual-artifacts": "bun --env-file=../.env visual-artifacts/run.ts",
     "check": "tsc --noEmit -p tsconfig.json",
     "test": "bun test"

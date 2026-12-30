@@ -7,6 +7,7 @@
 	let {
 		ref = $bindable(null),
 		sideOffset = 4,
+		collisionPadding = 8,
 		portalProps,
 		class: className,
 		...restProps
@@ -20,8 +21,10 @@
 		bind:ref
 		data-slot="context-menu-content"
 		{sideOffset}
+		{collisionPadding}
+		oncontextmenu={(event) => event.preventDefault()}
 		class={cn(
-			"data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 text-popover-foreground menu-surface z-[10002] min-w-32 p-1.5 ring-0 duration-100 outline-none",
+			"data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 text-popover-foreground menu-surface z-[10002] min-w-32 max-h-(--bits-context-menu-content-available-height) overflow-y-auto p-1.5 ring-0 duration-100 outline-none data-closed:overflow-hidden",
 			className
 		)}
 		{...restProps}

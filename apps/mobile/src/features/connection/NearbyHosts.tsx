@@ -15,11 +15,11 @@ import { useListened } from "@solus-mobile/app/app-context";
 export function NearbyHosts({
   onSelect,
   disabled,
-  syncSettings,
+  settingsFrom,
 }: {
   onSelect: (url: string, hostId: string) => void;
   disabled: boolean;
-  syncSettings: boolean | null;
+  settingsFrom: string | null;
 }) {
   const display = useHostDisplay();
   const rows = useListened(hostRows.changes, hostRows.rows);
@@ -48,7 +48,7 @@ export function NearbyHosts({
         { url: nearbyUrl(host), name: host.name, onTailnet: host.source === "tailnet" },
         checkCode,
         signal,
-        syncSettings,
+        settingsFrom,
       );
     });
   return (

@@ -28,7 +28,8 @@ import { claudeUsageFromApi, claudeUsageWithAccount, parseClaudeUsageReport } fr
 import { gatewayDiscoveryWaitMs } from './claude-models'
 import { toContextBreakdown } from './claude-context-usage'
 import type { ClaudeUsageReport } from './claude-usage'
-import type { AgentSlashCommand, ContextUsage, NormalizedEvent, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
+import type { ClaudeLoadedCommands } from './claude-plugin-helpers'
+import type { ContextUsage, NormalizedEvent, PermissionMode, ReasoningEffort } from '@solus/contracts/types'
 import type { ResultEvent } from '@solus/contracts/claude-types'
 import { isScheduleTaskId, ScheduledWakes } from './scheduled-wakes'
 import { z } from 'zod'
@@ -165,6 +166,11 @@ export interface ClaudeSeat {
   envToken?: string
   env?: NodeJS.ProcessEnv
   user?: ProcessUser
+}
+
+async function seatExecutable(seat: ClaudeSeat | undefined): Promise<string> {
+  const configured = seat?.binaryPath
+  return configured && (configured !== 'claude' || seat.user) ? configured : resolveClaudeExecutable()
 }
 
 export function claudeEnv(seat?: ClaudeSeat): NodeJS.ProcessEnv {
@@ -433,9 +439,7 @@ export class ClaudeAgent {
     const forks = new ClaudeForkedSkills(join(configDirectory, 'projects'), cwd, abortController.signal, opts.persistSession !== false, opts.seat?.user)
     const events = (async function* (): AsyncGenerator<NormalizedEvent> {
       try {
-        const configuredBinary = opts.seat?.binaryPath
-        const executable = configuredBinary && (configuredBinary !== 'claude' || opts.seat?.user)
-          ? configuredBinary : await resolveClaudeExecutable()
+        const executable = await seatExecutable(opts.seat)
         const env = claudeOptions.env
         const [toolSearch, enableChrome] = await Promise.all([
           opts.bare ? undefined : resolveClaudeToolSearchOverride(cwd, configDirectory, env),
@@ -604,7 +608,7 @@ export class ClaudeAgent {
     return { events, result, stopTask }
   }
 
-  async supportedCommands(opts: { cwd: string; model?: string | null; seat?: ClaudeSeat }): Promise<AgentSlashCommand[]> {
+  async loadedCommands(opts: { cwd: string; model?: string | null; seat?: ClaudeSeat }): Promise<ClaudeLoadedCommands> {
     const abortController = new AbortController()
     async function* emptyInput(): AsyncGenerator<never> {
       await new Promise<void>((resolve) =>
@@ -619,8 +623,8 @@ export class ClaudeAgent {
         cwd: resolveHomePath(opts.cwd),
         model: opts.model ?? undefined,
         abortController,
-        settingSources: ['user', 'project'],
-        pathToClaudeCodeExecutable: await resolveClaudeExecutable(),
+        settingSources: CLAUDE_TURN_SETTING_SOURCES,
+        pathToClaudeCodeExecutable: await seatExecutable(opts.seat),
         plugins: [{type: 'local', path: solusPluginsDir()}],
         ...claudeLaunch(opts.seat),
       },
@@ -628,12 +632,19 @@ export class ClaudeAgent {
     const drain = (async () => { try { for await (const _ of cquery) {  } } catch {  } })()
     try {
       const commands = await cquery.supportedCommands()
-      return commands.map((c) => ({
-        name: c.name,
-        description: c.description,
-        argumentHint: c.argumentHint || undefined,
-        aliases: c.aliases,
-      }))
+      const usage = await cquery.getContextUsage({ detail: 'summary' }).catch((error) => {
+        log.warn('claude_loaded_skills_failed', { error: error instanceof Error ? error.message : String(error) })
+        return null
+      })
+      return {
+        commands: commands.map((c) => ({
+          name: c.name,
+          description: c.description,
+          argumentHint: c.argumentHint || undefined,
+          aliases: c.aliases,
+        })),
+        skills: usage?.skills?.skillFrontmatter ?? [],
+      }
     } finally {
       abortController.abort()
       await drain.catch(() => {})

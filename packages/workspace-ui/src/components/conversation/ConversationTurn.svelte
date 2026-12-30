@@ -6,13 +6,14 @@
   import type { ReplySegment } from "@solus/client-core/reply-pull-requests";
   import { getClientShellContext, getSettingsContext, getWorkspaceContext, hosts } from "../../contexts";
   import { runningServers } from "../../contexts/running-servers/running-servers.store.svelte";
+  import { repliesBeforeUpdates } from "@solus/client-core/fold-visibility";
   import { backgroundWorkIsServers, watchedPullRequests } from "@solus/client-core/background-work";
   import { backgroundServersOf, NO_BACKGROUND_SERVERS } from "./lib/background-servers";
   import { isSectionShown } from "../project-panel/lib/panel-items";
   import { sessionArtifactsStore } from "../../contexts/sessions/session-artifacts.store.svelte";
   import { turnReplyCards } from "./lib/turn-reply-cards";
   import { NO_BURST, type UserBurst } from "./lib/user-burst";
-  import { type Turn, type GroupedItem, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
+  import { type Turn, type GroupedItem, hasFoldedWork, isRelayTurn, itemKey, needsLiveRow, shouldAnimateTurnEntry, visibleTurnBody } from "./lib/turns";
   import { backgroundRows, describeBackgroundWait } from "./lib/activity-summary";
   import BackgroundWorkRow from "./BackgroundWorkRow.svelte";
   import McpTaskRows from "./McpTaskRows.svelte";
@@ -25,6 +26,7 @@
   import TurnActivityRow from "./TurnActivityRow.svelte";
   import StatusCard from "./StatusCard.svelte";
   import TurnEndDivider from "./TurnEndDivider.svelte";
+  import TurnFailureRow from "./TurnFailureRow.svelte";
   import ToolInputStatus from "./ToolInputStatus.svelte";
   import TurnArtifacts from "./TurnArtifacts.svelte";
   import TurnImageGallery from "./TurnImageGallery.svelte";
@@ -64,6 +66,14 @@
     if (turn.live || expanded) hasShownActivity = true;
   });
   const items = $derived([...body, ...turn.tail]);
+  const keepsReplies = $derived(!expanded && !turn.live
+    && (!!turn.parts || turn.visibleWhenCollapsed.some((item) => item.kind === "assistant")));
+  const ruleIndex = $derived(keepsReplies
+    ? items.findIndex((item) => turn.visibleWhenCollapsed.includes(item) || turn.tail.includes(item))
+    : body.length);
+  const endedReplies = $derived(keepsReplies && turn.parts
+    ? repliesBeforeUpdates([...turn.body, ...turn.tail], new Set([...turn.visibleWhenCollapsed, ...turn.tail]))
+    : null);
   const session = getWorkspaceContext();
   const shell = getClientShellContext();
   const isSubagentTurn = !!getSubagentOwner();
@@ -134,7 +144,7 @@
 {@const working = live && isLastTurn && !isAwaitingInput}
 {@const hasSummaryRow =
   !live &&
-  (activity.length > 0 || turn.end?.kind === "failed")}
+  (hasFoldedWork(turn, activity) || turn.end?.kind === "failed")}
 {@const relayTurn = isRelayTurn(turn)}
 {#snippet turnContent()}
 {#if settledSetupCard}
@@ -145,6 +155,7 @@
     {turn}
     live={false}
     {expanded}
+    {serverId}
     attempt={isLastTurn ? (attempt) : 1}
     onToggle={() => onToggle(expanded)}
     strip={hasToolStrip(outputs) ? outputStrip : undefined}
@@ -159,7 +170,7 @@
 {#if items.length > 0}
   <div class="turn-items space-y-(--turn-item-gap)">
     {#if body.length > 0 && expanded && settings.showToolCalls}
-      <div class="turn-item" class:is-open={!live}><ToolInputStatus tools={turn.tools} history={history} /></div>
+      <div class="turn-item" class:is-open={hasSummaryRow}><ToolInputStatus tools={turn.tools} history={history} /></div>
     {/if}
     {#each items as item, itemIdx (itemKey(item))}
       {@const folds = itemIdx < body.length && !turn.visibleWhenCollapsed.includes(item)}
@@ -168,9 +179,10 @@
         data-body-kind={itemIdx < body.length ? item.kind : undefined}
         data-item-key={itemKey(item)}
         hidden={folds && !live && !expanded}
-        class:is-open={itemIdx < body.length && !live && expanded}
+        class:is-open={hasSummaryRow && itemIdx < body.length && expanded}
+        style:--turn-item-gap={endedReplies?.has(item) ? "1rem" : undefined}
       >
-        {#if hasSummaryRow && itemIdx === body.length}<div class="turn-rule"></div>{/if}
+        {#if hasSummaryRow && itemIdx === ruleIndex}<div class="turn-rule" class:-mt-1.5={!expanded}></div>{/if}
         {#if item.kind === "tool-group"}
           <ToolGroupItem
             history={history}
@@ -197,6 +209,12 @@
                 />
               {/if}
             {/each}
+          {/if}
+        {:else if item.kind === "turn-end"}
+          {#if item.end.kind === "failed"}
+            <TurnFailureRow detail={item.end.detail} />
+          {:else}
+            <TurnEndDivider end={item.end} {serverId} {skipMotion} />
           {/if}
         {:else if item.kind === "thought"}
           <ThoughtRow message={item.message} {skipMotion} live={working && itemIdx === body.length - 1} />
@@ -280,5 +298,5 @@
   .turn-item.is-open { position: relative; margin-left: 0.9375rem; padding-left: 0.75rem; border-left: 0.0625rem solid color-mix(in oklch, var(--foreground) 9%, transparent); }
   .turn-item.is-open { --hover-rail-clear: 0.8125rem; --hover-rail-indent: 1.75rem; }
   .turn-item.is-open:has(+ .turn-item.is-open)::after { content: ""; position: absolute; left: -0.0625rem; top: 100%; width: 0.0625rem; height: var(--turn-item-gap); background: color-mix(in oklch, var(--foreground) 9%, transparent); }
-  .turn-rule { height: 0.0625rem; margin: 0 0 0.75rem; background: color-mix(in oklch, var(--foreground) 8%, transparent); }
+  .turn-rule { height: 0.0625rem; margin-bottom: 0.375rem; background: color-mix(in oklch, var(--foreground) 8%, transparent); }
 </style>

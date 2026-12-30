@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import ProjectProviderSettings from "./ProjectProviderSettings.svelte";
   import ProviderInstancesSettings from "./ProviderInstancesSettings.svelte";
   import { untrack } from "svelte";
@@ -11,10 +10,9 @@
   interface Props {
     serverId?: string;
     projectCwd?: string | null;
-    scopeControl?: Snippet;
   }
 
-  let { serverId, projectCwd, scopeControl }: Props = $props();
+  let { serverId, projectCwd }: Props = $props();
 
   const setup = $derived(serverId ? hostSetupStore.sessionFor(serverId) : null);
   const hasSeats = $derived(!!serverId && seatsStore.hasSeats.get(serverId) === true);
@@ -32,10 +30,7 @@
 </script>
 
 {#if projectCwd && serverId}
-  <div class="flex flex-col gap-5">
-    {@render scopeControl?.()}
-    <ProjectProviderSettings {serverId} cwd={projectCwd} />
-  </div>
+  <ProjectProviderSettings {serverId} cwd={projectCwd} />
 {:else}
   {#if serverId && setup}
     <SeatsSettings {serverId} />
@@ -43,11 +38,6 @@
   {:else}
     <p class="text-workspace-chrome text-muted-foreground">Connect a host to manage providers, sign-in, and models.</p>
   {/if}
-  {#if serverId}
-    <div class="flex flex-col gap-5">
-      {@render scopeControl?.()}
-      <ProviderInstancesSettings {serverId} />
-    </div>
-  {/if}
+  {#if serverId}<ProviderInstancesSettings {serverId} />{/if}
   <p class="text-workspace-chrome text-muted-foreground">These model preferences are yours. They follow your account when settings sync is on.</p>
 {/if}

@@ -21,7 +21,7 @@ export type { LocalConnectionInfo, SolusAPI } from '@solus/contracts/host-api'
 import type { LocalConnectionInfo } from '@solus/contracts/host-api'
 
 export type { NativeSolusAPI } from '@solus/contracts/host-api'
-import type { GuestShortcut, NativeContextMenuItem, NativeSolusAPI } from '@solus/contracts/host-api'
+import type { GuestShortcut, NativeSolusAPI } from '@solus/contracts/host-api'
 import type { NativeServerForwardRequest } from '@solus/contracts/running-servers'
 import type { AppShortcutOffer, AppShortcutRequest, AppShortcutTarget, AppWindowRequest, AppWindowWorkspaceRequest } from '@solus/contracts/app-shortcuts'
 import type { AppDesktopEvent, AppDesktopValue, AppPermissionChange } from '@solus/contracts/app-desktop'
@@ -43,16 +43,12 @@ function channelFanOut<Args extends unknown[]>(channel: string): (cb: (...args: 
   }
 }
 
-const subscribeQuoteSelection = channelFanOut<[text: string, sourceTabId: string]>('solus:quote-selection')
-const subscribeAskSelectionInNewSession
-  = channelFanOut<[text: string, sourceTabId: string]>('solus:ask-selection-in-new-session')
-const subscribeOpenSelectedLink = channelFanOut<[url: string, sourceTabId: string]>('solus:open-selected-link')
-const subscribeContextMenuItem = channelFanOut<[id: string]>('solus:context-menu-item')
 const subscribeSystemAlertClick = channelFanOut<[target: SystemAlertTarget]>('solus:system-alert-clicked')
 const subscribeThemeChange = channelFanOut<[isDark: boolean]>('solus:theme-changed')
 const subscribeWindowShown = channelFanOut<[]>('solus:window-shown')
 const subscribeWindowHidden = channelFanOut<[]>('solus:window-hidden')
 const subscribeTrackpadScroll = channelFanOut<[phase: 'begin' | 'end']>('solus:trackpad-scroll')
+const subscribeZoomRequest = channelFanOut<[direction: 'in' | 'out']>('solus:zoom-request')
 const subscribeGuestShortcut = channelFanOut<[shortcut: GuestShortcut]>('solus:guest-shortcut')
 const subscribeAccountStateChange = channelFanOut<[state: AccountState]>('solus:account-state-changed')
 const subscribeCloudAddressChange = channelFanOut<[address: CloudAddressState]>('solus:cloud-address-changed')
@@ -79,7 +75,7 @@ const nativeApi: NativeSolusAPI = {
   rendererMounted: () => ipcRenderer.send('solus:renderer-mounted'),
   prepareFileDrag: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('solus:prepare-file-drag', name, data),
   showLocalFileCopy: (name, data, action) => ipcRenderer.invoke('solus:show-local-file-copy', name, data, action),
-  downloadHostAsset: (url: string) => ipcRenderer.invoke('solus:download-host-asset', url),
+  downloadHostAsset: (url: string, name = '') => ipcRenderer.invoke('solus:download-host-asset', url, name),
   startFileDrag: (token: string) => ipcRenderer.invoke('solus:start-file-drag', token),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   setZoomFactor: (factor: number) =>
@@ -87,17 +83,10 @@ const nativeApi: NativeSolusAPI = {
   allowSessionWindow: (name: string) => ipcRenderer.invoke('solus:allow-session-window', name),
   revealSessionWindow: (name: string | null) => ipcRenderer.invoke('solus:reveal-session-window', name),
   writeClipboardText: (text: string) => ipcRenderer.invoke('solus:write-clipboard-text', text),
-  setQuoteContext: (tabId: string | null) =>
-    ipcRenderer.send('solus:set-quote-context', tabId),
-  onQuoteSelection: subscribeQuoteSelection,
-  onAskSelectionInNewSession: subscribeAskSelectionInNewSession,
-  onOpenSelectedLink: subscribeOpenSelectedLink,
-  setContextMenuItems: (items: NativeContextMenuItem[]) =>
-    ipcRenderer.send('solus:set-context-menu-items', items),
-  onContextMenuItem: subscribeContextMenuItem,
   onThemeChange: subscribeThemeChange,
   onWindowShown: subscribeWindowShown,
   onWindowHidden: subscribeWindowHidden,
+  onZoomRequest: subscribeZoomRequest,
   onTrackpadScroll: subscribeTrackpadScroll,
   setGuestShortcuts: (shortcuts: GuestShortcut[]) =>
     ipcRenderer.send('solus:set-guest-shortcuts', shortcuts),

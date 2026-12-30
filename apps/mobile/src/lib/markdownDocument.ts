@@ -2,6 +2,8 @@ import type { Root, RootContent } from "mdast";
 import { unified, type Processor } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { parseSessionHref, sessionUrlMatches } from "@solus/contracts/session-link";
+import { hasThreadLinks } from "@solus-mobile/lib/shared/threadLinks";
 import { remarkKeepWindowsProsePaths } from "@solus-mobile/lib/shared/markdownWindowsPaths";
 import { absoluteFilePathMatches } from "@solus-mobile/lib/shared/markdownLinks";
 import { isWindowsAbsolutePath } from "@solus-mobile/lib/shared/path";
@@ -572,6 +574,30 @@ export function markdownWithFileEmbeds(
   };
   visit(root);
   return { markdown: applyMarkdownEdits(markdown, edits), fileHrefs };
+}
+
+export function markdownWithSessionLinks(markdown: string, label: (href: string) => string): string {
+  if (!hasThreadLinks(markdown)) return markdown;
+  const [, source] = splitLeadingBom(markdown);
+  const edits: MarkdownEdit[] = [];
+  const link = (start: number, end: number, url: string) => {
+    const text = label(url).replace(/\s+/g, " ").replace(/[\\[\]`*_~|&<>]/g, "\\$&");
+    edits.push({ start, end, content: `[${text}](<${url.replace(/&/g, "\\&")}>)` });
+  };
+  const visit = (node: MarkdownNode) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (node.type === "link" || node.type === "linkReference") {
+      // `<session://…>` is the only link that has no label of its own.
+      if (node.type === "link" && start !== undefined && end !== undefined && source[start] === "<" && parseSessionHref(node.url))
+        link(start, end, node.url);
+    } else if (node.type === "text" && start !== undefined && end !== undefined) {
+      for (const { index, url } of sessionUrlMatches(source.slice(start, end)))
+        link(start + index, start + index + url.length, url);
+    } else if ("children" in node) node.children.forEach(visit);
+  };
+  visit(parser.parse(markdown));
+  return applyMarkdownEdits(markdown, edits);
 }
 
 const DIRECTION_MARK = { ltr: "‎", rtl: "‏" } as const;

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { LogOut as SignOutIcon, Power as PowerIcon, SlidersHorizontal as ToolsIcon, X as RemoveIcon } from "@lucide/svelte";
+  import { tick, untrack } from "svelte";
+  import { LogOut as SignOutIcon, Pencil as EditIcon, Power as PowerIcon, SlidersHorizontal as ToolsIcon, X as RemoveIcon } from "@lucide/svelte";
   import type { Integration } from "@solus/contracts/integration-types";
   import { IntegrationSignIn } from "@solus/contracts/integrations/integration-sign-in";
   import type { ProjectMcpServer } from "@solus/contracts/shared-projects";
@@ -16,9 +16,11 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import ProjectMcpAdd from "./ProjectMcpAdd.svelte";
   import ProjectRow from "./ProjectRow.svelte";
+  import ProjectServerEditor from "./ProjectServerEditor.svelte";
   import ProjectSection from "./ProjectSection.svelte";
   import { serverTarget } from "@solus/contracts/integrations/project-server";
   import { allProjectsServerCount, projectServerLines } from "./lib/project-mcp-servers";
+  import { ProjectServerForm } from "./lib/project-server-form.svelte";
   import type { ProjectSetupSaves } from "./lib/project-setup-saves.svelte";
 
   interface Props {
@@ -51,6 +53,7 @@
   });
   const allProjectsCount = $derived(allProjectsServerCount(integrations ?? [], projectId, servers));
   let problem = $state<string | null>(null);
+  let editor = $state.raw<ProjectServerForm | null>(null);
 
   $effect(() => {
     const id = hostId;
@@ -68,6 +71,18 @@
   function add(server: ProjectMcpServer): Promise<string | null> {
     problem = null;
     return saves.addServer(server);
+  }
+
+  function edit(server: ProjectMcpServer) {
+    problem = null;
+    // The menu gives focus back to its row when it closes. The editor takes it after that.
+    requestAnimationFrame(() => (editor = new ProjectServerForm($state.snapshot(server), () => servers)));
+  }
+
+  async function closeEditor(name: string) {
+    editor = null;
+    await tick();
+    document.querySelector<HTMLElement>(`[data-project-server="${name}"] button`)?.focus();
   }
 
   async function remove(name: string) {
@@ -107,6 +122,10 @@
         {#if item.canEdit}<DropdownMenu.Separator />{/if}
       {/if}
       {#if item.canEdit}
+        <DropdownMenu.Item onSelect={() => edit(server)}>
+          <EditIcon size={16} aria-hidden="true" />
+          Edit
+        </DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => void remove(server.name)}>
           <RemoveIcon size={16} aria-hidden="true" />
           Remove from project
@@ -135,20 +154,24 @@
         >Sign in</Button>
       {/if}
     {/snippet}
-    <div class="flex min-w-0 flex-col gap-1.5">
-      <ProjectRow
-        name={server.name}
-        note={line?.action ? null : line?.state}
-        title={serverTarget(server)}
-        {icon}
-        menu={integration || item.canEdit ? menu : undefined}
-        action={line?.action ? action : undefined}
-      />
-      {#if hostState && integration && line?.action === "approve" && hostState.processes.errorOf(integration.id)}
-        <p class="m-0 text-chrome-dense break-words text-(--solus-status-error)" role="alert">{hostState.processes.errorOf(integration.id)}</p>
-      {/if}
-      {#if hostId && integration && (line?.needsValues || (line?.action === "sign-in" && flow))}
-        <div class="pb-2"><IntegrationConnectForm serverId={hostId} integrationId={integration.id} integrationName={server.name} compact /></div>
+    <div class="flex min-w-0 flex-col gap-1.5" data-project-server={server.name}>
+      {#if editor?.previous.name === server.name}
+        <ProjectServerEditor form={editor} {saves} {icon} hasSavedValues={!!integration && isSignedIn(integration)} onClose={closeEditor} />
+      {:else}
+        <ProjectRow
+          name={server.name}
+          note={line?.action ? null : line?.state}
+          title={serverTarget(server)}
+          {icon}
+          menu={integration || item.canEdit ? menu : undefined}
+          action={line?.action ? action : undefined}
+        />
+        {#if hostState && integration && line?.action === "approve" && hostState.processes.errorOf(integration.id)}
+          <p class="m-0 text-chrome-dense break-words text-(--solus-status-error)" role="alert">{hostState.processes.errorOf(integration.id)}</p>
+        {/if}
+        {#if hostId && integration && (line?.needsValues || (line?.action === "sign-in" && flow))}
+          <div class="pb-2"><IntegrationConnectForm serverId={hostId} integrationId={integration.id} integrationName={server.name} compact /></div>
+        {/if}
       {/if}
     </div>
   {/each}

@@ -8,6 +8,13 @@ export const sessionExecutionPhaseSchema = z.enum([
 export const sessionTurnOutcomeSchema = z.enum(['completed', 'failed', 'interrupted', 'dead'])
 export type SessionTurnOutcome = z.infer<typeof sessionTurnOutcomeSchema>
 
+export const sessionTurnFailureSchema = z.object({
+  class: z.enum(['auth', 'structured_output', 'provider_error', 'run_error'])
+    .meta({ description: '`provider_error` is any other failure that the provider reported. `run_error` is a run that broke without a report from the provider.' }),
+  code: z.string().optional().meta({ description: 'The code that the provider gave, unchanged.' }),
+})
+export type SessionTurnFailure = z.infer<typeof sessionTurnFailureSchema>
+
 export const delegatedRequestSchema = z.enum(['question', 'permission', 'plan', 'action'])
 
 export const sessionExecutionSchema = z.strictObject({
@@ -24,6 +31,8 @@ export const sessionExecutionSchema = z.strictObject({
     outcome: sessionTurnOutcomeSchema,
     startedAt: z.number(),
     endedAt: z.number(),
+    /** Claude Code ends a failed turn as completed, so this does not depend on the outcome. */
+    failure: sessionTurnFailureSchema.optional(),
   }).nullable(),
   hasPendingQuestion: z.literal(true).optional(),
   needsUserAction: z.literal(true).optional(),

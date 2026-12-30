@@ -1,7 +1,7 @@
 import { PersonalSettingsHosts, personalSettingsHomeId } from '@solus/client-core/host-personal-settings'
 import { agentProfileHomeHost } from '@solus/client-core/agent-profile-sync'
 import type { DocumentSyncStorage } from '@solus/client-core/document-sync'
-import type { PersonalDocumentKind, PersonalSettingsPatch } from '@solus/contracts/settings'
+import type { PersonalDocumentKind, PersonalSettingsDocument } from '@solus/contracts/settings'
 import type { HostConnection } from '../hosts/host-connections'
 import type { Listeners } from '../../lib/listeners'
 import type { AgentProfileLocalStore } from './agent-profile-local'
@@ -15,7 +15,7 @@ export interface PersonalDocumentHostsDeps {
   defaultHostId(): string | null
   settingsCopyChanges: Listeners
   storage: DocumentSyncStorage
-  onPersonalChange?(fromHostId: string | null, change: PersonalSettingsPatch): void
+  onPersonalChange?(hostId: string | null, before: PersonalSettingsDocument): void
 }
 
 export function followPersonalDocumentHosts(deps: PersonalDocumentHostsDeps): () => void {
@@ -66,10 +66,10 @@ export function followPersonalDocumentHosts(deps: PersonalDocumentHostsDeps): ()
       profile.forget()
       refresh()
     }),
-    personal.onLocalChange((change) => {
+    personal.onLocalChange((change, before) => {
       if (personal.isSignedIn) return
       settings.recordLocalChange(change)
-      deps.onPersonalChange?.(settings.homeHostId, change)
+      deps.onPersonalChange?.(settings.homeHostId, before)
     }),
     agentProfile.onLocalChange((change) => { if (!agentProfile.isSignedIn) profile.recordLocalChange(change) }),
   ]

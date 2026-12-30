@@ -31,11 +31,11 @@
   import { MIN_TRACK_PX } from "./lib/table-grid";
   import { modelName, providerMark } from "./lib/provider";
   import ProviderMark from "../ui/ProviderMark.svelte";
-  import { turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
+  import { turnHostOptions, turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
   import type { TurnUserChoice } from "./lib/turn-users";
   import { turnStatusMark } from "./lib/turn-status";
   import InsightsPill from "./InsightsPill.svelte";
-  import HostRowContent from "../servers/HostRowContent.svelte";
+  import HostCombobox from "../servers/HostCombobox.svelte";
   import TurnStatusFilters from "./TurnStatusFilters.svelte";
   import TurnStatusMark from "./TurnStatusMark.svelte";
   import type { MetricsTurnStatusCounts, TurnFlag } from "@solus/contracts/observability-types";
@@ -321,33 +321,19 @@
 </script>
 
 {#snippet hostMenu(change: (hostId: string | null | undefined) => void)}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger>
-      {#snippet child({ props })}
-        <InsightsPill {...props} class="max-w-48" aria-label="Filter by host">
-          <span class="truncate">{activeHost?.label ?? hostFilterLabel ?? "All hosts"}</span>
-          <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
-        </InsightsPill>
-      {/snippet}
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-56">
-      <DropdownMenu.RadioGroup
-        value={hostValue}
-        onValueChange={(value) => change(hostChoices.find((choice) => choice.value === value)?.hostId)}
-      >
-        {#each hostChoices as choice (choice.value)}
-          <DropdownMenu.RadioItem value={choice.value}>
-            {#if choice.row}
-              <HostRowContent row={choice.row} />
-            {:else}
-              <span class="min-w-0 flex-1 truncate">{choice.label}</span>
-            {/if}
-            {#if choice.count !== null}<span class="text-muted-foreground tabular-nums">{choice.count}</span>{/if}
-          </DropdownMenu.RadioItem>
-        {/each}
-      </DropdownMenu.RadioGroup>
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
+  <HostCombobox
+    label="Filter by host"
+    options={turnHostOptions(hostChoices)}
+    selected={[hostValue]}
+    onSelect={(id) => change(hostChoices.find((choice) => choice.value === id)?.hostId)}
+  >
+    {#snippet trigger({ props })}
+      <InsightsPill {...props} class="max-w-48" aria-label="Filter by host">
+        <span class="truncate">{activeHost?.label ?? hostFilterLabel ?? "All hosts"}</span>
+        <CaretDownIcon class="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.5} aria-hidden="true" />
+      </InsightsPill>
+    {/snippet}
+  </HostCombobox>
 {/snippet}
 
 {#snippet userMenu(change: (userId: string | undefined) => void)}

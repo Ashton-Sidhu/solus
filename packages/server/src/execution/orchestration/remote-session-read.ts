@@ -2,6 +2,8 @@ import { pages, type SolusApi } from '@solus/client-core/sdk/solus-api'
 import type { WorkspaceSession, WorkspaceTranscriptPart } from '@solus/contracts/solus-api/schemas'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import type { SessionMeta } from '@solus/contracts/types'
+import { sessionExecution } from '@solus/contracts/solus-api/records'
+import { sessionExecutionStatus } from '@solus/contracts/session-execution'
 import type { Principal } from '../../admission/principal'
 import { createLogger } from '../../logger'
 import type { RemoteHost } from './remote-hosts'
@@ -94,6 +96,10 @@ function apiSessionMeta(session: WorkspaceSession): SessionMeta {
     cwd: session.cwd ?? session.projectPath,
     projectPath: session.projectPath,
     status: session.status === 'running' ? 'running' : 'idle',
+  }
+  if (session.execution) {
+    meta.execution = sessionExecution(session.execution)
+    meta.status = sessionExecutionStatus(meta.execution)
   }
   if (session.organizationId) meta.organizationId = session.organizationId
   if (session.model) meta.model = session.model

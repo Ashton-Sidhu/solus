@@ -4,6 +4,7 @@
   import ReviewCommentCard from "./ReviewCommentCard.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
+  import { sessionUrlExtensions } from "./lib/markdown-extensions";
   import TranscriptTable from "./TranscriptTable.svelte";
   import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownList from "./MarkdownList.svelte";
@@ -42,6 +43,7 @@
   import { fileDrag } from "../../lib/file-drag";
   import { attachmentDownloadName, downloadHostFile } from "./lib/attachment-download";
   import { resolveHostMediaUrl } from "../../lib/host-media-url.svelte";
+  import { downloadWithFeedback } from "../../lib/download-feedback";
   import { toasts } from "../../lib/toasts";
   import type { Message, OutboundPromptState, PromptSender } from "@solus/contracts/types";
   import type { User } from "@solus/contracts/user";
@@ -179,16 +181,12 @@
       : null;
   }
 
-  async function download(attachment: NonNullable<Message['attachments']>[number]) {
+  function download(attachment: NonNullable<Message['attachments']>[number]) {
     const fileName = attachmentDownloadName(attachment);
-    try {
-      await downloadHostFile(
-        { serverId: imageHost(attachment), path: videoAttachmentPath(attachment)!, ctx: session?.ctxFor(attachmentTabId) },
-        fileName,
-      );
-    } catch (error) {
-      toasts.error(error instanceof Error ? error.message : `Couldn't download ${fileName}`);
-    }
+    void downloadWithFeedback(fileName, () => downloadHostFile(
+      { serverId: imageHost(attachment), path: videoAttachmentPath(attachment)!, ctx: session?.ctxFor(attachmentTabId) },
+      fileName,
+    ));
   }
 
   const copyRefs = $derived(
@@ -263,6 +261,7 @@
         <SvelteMarkdown
           source={segment.text}
           renderers={markdownRenderers}
+          extensions={sessionUrlExtensions(segment.text)}
           sanitizeUrl={markdownSanitizeUrl}
         />
       {/if}

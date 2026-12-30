@@ -38,7 +38,7 @@ export class GoalSync {
     }
   }
 
-  create(sessionId: string, objective: string): Promise<ThreadGoal> {
+  create(sessionId: string, objective: string, options: Pick<ThreadGoalSetRequest, 'promptFollows'> = {}): Promise<ThreadGoal> {
     const { session, threadId, provider } = this.requireGoalSession(sessionId)
     const state = this.stateFor(session)
     const revision = ++state.revision
@@ -46,7 +46,7 @@ export class GoalSync {
     return this.enqueue(state, async () => {
       try {
         const goal = await this.deps.apiForSession(sessionId).setThreadGoal(
-          { threadId, objective, status: 'active' },
+          { threadId, objective, status: 'active', ...options },
           this.deps.ctxForSession(sessionId),
           provider,
         )
@@ -84,13 +84,6 @@ export class GoalSync {
     })
   }
 
-  pauseForInterrupt(sessionId: string): void {
-    const session = this.codexSession(sessionId)
-    if (!session?.goal || session.goal.status !== 'active') return
-
-    void this.set(sessionId, { status: 'paused' }).catch(() => {})
-  }
-
   clear(sessionId: string): Promise<void> {
     const { session, threadId } = this.requireCodexSession(sessionId)
     const state = this.stateFor(session)
@@ -123,6 +116,7 @@ export class GoalSync {
     this.stateFor(session).revision++
     const isNewGoal = !session.goal
     session.goal = goal
+    session.pendingGoalObjective = null
     return isNewGoal
   }
 
@@ -148,11 +142,6 @@ export class GoalSync {
     return result
   }
 
-  private codexSession(sessionId: string): Session | undefined {
-    const session = this.deps.sessionById(sessionId)
-    return session?.run.provider === 'codex' ? session : undefined
-  }
-
   private goalSession(sessionId: string): Session | undefined {
     const session = this.deps.sessionById(sessionId)
     const provider = session?.run.provider
@@ -166,8 +155,8 @@ export class GoalSync {
   }
 
   private requireCodexSession(sessionId: string) {
-    const session = this.codexSession(sessionId)
-    if (!session?.agentSessionId) throw new Error('This session has no active Codex thread')
+    const session = this.deps.sessionById(sessionId)
+    if (session?.run.provider !== 'codex' || !session.agentSessionId) throw new Error('This session has no active Codex thread')
     return { session, threadId: session.agentSessionId }
   }
 

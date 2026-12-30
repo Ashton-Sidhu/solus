@@ -1,4 +1,3 @@
-import { inspectAudio } from './audio'
 import { imagePixelSize } from '@solus/contracts/image-size'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import { isInsideRoot } from '../../paths'
@@ -6,8 +5,8 @@ import type { Actor } from '../../admission/actor'
 import { isSessionHiddenFrom } from '../sessions/session-records'
 import { attachmentsRoot, sessionIdOfUploadFolder, uploadFolderName } from './attachment-store'
 import { createHash, randomBytes } from 'crypto'
-import { createReadStream, existsSync } from 'fs'
-import { chmod, copyFile, mkdir, open, realpath, rename, stat, unlink, writeFile } from 'fs/promises'
+import { createReadStream, existsSync, type Stats } from 'fs'
+import { chmod, copyFile, mkdir, open, realpath, rename, stat, unlink, writeFile, type FileHandle } from 'fs/promises'
 import { basename, extname, isAbsolute, join, relative, sep } from 'path'
 import { z } from 'zod'
 import {
@@ -25,10 +24,11 @@ import { isRasterImage, mediaTypeFor } from '@solus/contracts/media-types'
 import { dataDir } from '../../platform/paths'
 import { ASSET_ID, storedAssetPath } from './asset-paths'
 import { parseByteRange } from './byte-range'
+import { fastStartLayout, readFastStart, type FastStartLayout } from './fast-start'
 import { resolveCheckoutLink } from '../../files/checkout-links'
 import { resolveProjectPathBySuffix } from '../../files/path-suffix-match'
 import { projectRootForRequest, resolvePreviewPath } from '../../files/file-preview'
-import { webStreamOf } from '../../files/web-stream'
+import { streamUntilAborted } from '../../files/web-stream'
 import { getAssetSigningSecret, readSignedToken, signToken } from '../../admission/signed-token'
 
 export const ASSET_URL_TTL_MS = 60 * 60 * 1000
@@ -100,7 +100,7 @@ const assetTokenPayloadSchema = z
     expiresAt: z.number().int(),
     downloadName: z.string().optional(),
     uploadFile: z.object({ dev: z.number(), ino: z.number() }).optional(),
-    mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/octet-stream', 'audio/wav', 'audio/mp4', 'text/html']).optional(),
+    mime: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/octet-stream', 'text/html']).optional(),
   })
   .strict()
 
@@ -265,7 +265,7 @@ export async function createAssetUrl(
       if (!sessionId || !root || !target.startsWith(join(root, uploadFolderName(sessionId)) + sep)) {
         throw new Error('This asset type is not allowed.')
       }
-      hostMime = await recordingMime(target) ?? 'application/octet-stream'
+      hostMime = 'application/octet-stream'
     }
   }
 
@@ -274,15 +274,11 @@ export async function createAssetUrl(
       path: target,
       downloadName: assetId || mediaType?.kind === 'video' ? request.name : undefined,
       mime: hostMime,
-      ...((hostMime === 'application/octet-stream' || hostMime?.startsWith('audio/')) && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
+      ...(hostMime === 'application/octet-stream' && { uploadFile: { dev: targetStat.dev, ino: targetStat.ino } }),
     }, options),
+    revision: fileRevision(targetStat),
     ...await imageFrame(target, hostMime ?? mediaType?.mime),
   }
-}
-
-async function recordingMime(path: string): Promise<string | null> {
-  if (!/\.(wav|m4a)$/i.test(path) || !await inspectAudio(path).catch(() => null)) return null
-  return extname(path).toLowerCase() === '.wav' ? 'audio/wav' : 'audio/mp4'
 }
 
 export class NotAttachedError extends Error {
@@ -311,7 +307,7 @@ export async function createSessionAttachmentUrl(
   const { target, file } = await sessionUploadOf(sessionId, request.path, options.attachmentsDir ?? attachmentsRoot())
   const mediaType = request.download ? null : mediaTypeFor(target)
   const sniffed = request.download || mediaType ? null : rasterImageMimeOf(await readImageHeader(target))
-  const mime = mediaType ? undefined : sniffed ?? (request.download ? null : await recordingMime(target)) ?? 'application/octet-stream'
+  const mime = mediaType ? undefined : sniffed ?? 'application/octet-stream'
   return {
     ...signAssetUrl({
       path: target,
@@ -319,6 +315,7 @@ export async function createSessionAttachmentUrl(
       downloadName: mime === 'application/octet-stream' || mediaType?.kind === 'video' ? request.name ?? basename(target) : undefined,
       uploadFile: { dev: file.dev, ino: file.ino },
     }, options),
+    revision: fileRevision(file),
     ...await imageFrame(target, sniffed ?? mediaType?.mime),
   }
 }
@@ -345,6 +342,21 @@ async function mayDownloadFile(
   return link?.target === target
 }
 
+/** Throws unless the caller may take a copy of the file. `path` is the name they asked for and `target` its real path. */
+export async function assertDownloadable(
+  actor: Actor,
+  { path, target }: { path: string; target: string },
+  place: { checkout: string | null; root: string | null; scope: string | null },
+): Promise<Stats> {
+  await assertUploadReadable(actor, target)
+  if (!await mayDownloadFile(target, path, place.root, place.checkout, place.scope)) {
+    throw new Error('This file is outside the shared checkout.')
+  }
+  const file = await stat(target)
+  if (!file.isFile()) throw new Error('Only files can be downloaded.')
+  return file
+}
+
 export async function createFileDownloadUrl(
   actor: Actor,
   ctx: IpcContext | undefined,
@@ -365,13 +377,8 @@ export async function createFileDownloadUrl(
     if (!match) throw error
     return realpath(match)
   })
-  await assertUploadReadable(actor, target)
   const scope = options.scope ? await realpath(options.scope).catch(() => '') : options.scope
-  if (!await mayDownloadFile(target, path, root, checkout, scope)) {
-    throw new Error('This file is outside the shared checkout.')
-  }
-  const file = await stat(target)
-  if (!file.isFile()) throw new Error('Only files can be downloaded.')
+  const file = await assertDownloadable(actor, { path, target }, { checkout, root, scope })
   return signAssetUrl({
     path: target, mime: 'application/octet-stream',
     downloadName: request.name ?? basename(path), uploadFile: { dev: file.dev, ino: file.ino },
@@ -392,21 +399,51 @@ export async function findAssetUrl(
   return null
 }
 
+function fileRevision(file: { size: number; mtimeMs: number; ino: number }): string {
+  return `${file.size}-${Math.round(file.mtimeMs)}-${file.ino}`
+}
+
 function imageCacheHeaders(mime: string, file: { size: number; mtimeMs: number; ino: number }, immutableSeconds: number | null) {
   if (!mime.startsWith('image/')) return null
   return {
     'Cache-Control': immutableSeconds === null ? 'private, no-cache' : `private, max-age=${immutableSeconds}, immutable`,
-    ETag: `"${file.size}-${Math.round(file.mtimeMs)}-${file.ino}"`,
+    ETag: `"${fileRevision(file)}"`,
   }
 }
 
-function isPinnedFile(payload: AssetTokenPayload, file: { dev: number; ino: number }): boolean {
+function isPinnedFile(payload: Pick<AssetTokenPayload, 'uploadFile'>, file: { dev: number; ino: number }): boolean {
   return !payload.uploadFile || (file.dev === payload.uploadFile.dev && file.ino === payload.uploadFile.ino)
+}
+
+export async function openPinnedFile(payload: Pick<AssetTokenPayload, 'path' | 'uploadFile'>): Promise<FileHandle | null> {
+  const file = await open(payload.path, 'r').catch(() => null)
+  const current = await file?.stat().catch(() => null)
+  if (file && current && isPinnedFile(payload, current)) return file
+  await file?.close()
+  return null
+}
+
+async function* readAsset(payload: AssetTokenPayload, layout: FastStartLayout | null, start: number, end: number): AsyncGenerator<Buffer> {
+  if (end < start) return
+  const file = await openPinnedFile(payload)
+  if (!file) throw new Error('The file is no longer available.')
+  try {
+    if (layout) yield* readFastStart(file, layout, start, end)
+    else yield* file.createReadStream({ start, end, autoClose: false })
+  } finally {
+    await file.close()
+  }
+}
+
+export function contentDisposition(disposition: 'attachment' | 'inline', filename: string): string {
+  const safeName = filename.replace(/["/\\\r\n]/g, '_')
+  const asciiName = safeName.replace(/[^ -~]/g, '_')
+  return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName.toWellFormed())}`
 }
 
 export async function serveAssetToken(
   token: string,
-  request: { method: string; range?: string; ifNoneMatch?: string },
+  request: { method: string; range?: string; ifNoneMatch?: string; signal?: AbortSignal },
   options: { secret?: Buffer; now?: number } = {},
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -462,29 +499,22 @@ export async function serveAssetToken(
     const name = payload.downloadName || defaultName
     const filename = disposition === 'inline' && mediaTypeFor(name)?.kind !== 'video'
       ? name + extname(payload.path) : name
-    const safeName = filename.replace(/["/\\\r\n]/g, '_')
-    const asciiName = safeName.replace(/[^ -~]/g, '_')
-    Object.assign(headers, {
-      'Content-Disposition': `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName.toWellFormed())}`,
-    })
+    Object.assign(headers, { 'Content-Disposition': contentDisposition(disposition, filename) })
   }
   if (range) Object.assign(headers, { 'Content-Range': `bytes ${start}-${end}/${fileStat.size}` })
   if (request.method === 'HEAD') return new Response(null, { status: range ? 206 : 200, headers })
-  const streamRange = range ? { start, end } : undefined
-  let stream
-  if (payload.uploadFile) {
-    const file = await open(payload.path, 'r').catch(() => null)
-    if (!file) return new Response('Not found', { status: 404 })
-    const current = await file.stat().catch(() => null)
-    if (current?.dev !== payload.uploadFile.dev || current.ino !== payload.uploadFile.ino) {
+  const isMovable = mime === 'video/mp4' || mime === 'video/quicktime'
+  let layout: FastStartLayout | null = null
+  if (payload.uploadFile || isMovable) {
+    const file = await openPinnedFile(payload)
+    if (!file) return new Response('Attachment no longer available', { status: 404 })
+    try {
+      if (isMovable) layout = await fastStartLayout(file, fileStat.size).catch(() => null)
+    } finally {
       await file.close()
-      return new Response('Attachment no longer available', { status: 404 })
     }
-    stream = file.createReadStream(streamRange)
-  } else {
-    stream = createReadStream(payload.path, streamRange)
   }
-  return new Response(webStreamOf(stream), {
+  return new Response(streamUntilAborted(readAsset(payload, layout, start, end), request.signal), {
     status: range ? 206 : 200,
     headers,
   })

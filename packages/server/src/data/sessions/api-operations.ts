@@ -15,7 +15,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { encodePathAsFolder, isSolusWorktreePath, SOLUS_WORKTREE_ENCODED_MARKER, worktreeProjectRoot, type SessionRecord } from '@solus/contracts/types'
 import { SESSION_TREE_MAX, workspaceAdmitSessionSchema, workspaceSessionGetQuerySchema, workspaceUpdateSessionSchema } from '@solus/contracts/solus-api'
 import { apiSessionExecution, apiSessionIssue, apiSessionPullRequest, apiSessionState, apiSessionView, apiTime, linkIdOf } from '@solus/contracts/solus-api/records'
-import type { WorkspaceAdmitSession, WorkspaceLinkEnds, WorkspacePageQuery, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery, WorkspaceSessionLink, WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchHit, WorkspaceSessionSearchMatch, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceTranscriptPage, WorkspaceUpdateSession } from '@solus/contracts/solus-api'
+import type { WorkspaceAdmitSession, WorkspaceLinkEnds, WorkspacePageQuery, WorkspaceSession, WorkspaceSessionAdmission, WorkspaceSessionGetQuery, WorkspaceSessionLink, WorkspaceSessionLinkPage, WorkspaceSessionPage, WorkspaceSessionQuery, WorkspaceSessionSearchHit, WorkspaceSessionSearchMatch, WorkspaceSessionSearchPage, WorkspaceSessionSearchQuery, WorkspaceSessionTurn, WorkspaceTranscriptPage, WorkspaceUpdateSession } from '@solus/contracts/solus-api'
 import { standingAllows } from '@solus/contracts/permissions'
 import type { WorkspaceSessionCompletion, WorkspaceSessionListAction, WorkspaceSessionListResult } from '@solus/contracts/solus-api'
 import type { SessionSearchTarget } from '@solus/contracts/session-search'
@@ -42,7 +42,8 @@ import { movePersonalSession } from './session-move'
 import { admitSession, SessionAdmissionConflict, type SessionAdmission } from './session-identity'
 import { onSessionPullRequestsChanged, readSessionPullRequests, readSessionPullRequestStates } from './session-pull-requests'
 import { asyncQuestionStore } from './async-questions'
-import { SessionShelf, SessionViewer, sessionViewFor, changeSessionViews, type SessionViewTarget } from './session-states'
+import { changeSessionStates, isHostCopy } from './session-lifecycle'
+import { recordSessionPrompt, SessionViewer, sessionViewFor, changeSessionViews, type SessionViewTarget } from './session-states'
 import { personalResourceState } from '../personal-state/schema'
 import { actorFor, ownerKeyOf } from '../../admission/actor'
 import { authorize } from '../../admission/access-policy'
@@ -184,11 +185,24 @@ export class SessionApiOperations {
     return personKey
   }
 
-  async admitTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void> {
+  private async requireHome(context: WorkspaceRequestContext, sessionId: string): Promise<void> {
+    const { principal } = context
+    const personalCopies = isApiMode() && principal.kind === 'org-member' ? personMirrorScope(principal.userId) : ''
+    const row = await getDatabase().get<{ is_copy: number }>(sql`
+      SELECT CASE WHEN ${isHostCopy()} THEN 1 ELSE 0 END AS is_copy FROM ${sessionTable}
+      WHERE session_records.session_id = ${sessionId}
+        AND ((${sql.join(this.visible(context), sql` AND `)}) OR session_records.organization_id = ${personalCopies})
+    `)
+    if (!row) throw new SolusApiError(404, 'not_found', 'Resource not found.')
+    if (Number(row.is_copy) === 1) throw new SolusApiError(409, 'conflict', 'This is a copy of a session that runs on another host. Make this change on that host.')
+  }
+
+  async admitTurn(context: WorkspaceRequestContext, sessionId: string, turn: WorkspaceSessionTurn): Promise<void> {
     requireScope(context, 'sessions:admit')
     if (!context.delegation) throw new SolusApiError(403, 'forbidden', 'Only a host acting for a person reports a turn.')
+    await this.requireHome(context, sessionId)
     await requireResource(this.shares, context, { kind: 'session', id: sessionId }, 'edit')
-    await new SessionShelf(sessionId).recordPrompt(this.personKey(context))
+    await recordSessionPrompt(sessionId, this.personKey(context), { followsEndedPullRequest: turn.wake === 'pull-request-ended' })
   }
 
   async changeList(context: WorkspaceRequestContext, input: WorkspaceSessionListAction): Promise<WorkspaceSessionListResult> {
@@ -206,7 +220,7 @@ export class SessionApiOperations {
       const rows = await getDatabase().all<{ session_id: string; organization_id: string }>(sql`
         SELECT session_id, organization_id FROM ${sessionTable}
         WHERE session_id IN (${sql.join([...roots.keys()].map(id => sql`${id}`), sql`, `)})
-          AND started_at IS NOT NULL AND ${sql.join(this.visible(context), sql` AND `)}
+          AND started_at IS NOT NULL AND NOT ${isHostCopy()} AND ${sql.join(this.visible(context), sql` AND `)}
       `)
       const targets = rows.map(row => ({
         sessionId: row.session_id, organizationId: row.organization_id, canEdit: roots.get(row.session_id) === true,
@@ -266,7 +280,7 @@ export class SessionApiOperations {
     }>(sql`
       WITH RECURSIVE tree(root_id, session_id, runner_host_id) AS (
         SELECT session_id, session_id, runner_host_id FROM ${sessionTable}
-        WHERE session_id IN (${sql.join(roots.map(id => sql`${id}`), sql`, `)}) AND started_at IS NOT NULL AND ${visible}
+        WHERE session_id IN (${sql.join(roots.map(id => sql`${id}`), sql`, `)}) AND started_at IS NOT NULL AND NOT ${isHostCopy()} AND ${visible}
         UNION
         SELECT tree.root_id, session_records.session_id, session_records.runner_host_id FROM ${sessionTable}
         JOIN tree ON session_records.parent_session_id = tree.session_id
@@ -289,23 +303,25 @@ export class SessionApiOperations {
     requireScope(context, 'sessions:write')
     if (input.organizationId !== undefined) await this.moveToOrganization(context, sessionId, input.organizationId)
     const resource = { kind: 'session', id: sessionId } as const
+    await this.requireHome(context, sessionId)
     await requireResource(this.shares, context, resource, 'read')
     if (input.autoSettle !== undefined) await requireResource(this.shares, context, resource, 'edit')
-    if (input.settled === false && !await authorize(context.principal, 'edit', resource, { name: 'session.edit', resources: this.shares })) {
-      await new SessionShelf(sessionId).unsettle()
-    }
-    if (input.autoSettle !== undefined) await new SessionShelf(sessionId).setAutoSettle(input.autoSettle)
-    if (input.pinOrderKey !== undefined || input.activeOrderKey !== undefined || input.settled !== undefined || input.archived !== undefined || input.snoozedUntil !== undefined) {
-      const viewer = new SessionViewer(sessionId, this.personKey(context))
-      if (input.pinOrderKey !== undefined) await viewer.reorder('pinned', input.pinOrderKey)
-      if (input.activeOrderKey !== undefined) await viewer.reorder('active', input.activeOrderKey)
-      if (input.settled === true) await viewer.settle()
-      if (input.settled === false) await viewer.unsettle()
-      if (input.archived === true) await viewer.archive()
-      if (input.archived === false) await viewer.unarchive()
-      if (input.snoozedUntil !== undefined) await viewer.snooze(input.snoozedUntil === null ? null : Date.parse(input.snoozedUntil), input.snoozeNote)
-    }
-    return this.readOne(context, sessionId)
+    const canReopen = input.settled === false && !await authorize(context.principal, 'edit', resource, { name: 'session.edit', resources: this.shares })
+    return getDatabase().transaction(async () => {
+      if (canReopen) await changeSessionStates([sessionId], { kind: 'reopen' })
+      if (input.autoSettle !== undefined) await changeSessionStates([sessionId], { kind: 'auto-settle', isEnabled: input.autoSettle })
+      if (input.pinOrderKey !== undefined || input.activeOrderKey !== undefined || input.settled !== undefined || input.archived !== undefined || input.snoozedUntil !== undefined) {
+        const viewer = new SessionViewer(sessionId, this.personKey(context))
+        if (input.pinOrderKey !== undefined) await viewer.reorder('pinned', input.pinOrderKey)
+        if (input.activeOrderKey !== undefined) await viewer.reorder('active', input.activeOrderKey)
+        if (input.settled === true) await viewer.settle()
+        if (input.settled === false) await viewer.unsettle()
+        if (input.archived === true) await viewer.archive()
+        if (input.archived === false) await viewer.unarchive()
+        if (input.snoozedUntil !== undefined) await viewer.snooze(input.snoozedUntil === null ? null : Date.parse(input.snoozedUntil), input.snoozeNote)
+      }
+      return this.readOne(context, sessionId)
+    })
   }
 
   async links(context: WorkspaceRequestContext, sessionId: string, input: WorkspacePageQuery): Promise<WorkspaceSessionLinkPage> {

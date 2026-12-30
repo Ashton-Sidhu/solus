@@ -54,6 +54,8 @@ export interface ProviderRow {
   run?: () => void
   secondary?: { label: string; run: () => void }
   update?: { label: string; run: () => void; disabled?: boolean; confirmation?: string }
+  /** The last update check failed. The row names the reason beside the provider. */
+  updateCheck?: { text: string; retry: { run: () => void; disabled: boolean } }
   installation?: {
     summary: string
     path: string | null

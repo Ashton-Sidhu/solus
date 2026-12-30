@@ -6,14 +6,14 @@
     X as XIcon,
   } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
-  import HostRowContent from "../servers/HostRowContent.svelte";
+  import HostFilterGroup from "../servers/HostFilterGroup.svelte";
   import {
     TURN_SORT_CHOICES,
     TURN_STATUS_CHOICES,
     sortChoiceFor,
     statusFilterFor,
   } from "./lib/rail-filters";
-  import { turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
+  import { turnHostOptions, turnHostValue, type TurnHostChoice } from "./lib/turn-hosts";
   import type {
     TurnSort,
     TurnStatusCounts,
@@ -152,22 +152,12 @@
       </DropdownMenu.RadioGroup>
       {#if (hostChoices.length > 2 || hostFilter !== undefined) && onHostFilterChange}
         <DropdownMenu.Separator />
-        <DropdownMenu.Label>Host</DropdownMenu.Label>
-        <DropdownMenu.RadioGroup
-          value={hostValue}
-          onValueChange={(value) => onHostFilterChange(hostChoices.find((choice) => choice.value === value)?.hostId)}
-        >
-          {#each hostChoices as choice (choice.value)}
-            <DropdownMenu.RadioItem value={choice.value}>
-              {#if choice.row}
-                <HostRowContent row={choice.row} />
-              {:else}
-                <span class="min-w-0 flex-1 truncate">{choice.label}</span>
-              {/if}
-              {#if choice.count !== null}<span class="text-muted-foreground tabular-nums">{choice.count}</span>{/if}
-            </DropdownMenu.RadioItem>
-          {/each}
-        </DropdownMenu.RadioGroup>
+        <HostFilterGroup
+          label="Host"
+          options={turnHostOptions(hostChoices)}
+          selected={[hostValue]}
+          onSelect={(id) => onHostFilterChange(hostChoices.find((choice) => choice.value === id)?.hostId)}
+        />
       {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>

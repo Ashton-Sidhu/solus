@@ -39,6 +39,8 @@
   import PickerKeyHints from "./PickerKeyHints.svelte";
   import PickerListSkeleton from "./PickerListSkeleton.svelte";
   import PickerPreviewColumn from "./PickerPreviewColumn.svelte";
+  import SessionWorkspaceDialog from "../SessionWorkspaceDialog.svelte";
+  import type { SessionWorkspaceTarget } from "../../../contexts/workspace/workspace-ui.store.svelte";
   import PickerRowMenus from "./PickerRowMenus.svelte";
   import PickerSearchOptions from "./PickerSearchOptions.svelte";
   import PickerTypeTabs from "./PickerTypeTabs.svelte";
@@ -104,6 +106,7 @@
   let ready = $state(false);
   let scopeMenuOpen = $state(false);
   let searchOptionsOpen = $state(false);
+  let moveTarget = $state<SessionWorkspaceTarget | null>(null);
   let rowMenu = $state<PickerRowMenu | null>(null);
 
   const isGuest = $derived(hosts.runOn?.me.isGuest ?? false);
@@ -311,6 +314,14 @@
     return () => searches.reset();
   });
 
+  async function returnToSearch() {
+    moveTarget = null;
+    await tick();
+    if (runtime.shouldSuppressFocus) pickerEl?.focus();
+    else searchEl?.focus({ preventScroll: true });
+    void scrollSelectionIntoView();
+  }
+
   function close(): void {
     rowMenu = null;
     scopeMenuOpen = false;
@@ -320,7 +331,7 @@
     requestAnimationFrame(() => blurActiveTextInputOnMobile());
   }
 
-  useScope("task-picker", { active: () => open });
+  useScope("task-picker", { active: () => open && !moveTarget });
   useKeybinding("task-picker.choose-project", () => { scopeMenuOpen = true; }, {
     enabled: () => open && projectOptions.length > 0,
   });
@@ -704,6 +715,7 @@
 {#if open}
   <PickerRowMenus
     bind:menu={rowMenu}
+    onMoveProject={(target) => (moveTarget = target)}
     {sessionsFor}
     portalTarget={layer.el}
     onOpenTask={openTaskPage}
@@ -711,7 +723,9 @@
   />
 {/if}
 
-{#if open && inline}
+{#if open && moveTarget}
+  <SessionWorkspaceDialog target={moveTarget} onClose={returnToSearch} />
+{:else if open && inline}
   <div bind:this={pickerEl} class="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-transparent text-menu outline-none" role="dialog" aria-label="Search" tabindex="-1" onkeydown={handleKeyDown} transition:fly={{ y: 8, duration: 160 }}>
     {@render pickerContent()}
   </div>

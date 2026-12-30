@@ -51,6 +51,7 @@ import { readClientTextFile, type ClientFileAccess } from './acp-client-files'
 import { applyMode, applyModel, currentMode, currentModel, takeSessionSetting } from './acp-session-config'
 import { AcpThreadArchive } from './acp-thread-archive'
 import { AcpAgentWork } from './acp-agent-work'
+import { ProviderTurnError } from '../turn-failure'
 import { AcpTurnHold } from './acp-turn-hold'
 import { initializeAgent } from './acp-initialize'
 import { AcpBackgroundCommands, type DetachedCommandUpdate } from './acp-background-commands'
@@ -207,11 +208,12 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
         return
       }
       if (live && (error instanceof AcpConnectionClosedError || error instanceof AcpRequestTimeoutError)) this.closeLive(live)
-      if (this.agent.isSignInRequired(err)) {
+      const needsSignIn = this.agent.isSignInRequired(err)
+      if (needsSignIn) {
         this.emit('normalized', threadId, { type: 'error', message: this.agent.signInMessage, isError: true, kind: 'auth' } satisfies NormalizedEvent)
       }
       log.error('acp_run_failed', { provider: this.id, sessionId: handle.sessionId ?? null, error: err.message })
-      this.emit('error', threadId, err, handle)
+      this.emit('error', threadId, needsSignIn ? new ProviderTurnError(err.message, { class: 'auth' }, { cause: err }) : err, handle)
       this.finishRun(handle)
       handle._rejectRun(err)
     }
@@ -263,7 +265,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.retireAfterTurn(live, threadId, turn, failure)
     if (stopped) return this.endStopped(turn.handle, live, threadId)
     if (failure?.usageLimit) return this.endLimited(turn.handle, threadId, failure.usageLimit.resetsAt)
-    if (failure) throw new Error(failure.message)
+    if (failure) throw new ProviderTurnError(failure.message, { class: 'provider_error', ...(failure.code && { code: failure.code }) })
     this.complete(turn.handle, threadId, turn)
   }
 
@@ -433,6 +435,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       }),
       steers: new AcpSteerOrder(this.agent.steersAfterReply === true),
       releasedCommands: new Set(),
+      rewaitedCommands: new Set(),
     }
     return turn
   }
@@ -453,18 +456,19 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   backgroundCommandsForWait(threadId: string): Array<{ id: string; command: string }> | undefined {
     const live = this.live.get(threadId)
     if (!live?.turn || !this.agent.isBackgroundCommand || live.turn.handle.abortController.signal.aborted) return undefined
-    return live.commands.running(live.turn.normalizer).slice(0, 20)
+    return live.commands.waitable(live.turn).slice(0, 20)
   }
 
   setBackgroundCommandWaiting(threadId: string, taskId: string, waiting: boolean): string | null {
     const live = this.live.get(threadId)
     const turn = live?.turn
-    if (!live || !turn || turn.handle.abortController.signal.aborted ||
-      !live.commands.running(turn.normalizer).some(({ id }) => id === taskId)) return null
-    if (waiting) turn.releasedCommands.delete(taskId)
-    else turn.releasedCommands.add(taskId)
-    live.commands.changed()
-    return taskId
+    if (!live || !turn || turn.handle.abortController.signal.aborted) return null
+    const waitable = new Set(live.commands.waitable(turn).map(({ id }) => id))
+    if (!waitable.size) return null
+    const commandId = waitable.has(taskId) ? taskId : live.place && live.agentSessionId && this.agent.commandOfTask?.(live.place, live.agentSessionId, taskId)
+    if (!commandId || !waitable.has(commandId)) return null
+    live.commands.setWaiting(turn, commandId, waiting)
+    return commandId
   }
 
   private endLimited(handle: RunHandle, threadId: string, resetsAt: number | null): void {
@@ -929,13 +933,19 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     live.idleTimer = null
   }
 
-  async steerSession(threadId: string, options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'>): Promise<RunHandle | null> {
+  async steerSession(threadId: string, options: Pick<PromptOptions, 'prompt' | 'imageAttachments'> & Pick<AgentRunRequest, 'fileAttachments'> & { confirmReceipt?: boolean }): Promise<RunHandle | null> {
     const live = this.live.get(threadId)
     const turn = live?.turn
     if (!live || !turn?.prompt.canSteer || !live.steersWithPrompt) return null
+    if (options.confirmReceipt && !await turn.prompt.join(options.prompt)) {
+      log.info('acp_steer_not_received', { provider: this.id, sessionId: turn.handle.sessionId ?? null, threadId })
+      // A turn that ends with an error does not start the queue. Once it is over, the caller starts a new turn instead.
+      if (live.connection.isClosed) await turn.handle.runPromise.catch(() => {})
+      return null
+    }
     if (!turn.steers.hold(options.prompt)) turn.history.record({ type: 'user_message', text: options.prompt })
     for (const path of [...splitPromptFiles(options.prompt).paths, ...(options.fileAttachments ?? []).map((file) => file.path)]) turn.readableFiles.push(resolve(resolveHomePath(path)))
-    turn.prompt.send(options.prompt, options.imageAttachments, { attachments: options.fileAttachments, capabilities: live.promptCapabilities, model: currentModel(live) })
+    if (!options.confirmReceipt) turn.prompt.send(options.prompt, options.imageAttachments, { attachments: options.fileAttachments, capabilities: live.promptCapabilities, model: currentModel(live) })
     log.info('acp_steer_sent', { provider: this.id, sessionId: turn.handle.sessionId ?? null, threadId })
     return turn.handle
   }

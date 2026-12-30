@@ -32,6 +32,7 @@ import type { SessionChildColumns } from '../data/sessions/session-delegations'
 import type { RateLimitHold } from './orchestration/session-orders'
 import { ClaudeGoalStore } from '../data/sessions/claude-goal-store'
 import { AntigravityGoals } from './sessions/antigravity-goals'
+import { GoalHolds } from './sessions/goal-holds'
 import type { AgentBackend, RunHandle } from './agents/agent-backend'
 import type { AgentId, AgentMetadata, BackendSession, NormalizedEvent, IpcContext, PromptOptions, SessionRunInput, SessionStarter, AcceptPlanRequest, AcceptPlanResult } from '@solus/contracts/types'
 import { isSessionBusyStatus, isSteerableStatus, projectScopeOf } from '@solus/contracts/types'
@@ -220,6 +221,7 @@ export class SessionRuntime extends EventEmitter {
   activeUnattendedAgentRuns = new Set<AgentRun>()
   readonly claudeGoals = new ClaudeGoalStore()
   readonly antigravityGoals = new AntigravityGoals()
+  readonly goalHolds = new GoalHolds(this)
   readonly sessionEmitter = new SessionEmitter()
   readonly responseText = new ResponseTextBuffer()
   readonly activity = new SessionActivity((event) => this.emit('session-activity', event))
@@ -256,7 +258,10 @@ export class SessionRuntime extends EventEmitter {
     this.sessionCheckouts = new SessionCheckouts(this)
     this.sessionFolders = new SessionFolders(this, opts.temporaryPlaces)
     this.taskFolders = new SessionTaskFolders(this)
-    for (const backend of this.backends.values()) backend.useSessionFolders?.(this.sessionFolders)
+    for (const backend of this.backends.values()) {
+      backend.useSessionFolders?.(this.sessionFolders)
+      backend.useGoalHolds?.(this.goalHolds)
+    }
   }
 
   isKnownSession(sessionId: string): boolean {
@@ -702,6 +707,9 @@ export class SessionRuntime extends EventEmitter {
     const moveController = this.sessionCheckouts.worktreeMoves.get(sessionId)
     moveController?.abort(new Error('Interrupted'))
     this.sessionCheckouts.worktreeMoves.delete(sessionId)
+
+    const session = this.activeSessions.get(sessionId)
+    if (session?.agentSessionId) void this.goalHolds.stopped(sessionId, session.backendId, session.agentSessionId)
 
     const turn = this.turns.stoppable(sessionId)
     const isRepeatedStop = !!turn?.signal.aborted

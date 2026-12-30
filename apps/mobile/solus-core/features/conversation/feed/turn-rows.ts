@@ -1,8 +1,11 @@
+import { turnsWithChangesInView } from '@solus/client-core/background-updates'
 import { snapshotInWindow } from '@solus/client-core/turn-snapshot'
 import { turnArtifacts } from '@solus/client-core/session-artifact-chips'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
 import type { SessionArtifact } from '@solus/contracts/session-artifacts'
-import { hasVisibleTurnBody, itemKey, needsLiveRow, turnDurationMs, visibleTurnBody, type GroupedItem, type Turn } from '@solus/client-core/conversation-turns'
+import { foldedStop, hasFoldedWork, itemKey, needsLiveRow, opensByDefault, turnDurationMs, visibleTurnBody, type GroupedItem, type Turn, type TurnEnd } from '@solus/client-core/conversation-turns'
+import { turnStopper } from '@solus/client-core/turn-end'
+import type { UserId } from '@solus/contracts/user'
 import type { FeedEntry } from './feed-entry'
 import { isWorkLogRow, LIVE_ACTIVITY_ROW_KEY, sameRow, type FeedRow, type ToolCallVisibility, type TurnLink } from './feed-rows'
 
@@ -20,6 +23,7 @@ export interface TurnContext {
   readonly nextPromptAt: number
   readonly nextStartedAt: number | null
   readonly sessionId: string
+  readonly currentUserId: UserId | null
   readonly visibility: ToolCallVisibility
   readonly isLastTurn: boolean
   readonly isAwaitingInput: boolean
@@ -72,10 +76,6 @@ function appendSystem(rows: FeedRow[], entry: FeedEntry): void {
   rows.push({ kind, key: entry.id, itemId: entry.id })
 }
 
-function expandFailedTurn(turn: FeedTurn, isLast: boolean): boolean {
-  return isLast && turn.end?.kind === 'failed' && hasVisibleTurnBody(turn)
-}
-
 function showsLiveActivity(item: GroupedItem<FeedEntry>): boolean {
   return 'message' in item && !!(item.message.isCompacting || item.message.isStreaming || item.message.reviewGuideRef)
 }
@@ -87,8 +87,8 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   const key = turnKey(turn)
   const working = turn.live && isLast && !context.isAwaitingInput
   const deferredIds = turn.tools.filter(tool => tool.deferred).map(tool => tool.id)
-  const expanded = !deferredIds.length && context.isOpen(key, expandFailedTurn(turn, isLast))
-  const { activity, body, terminal } = turnContent(turn, context.visibility, expanded)
+  const expanded = !deferredIds.length && context.isOpen(key, opensByDefault(turn, isLast))
+  const { activity, body, terminals } = turnContent(turn, context.visibility, expanded)
   const { artifacts } = context.resources
   const append = (item: GroupedItem<FeedEntry>) => {
     const id = itemKey(item)
@@ -116,7 +116,7 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
         return
       case 'assistant':
         rows.push({ kind: 'assistant', key: id, itemId: item.message.id, start: item.start, end: item.end,
-          turnKey: key, isTerminal: item === terminal })
+          turnKey: key, isTerminal: terminals.has(item) })
         return
       case 'browser-completion':
         rows.push({ kind: 'notification', key: id, itemId: item.message.id, source: 'browser', title: item.title, timestamp: item.message.timestamp })
@@ -125,15 +125,22 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
         rows.push({ kind: 'thought', key: id, itemId: item.message.id })
         return
       case 'system': return appendSystem(rows, item.message)
+      case 'turn-end':
+        appendEnd(rows, id, item.end, null)
+        return
     }
     rows.push({ kind: 'card', key: id, itemId: id })
   }
   if (turn.lead) append(turn.lead)
-  if (working || (!turn.live && activity.length > 0)) {
+  const stop = turn.live ? null : foldedStop(turn)
+  const folds = !turn.live && (hasFoldedWork(turn, activity) || (!!stop && (stop !== turn.end || !isLast)))
+  if (working || folds) {
+    const stopper = stop && turnStopper(stop, context.currentUserId)
     rows.push({
       kind: 'turn-fold', deferredIds, key: `run-fold:${key}`, turnKey: key, isLive: turn.live, isExpanded: expanded,
       hasRunningWork: turn.tools.some(tool => tool.toolStatus === 'running'), startedAt: turn.startedAt,
       durationMs: turn.live ? null : turnDurationMs(turn),
+      isStopped: !!stop, isStoppedByYou: !!stopper?.isYou, stopperName: stopper?.name ?? null,
     })
   }
   if (!turn.live && !expanded) {
@@ -144,8 +151,8 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
   for (const item of turn.tail) append(item)
   appendAttachments(rows, turn, turns, artifacts, nextStartedAt)
   if (!turn.live) {
-    appendEnd(rows, turn, isLast)
-    appendChanges(rows, turn, context)
+    if (turn.end && !(turn.end.kind === 'stopped' && folds && !expanded && !isLast)) appendEnd(rows, key, turn.end, isLast && turn.end.kind !== 'no-reply' && turn.lead?.kind === 'user' && !turn.lead.message.monitor ? turn.id : null)
+    appendChanges(rows, turn, expanded, context)
   }
   if (working && needsLiveRow(turn, context.visibility !== 'hideAll') && !body.some(showsLiveActivity))
     rows.push({ kind: 'thinking', key: LIVE_ACTIVITY_ROW_KEY, promptId: context.workingPromptId, isSending: false, continuesWorkLog: false })
@@ -196,29 +203,28 @@ function appendAttachments(
   }
 }
 
-function appendEnd(rows: FeedRow[], turn: FeedTurn, isLast: boolean): void {
-  const key = turnKey(turn)
-  const end = turn.end
-  if (end) {
-    const by = end.by?.displayName ?? (end.byAgent ? end.byAgent.title ?? 'an agent' : null)
-    const label = end.kind === 'failed' ? end.cause || 'Failed' : end.kind === 'no-reply' ? 'No reply'
-      : by ? `Stopped by ${by}` : end.cause ? `Stopped ${end.cause}` : 'Stopped'
-    rows.push({ kind: 'end', key: `end:${key}`, label, detail: end.detail, failed: end.kind === 'failed',
-      retryPromptId: isLast && end.kind !== 'no-reply' && turn.lead?.kind === 'user' && !turn.lead.message.monitor ? turn.id : null })
+function appendEnd(rows: FeedRow[], key: string, end: TurnEnd, retryPromptId: string | null): void {
+  const by = end.by?.displayName ?? (end.byAgent ? end.byAgent.title ?? 'an agent' : null)
+  const label = end.kind === 'failed' ? end.cause || 'Failed' : end.kind === 'no-reply' ? 'No reply'
+    : by ? `Stopped by ${by}` : end.cause ? `Stopped ${end.cause}` : 'Stopped'
+  rows.push({ kind: 'end', key: `end:${key}`, label, detail: end.detail, failed: end.kind === 'failed', retryPromptId })
+}
+
+function appendChanges(rows: FeedRow[], turn: FeedTurn, isExpanded: boolean, context: TurnContext): void {
+  for (const part of turnsWithChangesInView(turn, isExpanded)) {
+    const later = turn.parts?.slice(turn.parts.indexOf(part) + 1).find(next => next.lead?.kind === 'user')
+    appendTurnChanges(rows, part, later?.startedAt ?? context.nextPromptAt, context.resources)
   }
 }
 
-function appendChanges(rows: FeedRow[], turn: FeedTurn, context: TurnContext): void {
-  const key = turnKey(turn)
-  const { snapshots, latestOnly, cloudTurn } = context.resources
-  if (turn.lead?.kind === 'user' && (!latestOnly || context.nextPromptAt === Infinity)) {
-    const snapshot = snapshotInWindow(turn.startedAt, context.nextPromptAt, snapshots, latestOnly)
-    const index = snapshot?.index ?? cloudTurn?.(turn.id)
-    if (index != null && (!snapshot || snapshot.filesChanged > 0)) rows.push({
-      kind: 'changes', key: `changes:${key}`, index, cloud: !snapshot, files: snapshot?.filesChanged ?? 0,
-      additions: snapshot?.additions ?? 0, deletions: snapshot?.deletions ?? 0,
-    })
-  }
+function appendTurnChanges(rows: FeedRow[], turn: FeedTurn, nextPromptAt: number, { snapshots, latestOnly, cloudTurn }: TurnResources): void {
+  if (turn.lead?.kind !== 'user' || (latestOnly && nextPromptAt !== Infinity)) return
+  const snapshot = snapshotInWindow(turn.startedAt, nextPromptAt, snapshots, latestOnly)
+  const index = snapshot?.index ?? cloudTurn?.(turn.id)
+  if (index != null && (!snapshot || snapshot.filesChanged > 0)) rows.push({
+    kind: 'changes', key: `changes:${turnKey(turn)}`, index, cloud: !snapshot, files: snapshot?.filesChanged ?? 0,
+    additions: snapshot?.additions ?? 0, deletions: snapshot?.deletions ?? 0,
+  })
 }
 
 function turnContent(turn: FeedTurn, visibility: ToolCallVisibility, expanded: boolean) {
@@ -229,9 +235,9 @@ function turnContent(turn: FeedTurn, visibility: ToolCallVisibility, expanded: b
   let body = activity
   if (!turn.live && !expanded) {
     const visible = new Set(turn.visibleWhenCollapsed)
-    body = activity.filter(item => visible.has(item) || ('message' in item && item.message.keepVisible))
+    body = activity.filter(item => (visible.has(item) && !(item.kind === 'turn-end' && item.end.kind === 'stopped')) || ('message' in item && item.message.keepVisible))
   }
-  const terminal = turn.live ? undefined : turn.tail.findLast(item => item.kind === 'assistant')
-    ?? turn.visibleWhenCollapsed.findLast(item => item.kind === 'assistant')
-  return { activity, body, terminal }
+  const terminals = new Set(turn.live ? [] : (turn.parts ?? [turn]).map(part => part.tail.findLast(item => item.kind === 'assistant')
+    ?? part.visibleWhenCollapsed.findLast(item => item.kind === 'assistant')))
+  return { activity, body, terminals }
 }

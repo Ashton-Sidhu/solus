@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RENDER_SELECTION_LIMIT } from "@solus/contracts/artifact-sandbox";
 import { localApi } from "@solus/client-core/local-api";
 import { KEYBINDINGS, type BindingId } from "../../../lib/keybindings/manifest";
 import { effectiveCombo, type BindingOverrides } from "../../../lib/keybindings/editing";
@@ -36,6 +37,7 @@ export const artifactKeyMessageSchema = z.object({
   altKey: z.boolean(),
   shiftKey: z.boolean(),
   repeat: z.boolean(),
+  selection: z.string().min(1).max(RENDER_SELECTION_LIMIT).optional(),
 });
 export type ArtifactKeyMessage = z.infer<typeof artifactKeyMessageSchema>;
 
@@ -45,6 +47,24 @@ export interface RenderChord {
   ctrlKey: boolean;
   altKey: boolean;
   shiftKey: boolean;
+  needsSelection?: boolean;
+}
+
+export const artifactSelectionMenuMessageSchema = z.object({
+  type: z.literal("solus-artifact-selection-menu"),
+  text: z.string().min(1).max(RENDER_SELECTION_LIMIT),
+  x: z.number(),
+  y: z.number(),
+});
+
+/** A point the page reported in its own pixels, as a point in the window. It stays inside the frame. */
+export function framePointInWindow(frame: HTMLIFrameElement, point: { x: number; y: number }) {
+  const box = frame.getBoundingClientRect();
+  const scale = box.width / frame.offsetWidth || 1;
+  return {
+    x: box.left + Math.min(Math.max(point.x * scale, 0), box.width),
+    y: box.top + Math.min(Math.max(point.y * scale, 0), box.height),
+  };
 }
 
 const RENDER_SHORTCUT_BINDINGS: ReadonlySet<BindingId> = new Set<BindingId>([
@@ -61,6 +81,15 @@ const RENDER_SHORTCUT_BINDINGS: ReadonlySet<BindingId> = new Set<BindingId>([
   "app-surface.toggle-manage",
   "global.toggle-diff-panel",
   "global.toggle-files",
+  "global.toggle-browser",
+  "global.cycle-theme",
+  "global.theme-picker",
+  "global.theme-editor",
+  "global.browser-address",
+  "global.browser-reload",
+  "global.browser-zoom-in",
+  "global.browser-zoom-out",
+  "global.browser-zoom-reset",
   "global.toggle-workspace",
   "global.toggle-tasks",
   "global.toggle-automations",
@@ -109,6 +138,12 @@ export function renderShortcutChords(overrides: BindingOverrides, isMac: boolean
   }
   cached = { overrides, isMac, chords };
   return chords;
+}
+
+export function renderCiteChords(overrides: BindingOverrides, isMac: boolean): RenderChord[] {
+  return combosOf("conversation.cite", KEYBINDINGS["conversation.cite"], overrides)
+    .filter((combo) => !comboIsTextInput(combo))
+    .map((combo) => ({ ...resolveChord(combo, isMac), needsSelection: true }));
 }
 
 export function isRenderShortcut(chords: readonly RenderChord[], pressed: RenderChord): boolean {

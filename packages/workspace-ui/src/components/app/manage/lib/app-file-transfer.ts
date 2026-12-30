@@ -1,5 +1,6 @@
 import type { AppFileView } from '@solus/contracts/apps'
 import { appFileRefusal, blobFileSource, blobFromParts, readAppFileParts, uploadAppFile, type AppHostCall } from '@solus/client-core/app-files'
+import type { SaveOutcome } from '../../../../lib/signed-file-download'
 import { downloadBlob } from '../../../work/lib/work-export'
 
 
@@ -22,8 +23,9 @@ export function uploadFile(call: AppHostCall, file: File, onProgress: (sentBytes
   return uploadAppFile(call, blobFileSource(file, file.name), onProgress)
 }
 
-export async function downloadFile(call: AppHostCall, file: Pick<AppFileView, 'id' | 'name' | 'type'>): Promise<void> {
+export async function downloadFile(call: AppHostCall, file: Pick<AppFileView, 'id' | 'name' | 'type'>): Promise<SaveOutcome> {
   downloadBlob(file.name, blobFromParts(await readAppFileParts(call, file.id), file.type))
+  return 'started'
 }
 
 export function uploadsHeading(uploads: readonly Pick<FileUpload, 'size' | 'sentBytes' | 'error'>[], isUploading: boolean): string {

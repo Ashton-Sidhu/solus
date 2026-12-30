@@ -16,7 +16,7 @@ import { useAddOverSsh, useSshRunners, type AddOverSshFlow } from "./use-add-ove
 
 export function AddOverSshRow(props: {
   readonly disabled: boolean;
-  readonly syncSettings: boolean | null;
+  readonly settingsFrom: string | null;
 }) {
   const runners = useSshRunners();
   const [isOpen, setIsOpen] = useState(false);
@@ -31,13 +31,13 @@ export function AddOverSshRow(props: {
           onPress={() => setIsOpen(true)}
         />
       </View>
-      {isOpen ? <AddOverSshSheet syncSettings={props.syncSettings} onClose={() => setIsOpen(false)} /> : null}
+      {isOpen ? <AddOverSshSheet settingsFrom={props.settingsFrom} onClose={() => setIsOpen(false)} /> : null}
     </>
   );
 }
 
-function AddOverSshSheet(props: { readonly syncSettings: boolean | null; readonly onClose: () => void }) {
-  const flow = useAddOverSsh(props.syncSettings);
+function AddOverSshSheet(props: { readonly settingsFrom: string | null; readonly onClose: () => void }) {
+  const flow = useAddOverSsh(props.settingsFrom);
   const insets = useSafeAreaInsets();
   const isRunning = flow.phase === "running";
   return (

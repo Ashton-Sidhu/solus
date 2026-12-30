@@ -1,7 +1,9 @@
 import type { RunHandle } from '../agents/agent-backend'
+import type { SessionTurnFailure } from '@solus/contracts/session-execution'
 import type { TurnOutcome, TurnPhase } from './derived-status'
 
 export class Turn {
+  failure: SessionTurnFailure | null = null
   private readonly controller = new AbortController()
   private readonly cancels = new Set<() => boolean>()
   private isStopOpen = true

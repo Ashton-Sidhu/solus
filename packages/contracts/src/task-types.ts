@@ -46,6 +46,10 @@ export interface IssueAssigneeCandidate {
   avatarUrl?: string
 }
 
+export function assigneeKey(person: IssueAssigneeCandidate): string {
+  return person.accountId ?? person.login
+}
+
 export type IssuePriority = 'urgent' | 'high' | 'medium' | 'low'
 
 export interface IssuePr {

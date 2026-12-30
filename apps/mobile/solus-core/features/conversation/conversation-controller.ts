@@ -469,7 +469,14 @@ export class ConversationController {
         if (!page || this.closed || generation !== this.loadGeneration || receivedHistory || (this.phase.kind === 'error' && this.phase.noAccess) || this.model.order.length) return
         if (this.phase.kind === 'loading' && this.deps.connection.state.readiness === 'ready' &&
             (isSessionBusyStatus(this.hostStatus) || page.runningTurnStartedAt !== undefined || this.held?.length)) return
-        this.model = preview.timing ? preview.timing.build(() => TranscriptModel.fromHistory(this.run.sessionId, page)) : TranscriptModel.fromHistory(this.run.sessionId, page)
+        const build = () => {
+          const model = TranscriptModel.fromHistory(this.run.sessionId, page)
+          // A page that lands after the first paint moves the turn on screen, so the saved one goes in now.
+          const older = this.deps.sessionCache?.memoryOlderPage(this.run.sessionId, page)
+          if (older) model.prependHistory(older)
+          return model
+        }
+        this.model = preview.timing ? preview.timing.build(build) : build()
         preview.shown = page
         preview.timing?.shown(source)
         this.flush(true)
@@ -908,6 +915,8 @@ export class ConversationController {
   submit(text: string, options: SendPromptOptions = {}): PromptSubmission {
     const prompt = text.trim()
     if ((this.run.provider === 'codex' || this.run.provider === 'antigravity') && /^\/compact(?:\s|$)/.test(prompt)) return { messageId: null, delivered: this.compact(prompt) }
+    const goalChange = this.run.provider === 'codex' ? /^\/goal\s+(resume|pause|clear)$/.exec(prompt)?.[1] : undefined
+    if (goalChange) return { messageId: null, delivered: this.changeGoal(goalChange) }
     const review = directReviewRequest(prompt)
     if (review || parseReviewCommand(prompt)?.mode === 'pr') {
       return this.startReview(prompt, review, options)
@@ -1131,6 +1140,20 @@ export class ConversationController {
       this.model.addNotice(`Could not compact this session: ${error instanceof Error ? error.message : String(error)}`, 'error')
     }
     this.flush()
+  }
+
+  private async changeGoal(change: string): Promise<void> {
+    const threadId = this.run.agentSessionId
+    if (!threadId) return
+    const { api } = this.deps.connection
+    if (change === 'clear') {
+      await api.clearThreadGoal(threadId, this.context(), 'codex')
+      this.threadGoal.apply({ type: 'goal_cleared', threadId })
+    } else {
+      const goal = await api.setThreadGoal({ threadId, status: change === 'pause' ? 'paused' : 'active' }, this.context(), 'codex')
+      this.threadGoal.apply({ type: 'goal_updated', goal })
+    }
+    this.flush(true)
   }
 
   get mediaOrder(): readonly string[] {

@@ -85,6 +85,7 @@ export const RPC_PLANES = {
   mutateHostPath: 'execution',
   readProjectFile: 'execution',
   listProjectFiles: 'execution',
+  projectFilesArchive: 'execution',
   mutateProjectFile: 'execution',
   writeFile: 'execution',
   updateAgentFiles: 'execution',
@@ -274,6 +275,7 @@ export const RPC_PLANES = {
   shareGet: 'collaboration',
   shareSet: 'collaboration',
   shareSetLink: 'collaboration',
+  shareSessionLinks: 'collaboration',
   shareLinkOrigin: 'collaboration',
 
   claudeAutoModeRestriction: 'execution',
@@ -337,7 +339,6 @@ export const RPC_PLANES = {
   personalSettingsGet: 'execution',
   personalSettingsPatch: 'execution',
   personalSettingsChanged: 'execution',
-  personalSettingsSyncSet: 'execution',
   agentProfileDocumentGet: 'execution',
   agentProfileDocumentPatch: 'execution',
 
@@ -365,6 +366,7 @@ export const RPC_PLANES = {
   discoverServers: 'collaboration',
   setProjectsBaseDirectory: 'execution',
   setupInstallAgentCli: 'execution',
+  setupGithubClonePreview: 'execution',
   setupListGithubRepos: 'execution',
   setupCloneProject: 'execution',
   setupAdoptProject: 'execution',

@@ -95,11 +95,16 @@ export class IntegrationConnectionStore {
     return Number(getDb().prepare('DELETE FROM integration_connection WHERE integration_id = ? AND user_id = ?').run(integrationId, personKey).changes) > 0
   }
 
-  removeAllFor(integrationId: string): string[] {
-    const rows = z.object({ user_id: z.string() }).array()
+  peopleOf(integrationId: string): string[] {
+    return z.object({ user_id: z.string() }).array()
       .parse(getDb().prepare('SELECT user_id FROM integration_connection WHERE integration_id = ?').all(integrationId))
+      .map((row) => row.user_id)
+  }
+
+  removeAllFor(integrationId: string): string[] {
+    const people = this.peopleOf(integrationId)
     getDb().prepare('DELETE FROM integration_connection WHERE integration_id = ?').run(integrationId)
-    return rows.map((row) => row.user_id)
+    return people
   }
 }
 

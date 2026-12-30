@@ -2,6 +2,7 @@ import type { FilePreviewItem, FilePreviewSource } from "../../components/ui/Fil
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
 import { projectContext } from "@solus-mobile/features/conversation/lib/ipc-context";
 import {
+  resolveHostMedia,
   resolveHostMediaUrl,
   type HostMediaRequest,
 } from "@solus-mobile/features/files/host-media-url";
@@ -25,13 +26,14 @@ export async function resolveConversationImage(
   store: ConversationStore,
   href: string,
   refresh = false,
-) {
+): Promise<{ uri: string; cacheKey?: string }> {
   const source = conversationImageSource(href);
   if ("uri" in source) return source;
   const connection = solus.connections.connection(store.controller.hostId);
   const request = hostRequest(store, source);
   if (!connection || !request) throw new Error("The image host is unavailable.");
-  return { uri: await resolveHostMediaUrl(connection, request, refresh) };
+  const { url, cacheKey } = await resolveHostMedia(connection, request, refresh);
+  return { uri: url, cacheKey };
 }
 
 export interface ConversationImage {

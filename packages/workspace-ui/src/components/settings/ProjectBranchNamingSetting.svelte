@@ -5,6 +5,7 @@
   import type { WorktreeBranchNaming } from "@solus/contracts/worktree-branch-naming";
   import { getProjectConfigStore, getSettingsContext } from "../../contexts";
   import { Switch } from "../ui/switch";
+  import { applySettingsStore } from "./apply-settings.store.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import WorktreeBranchNamingRow from "./WorktreeBranchNamingRow.svelte";
 
@@ -38,8 +39,10 @@
   async function save(naming: WorktreeBranchNaming | undefined): Promise<void> {
     saving = true;
     error = "";
+    const before = $state.snapshot(config);
     try {
-      await projectConfig.save({ serverId, api }, cwd, { worktreeBranchNaming: naming });
+      const saved = await projectConfig.save({ serverId, api }, cwd, { worktreeBranchNaming: naming });
+      if (before !== undefined) applySettingsStore.record({ hostId: serverId, path: cwd }, { projectConfig: before }, { projectConfig: saved });
     } catch {
       error = "Could not save this project's branch naming. Try again.";
       await projectConfig.load({ serverId, api }, cwd).catch(() => {});

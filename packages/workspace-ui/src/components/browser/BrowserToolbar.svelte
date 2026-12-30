@@ -13,7 +13,7 @@
     SunMoon,
     SquareTerminal,
   } from "@lucide/svelte";
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type {
     BrowserAppearance,
     BrowserPage,
@@ -84,6 +84,7 @@
   const loading = $derived(page.loadState === "loading");
 
   let addressForm = $state<HTMLFormElement>();
+  let addressInput = $state<HTMLInputElement>();
   let suggestions = $state<BrowserSuggestions>();
   let library = $state<BrowserLibrary>();
   let finding = $state(false);
@@ -115,6 +116,7 @@
     finding = false;
     draft = page.url;
     editing = true;
+    void tick().then(() => addressInput?.focus());
   }
 
   function commit(event: SubmitEvent) {
@@ -204,12 +206,11 @@
       class="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[0.625rem] px-2.5 shadow-[0_0_0_.5px_color-mix(in_oklch,var(--primary)_45%,transparent)]"
       onsubmit={commit}
     >
-      <!-- svelte-ignore a11y_autofocus -->
       <input
+        bind:this={addressInput}
         class="text-workspace-chrome min-w-0 flex-1 bg-transparent text-(--solus-text-primary) outline-none"
         spellcheck="false"
         autocomplete="off"
-        autofocus
         aria-label="Browser address"
         bind:value={draft}
         onfocus={(event) => event.currentTarget.select()}

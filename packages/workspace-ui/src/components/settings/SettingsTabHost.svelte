@@ -5,28 +5,22 @@
   import { Switch } from "../ui/switch";
   import SettingsRow from "./SettingsRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
-  import SettingsMixedBadge from "./SettingsMixedBadge.svelte";
-  import SettingsChooseServer from "./SettingsChooseServer.svelte";
   import RetentionSetting from "./RetentionSetting.svelte";
   import WebhookHostSettings from "../webhooks/WebhookHostSettings.svelte";
   import AppHostSettings from "../app/AppHostSettings.svelte";
   import { appHostSearchWords, retentionSearchWords, webhookHostSearchWords } from "./lib/settings-search-data";
   import { hostLock } from "./policy/managed-setting.svelte";
-  import { firstLock, scopedValue } from "./lib/settings-scope";
 
-  let { hosts, searchQuery = "" }: { hosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
-  const serverIds = $derived(hosts.map((host) => host.serverId));
-  const previewTunnels = $derived(serverIds.map((serverId) => hostSettingsStore.configFor(serverId)?.previewTunnelEnabled));
-  const previewServerIds = $derived(serverIds.filter((_, index) => previewTunnels[index] !== undefined));
-  const previewTunnel = $derived(scopedValue(previewTunnels));
-  const isPreviewTunnelBusy = $derived(serverIds.some((serverId) => !hostSettingsStore.configFor(serverId) || hostSettingsStore.isSaving(serverId, "previewTunnelEnabled")));
-  const previewTunnelLock = $derived(firstLock(serverIds.map((serverId) => hostLock(serverId, "previewTunnelEnabled"))));
-  const previewTunnelError = $derived(serverIds.map((serverId) => hostSettingsStore.errorFor(serverId, "previewTunnelEnabled")).find(Boolean) ?? "");
-  const mayAdminister = $derived(serverIds.every((serverId) => hostDirectory.get(serverId).me.may("host.admin")));
+  let { serverId, searchQuery = "" }: { serverId: string; searchQuery?: string } = $props();
+  const previewTunnel = $derived(hostSettingsStore.configFor(serverId)?.previewTunnelEnabled);
+  const isPreviewTunnelBusy = $derived(hostSettingsStore.isSaving(serverId, "previewTunnelEnabled"));
+  const previewTunnelLock = $derived(hostLock(serverId, "previewTunnelEnabled"));
+  const previewTunnelError = $derived(hostSettingsStore.errorFor(serverId, "previewTunnelEnabled"));
+  const mayAdminister = $derived(hostDirectory.get(serverId).me.may("host.admin"));
   const matches = (words: string[]) => !searchQuery || words.some((word) => word.includes(searchQuery.toLowerCase()));
 </script>
 
-{#if previewTunnel.value !== undefined}
+{#if previewTunnel !== undefined}
   <SettingsSection label="Remote previews" visible={matches(["remote", "preview", "tunnel", "forward", "port"])}>
     <SettingsRow
       label="Preview tunnel"
@@ -34,14 +28,11 @@
       managed={previewTunnelLock}
       bodyVisible={!!previewTunnelError}
     >
-      {#snippet labelExtra()}
-        {#if previewTunnel.isMixed}<SettingsMixedBadge />{/if}
-      {/snippet}
       {#snippet control()}
         <Switch
-          checked={previewTunnel.isMixed ? false : previewTunnel.value === true}
+          checked={previewTunnel}
           disabled={isPreviewTunnelBusy || !mayAdminister || !!previewTunnelLock}
-          onCheckedChange={(next) => { for (const serverId of previewServerIds) void hostSettingsStore.update(serverId, { previewTunnelEnabled: next }); }}
+          onCheckedChange={(next) => void hostSettingsStore.update(serverId, { previewTunnelEnabled: next })}
           aria-label="Preview tunnel"
         />
       {/snippet}
@@ -54,28 +45,22 @@
 
 <SettingsSection {...settingsDefinitions["host.section-retention"]} visible={matches(retentionSearchWords)}>
   <RetentionSetting
-    {serverIds}
+    {serverId}
     setting="archivedAutomationRetentionDays"
     {...settingsDefinitions["host.delete-archived-automations-after"]}
     inputLabel="Archived automation retention in days"
-    managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "archivedAutomationRetentionDays")))}
+    managed={hostLock(serverId, "archivedAutomationRetentionDays")}
   />
   <RetentionSetting
-    {serverIds}
+    {serverId}
     setting="unfiledRecordingRetentionDays"
     {...settingsDefinitions["host.delete-unfiled-recordings-after"]}
     inputLabel="Unfiled recording retention in days"
-    managed={firstLock(serverIds.map((serverId) => hostLock(serverId, "unfiledRecordingRetentionDays")))}
+    managed={hostLock(serverId, "unfiledRecordingRetentionDays")}
   />
 </SettingsSection>
 
-<WebhookHostSettings {serverIds} visible={matches(webhookHostSearchWords)} />
-{#if hosts.length === 1}
-  {#key hosts[0].serverId}
-    <AppHostSettings serverId={hosts[0].serverId} visible={matches(appHostSearchWords)} />
-  {/key}
-{:else}
-  <SettingsSection label="Published apps" visible={matches(appHostSearchWords)}>
-    <SettingsChooseServer {hosts} message="Published apps and their Tailscale key belong to one server. Choose one server to set them up." />
-  </SettingsSection>
-{/if}
+<WebhookHostSettings {serverId} visible={matches(webhookHostSearchWords)} />
+{#key serverId}
+  <AppHostSettings {serverId} visible={matches(appHostSearchWords)} />
+{/key}

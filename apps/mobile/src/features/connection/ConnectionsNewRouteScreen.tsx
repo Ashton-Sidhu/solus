@@ -30,7 +30,7 @@ import { leaveSettingsPage } from "../settings/settings-navigation";
 import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { NearbyHosts } from "./NearbyHosts";
 import { solus } from "../../runtime";
-import { SyncSettingsChoice } from "./SyncSettingsRows";
+import { UseSettingsFrom, useSettingsSource } from "./UseSettingsFrom";
 import { AddOverSshRow } from "./AddOverSsh";
 
 type ConnectionsNewRouteParams = {
@@ -78,7 +78,8 @@ function PairingForm({
   const [needsCode, setNeedsCode] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [syncSettings, setSyncSettings] = useState(true);
+  const settingsSource = useSettingsSource();
+  const settingsFrom = routeFor ? null : settingsSource.sourceId;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
@@ -179,7 +180,7 @@ function PairingForm({
         code,
         expectedHostId: routeFor,
         discoveredHostId: discoveredId,
-        syncSettings: routeFor ? null : syncSettings,
+        settingsFrom,
       }),
     );
     if (outcome.ok) draftPairingUrl = "";
@@ -241,7 +242,7 @@ function PairingForm({
         <View collapsable={false} className="gap-6.5">
           <NearbyHosts
             disabled={connecting}
-            syncSettings={routeFor ? null : syncSettings}
+            settingsFrom={settingsFrom}
             onSelect={(url, hostId) => {
               handleHostChange(url);
               setCodeInput("");
@@ -312,12 +313,8 @@ function PairingForm({
 
           {routeFor ? null : (
             <>
-              <AddOverSshRow disabled={connecting} syncSettings={syncSettings} />
-              <SyncSettingsChoice
-                value={syncSettings}
-                onValueChange={setSyncSettings}
-                disabled={connecting}
-              />
+              <AddOverSshRow disabled={connecting} settingsFrom={settingsFrom} />
+              <UseSettingsFrom source={settingsSource} disabled={connecting} />
             </>
           )}
         </View>

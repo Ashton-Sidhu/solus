@@ -64,6 +64,15 @@ export interface AgentTool<TFields extends ZodFieldMap = ZodFieldMap> {
   ): Promise<AgentToolResult>
 }
 
+export interface RunToolWatch {
+  settledAfter(toolName: string): Promise<void>
+  stop(): void
+}
+
+export interface RunToolChanges {
+  watch(changed: (tools: AgentTool[]) => void): RunToolWatch
+}
+
 export function assertUniqueAgentTools(tools: AgentTool[]): void {
   const names = new Set<string>()
   for (const agentTool of tools) {

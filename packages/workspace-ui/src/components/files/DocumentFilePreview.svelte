@@ -7,6 +7,8 @@
     openProtectedDocument,
     type DecodedDocumentPreview,
   } from "./lib/document-preview";
+  import PresentationPreview from "./PresentationPreview.svelte";
+  import SpreadsheetGrid from "./SpreadsheetGrid.svelte";
   import { drawMath } from "./lib/math-element";
   import {
     isProtectedPreviewError,
@@ -109,7 +111,7 @@
       {documentState.message}
     </p>
   {:else if documentState.document.kind === "document"}
-    <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
+    <div class="min-h-0 flex-1 overflow-auto bg-background p-6">
       <article class="select-text mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
         {#if documentState.document.blocks.length === 0}
           <p class="text-(--solus-text-tertiary)">This document has no text content.</p>
@@ -153,58 +155,27 @@
     </div>
   {:else if documentState.document.kind === "spreadsheet"}
     {@const sheet = documentState.document.sheets[activeSheetIndex] ?? documentState.document.sheets[0]}
-    <div class="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-(--solus-container-border) px-3 py-1.5">
-      {#each documentState.document.sheets as item, index (item.name + index)}
-        <button
-          type="button"
-          class="cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors {index === activeSheetIndex ? 'bg-muted text-(--solus-text-primary)' : 'text-(--solus-text-tertiary) hover:bg-muted/60'}"
-          onclick={() => { activeSheetIndex = index; }}
-        >
-          {item.name}
-        </button>
-      {/each}
-    </div>
-    <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-4">
-      {#if sheet}
-        <table class="select-text w-full border-collapse rounded-md border border-(--solus-container-border) bg-background text-xs">
-          <tbody>
-            {#each sheet.rows as row, rowIndex (rowIndex)}
-              <tr class="border-b border-(--solus-container-border)">
-                {#each row as cell, cellIndex (cellIndex)}
-                  <td class="border-r border-(--solus-container-border) px-2.5 py-1.5 text-(--solus-text-primary) last:border-r-0">
-                    {cell}
-                  </td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        {#if sheet.truncated}
-          <p class="mt-2 text-xs text-(--solus-text-tertiary)">Showing first 500 rows.</p>
-        {/if}
-      {/if}
-    </div>
-  {:else if documentState.document.kind === "presentation"}
-    <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
-      <div class="select-text mx-auto flex max-w-3xl flex-col gap-4">
-        {#each documentState.document.slides as slide (slide.index)}
-          <section class="rounded-lg border border-(--solus-container-border) bg-background p-5">
-            <p class="mb-2 text-xs font-medium text-(--solus-text-tertiary) tabular-nums">
-              Slide {slide.index}
-            </p>
-            {#if slide.lines.length === 0}
-              <p class="text-xs text-(--solus-text-tertiary)">No text on this slide.</p>
-            {:else}
-              <div class="flex flex-col gap-1.5 text-sm text-(--solus-text-primary)">
-                {#each slide.lines as line, lineIndex (lineIndex)}
-                  <p class="whitespace-pre-wrap break-words">{line}</p>
-                {/each}
-              </div>
-            {/if}
-          </section>
+    <div class="@container flex min-h-0 flex-1 flex-col">
+      <div role="group" aria-label="Worksheets" class="mx-3 flex shrink-0 items-center gap-1 overflow-x-auto py-2 @md:mx-5">
+        {#each documentState.document.sheets as item, index (item.name + index)}
+          <Button variant="ghost" size="sm" aria-pressed={index === activeSheetIndex}
+            class="h-7 shrink-0 px-2.5 text-xs {index === activeSheetIndex ? 'bg-(--wash-3) text-foreground' : 'text-muted-foreground'}"
+            onclick={() => { activeSheetIndex = index; }}
+          >{item.name}</Button>
         {/each}
       </div>
+      {#key sheet}
+        {#if sheet?.rows.length}
+          <SpreadsheetGrid rows={sheet.rows} rowNumbers={sheet.rowNumbers} title={sheet.name} truncated={sheet.truncated} />
+        {:else}
+          <p class="p-6 text-center text-workspace-chrome text-muted-foreground">This sheet has no cells.</p>
+        {/if}
+      {/key}
     </div>
+  {:else if documentState.document.kind === "presentation"}
+    {#key documentState.document}
+      <PresentationPreview slides={documentState.document.slides} renderer={documentState.document.renderer} {title} />
+    {/key}
   {:else}
     {@const chapters = documentState.document.chapters}
     {@const chapter = chapters[activeChapterIndex] ?? chapters[0]}
@@ -234,7 +205,7 @@
         </Button>
       </div>
     </div>
-    <div class="min-h-0 flex-1 overflow-auto bg-(--solus-surface-secondary) p-6">
+    <div class="min-h-0 flex-1 overflow-auto bg-background p-6">
       {#if chapter}
         <article class="select-text mx-auto flex max-w-3xl flex-col gap-3 rounded-lg border border-(--solus-container-border) bg-background p-6 text-sm leading-relaxed text-(--solus-text-primary)">
           {#each chapter.paragraphs as paragraph, index (index)}

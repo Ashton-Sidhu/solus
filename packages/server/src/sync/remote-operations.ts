@@ -30,7 +30,7 @@ export function remoteWorkspaceOperations(api: SolusApi): WorkspaceToolOperation
     listSessionLinks: (_context, sessionId, query) => call(() => api.listSessionLinks({ path: { sessionId }, query: workspacePageQuerySchema.parse(query) })),
     createLink: (_context, body) => call(() => api.createLink({ body })),
     deleteLink: (_context, linkId) => call(() => api.deleteLink({ path: { linkId } })),
-    admitSessionTurn: (_context, sessionId) => call(() => api.admitSessionTurn({ path: { sessionId } })),
+    admitSessionTurn: (_context, sessionId, query) => call(() => api.admitSessionTurn({ path: { sessionId }, query })),
   }
 }
 

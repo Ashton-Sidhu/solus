@@ -95,13 +95,14 @@ Tailscale Serve gives the host an https address on your tailnet: `https://<machi
 
 Tailscale Funnel gives the same address to the whole internet. Then cloud apps can reach it too.
 
-1. As a local owner, on desktop or web, open **Settings → Sharing & access** and turn on **Tailscale HTTPS** (Serve). Remote access must be on.
+1. As a local owner, on desktop or web, open **Settings → Sharing & access** and turn on **Tailscale HTTPS** (Serve). It also works when the host is **Local only**: your tailnet can reach the host, and your local network cannot. A change to **Local only** turns Tailscale HTTPS off, so turn it on after that change.
 2. Select **Turn on Funnel**. Solus runs `tailscale funnel --bg` for the same HTTPS port and the same local target as Serve, so the address does not change. Solus confirms when Funnel is on or shows the error. On mobile, select **Check again** after you turn on Funnel on the host.
 
 Funnel has these rules:
 
 - Funnel uses only the HTTPS ports 443, 8443, and 10000. With another Serve port, Solus refuses Funnel and tells you to change the port.
 - Your tailnet policy must allow Funnel for the device: the `funnel` node attribute (see https://tailscale.com/s/no-funnel), and HTTPS certificates. When the policy does not allow it, Solus shows Tailscale's reason.
+- A **Local only** host cannot use Funnel. Change **Availability** first.
 - Turning Funnel off removes only Funnel. Serve stays on at the same address.
 - Solus changes only the Serve mapping to this host. It does not change a mapping that another service made on the port.
 - Solus keeps your Funnel choice. When it makes the Serve mapping again (after a restart, or when the mapping is gone), the mapping has Funnel again. Turning Serve off also turns Funnel off.

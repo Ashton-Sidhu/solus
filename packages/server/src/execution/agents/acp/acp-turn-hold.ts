@@ -13,11 +13,11 @@ export class AcpTurnHold {
 
   async afterPrompt(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, run: PromptRun): Promise<AcpStopReason> {
     const signal = turn.handle.abortController.signal
-    const holdsCommands = live.commands.holds(turn.normalizer, turn.releasedCommands)
+    const holdsCommands = live.commands.holds(turn)
     const pendingReply = this.agent.hasPendingReply?.(request, live.agentSessionId!) === true
     if ((!holdsCommands && !pendingReply) || run.outcome?.('end_turn')) return 'end_turn'
     if (holdsCommands) {
-      const afterCommands = await live.commands.waitAfterPrompt(turn.normalizer, turn.releasedCommands, signal, live.connection, live.agentSessionId!)
+      const afterCommands = await live.commands.waitAfterPrompt(turn, signal, live.connection, live.agentSessionId!)
         .finally(() => this.requests.responder.clearPendingForSession(live.threadId!))
       run.capture = afterCommands !== 'cancelled'
       if (afterCommands !== 'end_turn' || this.agent.hasPendingReply?.(request, live.agentSessionId!) !== true) return afterCommands
@@ -42,7 +42,7 @@ export class AcpTurnHold {
   private holdsForReply(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest): boolean {
     if (live.v2) return this.childWork.isBusy(live, live.v2, turn)
     const background = new Set([...turn.releasedCommands, ...live.daemons])
-    if (!live.agentWork.isQuiet() || turn.normalizer.hasOpenTools(background) || this.requests.hasPending(live.threadId)) return true
+    if (!live.agentWork.isQuiet() || turn.normalizer.hasOpenTools(background) || live.commands.holdsDetached(turn) || this.requests.hasPending(live.threadId)) return true
     if (!this.agent.hasPendingReply || live.connection.isClosed) return false
     const quietFor = Date.now() - Math.max(live.agentWork.lastUpdateAt, turn.activityAt)
     return quietFor < (this.agent.promptInactivityMs ?? OPEN_REPLY_QUIET_MS) && this.agent.hasPendingReply(request, live.agentSessionId!)

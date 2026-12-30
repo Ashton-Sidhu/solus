@@ -87,6 +87,9 @@ export interface TurnFoldRow {
   readonly hasRunningWork: boolean
   readonly startedAt: number
   readonly durationMs: number | null
+  readonly isStopped: boolean
+  readonly isStoppedByYou: boolean
+  readonly stopperName: string | null
 }
 
 export interface ThinkingRow {
@@ -199,7 +202,7 @@ function fieldsOf(row: FeedRow): readonly RowField[] {
     case 'gallery':
     case 'agent-group': return [row.itemIds]
     case 'end': return [row.label, row.detail, row.failed, row.retryPromptId]
-    case 'turn-fold': return [row.turnKey, row.deferredIds, row.isLive, row.isExpanded, row.hasRunningWork, row.startedAt, row.durationMs]
+    case 'turn-fold': return [row.turnKey, row.deferredIds, row.isLive, row.isExpanded, row.hasRunningWork, row.startedAt, row.durationMs, row.isStopped, row.isStoppedByYou, row.stopperName]
     case 'thinking': return [row.promptId, row.isSending, row.continuesWorkLog]
     case 'queued-prompt': return [row.source, row.isGroupedWithPrevious, row.isGroupedWithNext]
     case 'sending-fold': return [row.promptId]

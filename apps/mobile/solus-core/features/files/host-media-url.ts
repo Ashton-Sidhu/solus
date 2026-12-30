@@ -19,6 +19,8 @@ export type HostMediaRequest =
 interface SignedUrl {
   url: string
   expiresAt: number
+  /** Names this version of the file on this host, for a cache that outlives the URL. */
+  cacheKey?: string
 }
 
 const signedUrls = new Map<string, SignedUrl>()
@@ -43,7 +45,11 @@ async function mint(connection: HostConnection, request: HostMediaRequest): Prom
       ? await connection.api.prMediaUrl(request.ctx, request.githubMediaUrl, request.repository)
       : await connection.api.assetCreateUrl(request.ctx, { path: request.path })
   const origin = new URL(connection.transport.serverUrl).origin
-  return { url: new URL(signed.relativeUrl, `${origin}/`).toString(), expiresAt: signed.expiresAt }
+  return {
+    url: new URL(signed.relativeUrl, `${origin}/`).toString(),
+    expiresAt: signed.expiresAt,
+    ...(signed.revision && { cacheKey: `solus-media:${JSON.stringify([cacheKey(connection.hostId, request), signed.revision])}` }),
+  }
 }
 
 export async function resolveHostMediaUrl(
@@ -51,9 +57,17 @@ export async function resolveHostMediaUrl(
   request: HostMediaRequest,
   refresh = false,
 ): Promise<string> {
+  return (await resolveHostMedia(connection, request, refresh)).url
+}
+
+export async function resolveHostMedia(
+  connection: HostConnection,
+  request: HostMediaRequest,
+  refresh = false,
+): Promise<SignedUrl> {
   const key = cacheKey(connection.hostId, request)
   const cached = signedUrls.get(key)
-  if (!refresh && cached && cached.expiresAt - Date.now() > REFRESH_WINDOW_MS) return cached.url
+  if (!refresh && cached && cached.expiresAt - Date.now() > REFRESH_WINDOW_MS) return cached
   let pending = pendingMints.get(key)
   if (!pending) {
     pending = mint(connection, request)
@@ -66,7 +80,7 @@ export async function resolveHostMediaUrl(
   }
   const signed = await pending
   signedUrls.set(key, signed)
-  return signed.url
+  return signed
 }
 
 export type HostMediaUrlState =

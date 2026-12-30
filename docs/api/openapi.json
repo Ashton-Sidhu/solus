@@ -1701,6 +1701,16 @@
             "$ref": "#/components/parameters/SessionId"
           },
           {
+            "name": "wake",
+            "in": "query",
+            "required": false,
+            "description": "The turn reports the end of a pull request, so that pull request can still settle the session after the turn.",
+            "schema": {
+              "type": "string",
+              "const": "pull-request-ended"
+            }
+          },
+          {
             "$ref": "#/components/parameters/SolusOrganization"
           }
         ],
@@ -6930,6 +6940,28 @@
                   "endedAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "failure": {
+                    "type": "object",
+                    "properties": {
+                      "class": {
+                        "type": "string",
+                        "enum": [
+                          "auth",
+                          "structured_output",
+                          "provider_error",
+                          "run_error"
+                        ],
+                        "description": "`provider_error` is any other failure that the provider reported. `run_error` is a run that broke without a report from the provider."
+                      },
+                      "code": {
+                        "description": "The code that the provider gave, unchanged.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "class"
+                    ]
                   }
                 },
                 "required": [

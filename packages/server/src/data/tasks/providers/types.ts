@@ -146,7 +146,7 @@ export interface TaskProviderAdapter {
   setState(home: TaskHome, category: IssueStatusCategory, current: ProviderTask): Promise<ProviderTask>
   setNamedStatus?(home: TaskHome, statusId: string, current: ProviderTask): Promise<ProviderTask>
   comment(home: TaskHome, body: string, audience?: IssueCommentAudience): Promise<ProviderComment>
-  assignees(home: TaskHome): Promise<IssueAssigneeCandidate[]>
+  assignees(home: TaskHome, query?: string): Promise<IssueAssigneeCandidate[]>
   publishAssets(home: TaskHome, body: string): Promise<string>
   unpublishableAssets(home: TaskHome, body: string): AssetReference[]
   remove(home: TaskHome): Promise<void>

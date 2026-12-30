@@ -243,7 +243,7 @@ export function issueToTask(issue: JiraIssue, cloudId: string, siteUrl: string |
     labels: fields.labels ?? [],
     priority: priorityFromJira(fields.priority?.name),
     epic: parentEpic(issue, siteUrl),
-    writableFields: ['title', 'body', 'labels', 'priority'],
+    writableFields: ['title', 'body', 'labels', 'assignee', 'priority'],
     home: {
       provider: 'jira', cloudId, key: issue.key,
       ...(projectType && { commentAudiences: projectType === 'service_desk' }),

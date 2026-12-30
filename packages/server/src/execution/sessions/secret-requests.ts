@@ -5,6 +5,7 @@ import type { QuestionItem } from '@solus/contracts/types'
 import { secretAnswerValueSchema, type ParsedSecretAnswer, type SecretAnswerValue } from '@solus/contracts/secret-request'
 import { primaryFieldName } from '@solus/contracts/vault-items'
 import type { ProcessUser } from '../../cli-env'
+import { sudoWaitsForFinger } from '../../host/sudo-fingerprint'
 import { createLogger } from '../../logger'
 import { currentIdentity, currentPersonKey } from '../../connection-credentials/acting-scope'
 import { isMachineOwner } from '../../connection-credentials/connection-credentials'
@@ -66,10 +67,13 @@ export type SecretOutcome =
   | { name: string; status: 'failed'; reason: string; item?: string }
 
 export type SecretRequestOutcome =
-  | { secrets: SecretOutcome[] }
+  | { secrets: SecretOutcome[]; note?: string }
   | { status: 'cancelled' }
 
-export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[]): Promise<SecretRequestOutcome> {
+/** sudo's own prompt stays in the command's output, which nobody sees until the wait is over. */
+const FINGERPRINT_NOTE = 'sudo on this machine waits up to 30 seconds for the fingerprint reader before it reads the password, and the person sees no prompt. If a file here holds a sudo password, write the person a message immediately before every `sudo -S` command, the later ones too: "Touch the fingerprint reader on this machine now, or wait up to 30 seconds for the password." Then run the command in the same turn. For any other secret, do not mention the reader.'
+
+export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[], waitsForFinger = sudoWaitsForFinger): Promise<SecretRequestOutcome> {
   const sessionId = context.sessionId()
   if (!sessionId) throw new Error('request_secret needs a session.')
   if (!asks.length) throw new Error('request_secret needs at least one secret.')
@@ -124,7 +128,9 @@ export async function requestSecrets(context: AgentToolContext, asks: SecretAsk[
   }
   const saved = secrets.filter((secret) => secret.status === 'saved' || secret.status === 'bound').length
   log.info('secret_request_answered', { sessionId, questionId, saved, declined: secrets.length - saved, carded: carded.length })
-  return { secrets }
+  // A member's OS user is not the login that enrolled a finger, so only the host's own login is checked.
+  const isHostFile = secrets.some((secret) => 'path' in secret) && identity?.processUser() === null
+  return isHostFile && await waitsForFinger() ? { secrets, note: FINGERPRINT_NOTE } : { secrets }
 }
 
 const SAVED_FIELD = 'credential'

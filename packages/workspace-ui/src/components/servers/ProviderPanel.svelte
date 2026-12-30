@@ -31,6 +31,7 @@
         && providerUpdates.some((status) => status.agent === agent && status.check.kind === 'available')
         ? hostUpdater.installNative(setup.serverId, agent)
         : setup.selectProviderInstallation(agent, installation)),
+      checkAgain: () => void hostUpdatesStore.check(setup.serverId),
       mayUpdate: hosts.get(setup.serverId).me.may('host.admin') && !updatesLock(setup.serverId),
       maySelectInstallation: hostUpdatesStore.hostUpdateFor(setup.serverId)?.install !== 'cloud',
     }),

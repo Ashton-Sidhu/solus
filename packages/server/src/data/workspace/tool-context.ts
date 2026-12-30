@@ -6,6 +6,7 @@ import { SolusApiError } from '../../admission/workspace-error'
 import { machineKind } from '../../host/machine-kind'
 import { getSessionRecord, isOrganizationWork } from '../sessions/session-records'
 import { sessionIdentityOf } from '../sessions/session-identity'
+import { solusApiKeepsSessions } from '../sessions/session-lifecycle'
 
 export type WorkspaceToolOperations = Pick<WorkspaceOperations,
   | 'listWorks'
@@ -53,6 +54,16 @@ export async function workspaceToolContext(sessionId?: string, principal: Princi
       actingAgent: { sessionId, organizationId: home.organizationId },
     } }
   }
+  return hostToolContext(installed, sessionId, principal)
+}
+
+/** Where clients read the place of a session in the list, so a change to that place goes there and nowhere else. */
+export async function sessionListContext(sessionId: string, principal: Principal = requireToolPrincipal()): Promise<WorkspaceToolContext> {
+  if (!installed) throw new Error('Workspace operations are not initialized.')
+  return solusApiKeepsSessions() ? workspaceToolContext(sessionId, principal) : hostToolContext(installed, sessionId, principal)
+}
+
+async function hostToolContext(installed: Installed, sessionId: string | undefined, principal: Principal): Promise<WorkspaceToolContext> {
   const session = sessionId ? await getSessionRecord(recordScopeOf(principal), sessionId) : null
   return { operations: installed.operations, remote: false, context: {
     principal, home: { kind: 'local', hostId: installed.hostId },

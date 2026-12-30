@@ -77,7 +77,7 @@ function withoutSendFailure(comment: IssueComment): IssueComment {
 export class IssueRecords {
   readonly changes = new Listeners()
   readonly issue: HostQuery<IssueTarget, IssueView>
-  readonly assignees: HostQuery<{ readonly taskId: string }, IssueAssigneeCandidate[]>
+  readonly assignees: HostQuery<{ readonly taskId: string; readonly query: string }, IssueAssigneeCandidate[]>
   readonly labels: HostQuery<{ readonly projectPath: string; readonly query: string }, PrFilterChoice[]>
   readonly sessions: HostQuery<{ readonly taskId: string }, LinkedSession[]>
   readonly labelPicks = new IssuePickLists<string>()
@@ -110,7 +110,7 @@ export class IssueRecords {
       connectionChanges,
       scope,
       staleTimeMs: 300_000,
-      read: (connection, input) => connection.api.issuesListAssigneeCandidates({ issueId: input.taskId }),
+      read: (connection, input) => connection.api.issuesListAssigneeCandidates({ issueId: input.taskId, query: input.query }),
     })
     this.labels = new HostQuery({
       connectionFor,

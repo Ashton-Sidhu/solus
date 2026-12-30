@@ -99,6 +99,7 @@ export interface ReferenceIndexDeps {
   workingDirectory: () => string | undefined
   otherFolders?: () => readonly string[]
   tabId?: () => string | undefined
+  serverId?: () => string | undefined
   hosts?: () => readonly FleetMachine[]
 }
 
@@ -358,7 +359,8 @@ export class ReferenceIndex {
     host: this.hostItems,
   }))
 
-  warm(): void {
+  async warm(): Promise<void> {
+    const loads: Promise<unknown>[] = []
     const { session, planStore } = this.deps
     const workingDirectory = this.deps.workingDirectory()
 
@@ -367,23 +369,20 @@ export class ReferenceIndex {
       (planStore.cachedDescriptorKey !== descriptorKey || planStore.cachedDescriptors.length === 0)
       && !planStore.isDescriptorLoading(descriptorKey)
     ) {
-      void planStore.getDescriptors(undefined, true, session.ctx).catch(() => {})
+      loads.push(planStore.getDescriptors(undefined, true, session.ctx))
     }
 
     if (Object.keys(session.worksStore.works).length === 0) {
-      void session.worksStore.loadAll().catch(() => {})
+      loads.push(session.worksStore.loadAll())
     }
 
-    if (!session.automationsStore.loaded) void session.automationsStore.loadAll().catch(() => {})
+    if (!session.automationsStore.loaded) loads.push(session.automationsStore.loadAll())
 
     if (workingDirectory) {
-      void session.issuesStore
-        .ensureLoaded()
-        .then(() => this.#loadTaskLinks())
-        .catch(() => {})
+      loads.push(session.issuesStore.ensureLoaded().then(() => this.#loadTaskLinks()))
     }
-    void this.#loadSessions()
-    void this.#loadPullRequests()
+    loads.push(this.#loadSessions(), this.#loadPullRequests())
+    await Promise.allSettled(loads)
   }
 
   async #loadTaskLinks(): Promise<void> {
@@ -428,15 +427,15 @@ export class ReferenceIndex {
   async #loadSessions(): Promise<void> {
     const requestId = ++this.#sessionLoadId
     const tabId = this.deps.tabId?.()
-    if (!tabId) return
+    // A new session draft has no tab, only the host it will run on.
+    const sourceServerId = this.deps.serverId?.() ?? (tabId ? runHost(this.deps.session.runFor(tabId)) : undefined)
+    if (!sourceServerId) return
     try {
-      const { records, indexing } = await this.deps.session
-        .apiFor(tabId)
+      const { records, indexing } = await serverConnections
+        .apiFor(sourceServerId)
         .sessionRecordList({ scope: 'all', limit: SESSION_CANDIDATE_LIMIT })
       if (requestId !== this.#sessionLoadId) return
       this.sessionsIndexing = indexing
-      const sourceServerId = runHost(this.deps.session.runFor(tabId))
-      if (!sourceServerId) return
       const serverId = serverConnections.resolveId(sourceServerId)
       this.#sessionCandidates = stampSessionMetas(records.map(sessionMetaFromRecord), serverId)
     } catch {

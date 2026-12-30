@@ -2,7 +2,7 @@
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { onMount, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { CircleArrowUp, Pause, Plus, Radar, Radio, Search } from "@lucide/svelte";
+  import { Pause, Plus, Radar, Radio, Search } from "@lucide/svelte";
   import { reachedMachines } from "@solus/client-core/reached-machines";
   import { isSessionBusyStatus } from "@solus/contracts/types";
   import { hostRoutesStore } from "../connections/host-routes.store.svelte";
@@ -26,6 +26,7 @@
   import FleetMapFooter from "./FleetMapFooter.svelte";
   import FleetRouteTree from "./FleetRouteTree.svelte";
   import FleetLoad from "./FleetLoad.svelte";
+  import FleetUpdates from "./FleetUpdates.svelte";
   import FleetZoneDetail from "./FleetZoneDetail.svelte";
   import { addWslDistroStore } from "../servers/add-wsl-distro.store.svelte";
   import { openSshAdd } from "./add-machine";
@@ -102,7 +103,6 @@
   const menuMachine = $derived(machines.find((machine) => machine.serverId === hostMenu?.serverId) ?? null);
   const pointedFound = $derived(discoverStore.found.find((machine) => machine.key === pointedFoundKey) ?? null);
   const openZone = $derived(ZONES.find((zone) => zone.id === openZoneId) ?? null);
-  const withUpdate = $derived(machines.filter((machine) => machine.hasUpdate).map((machine) => machine.serverId));
   const matchCount = $derived(machines.filter((machine) => machineMatches(machine, query)).length);
   const foundCount = $derived(discoverStore.found.length);
   const isLive = $derived(view === "map" && isInView && isWindowVisible && !isPaused);
@@ -279,9 +279,7 @@
             view = "list";
           }}>{view === "list" && showHidden ? "Hide hidden hosts" : `Show hidden hosts (${hiddenCount})`}</Button>
         {/if}
-        {#if withUpdate.length}
-          <Button variant="ghost" size="sm" onclick={() => fleetStore.updateHosts(withUpdate)}><CircleArrowUp size={14} />Update {withUpdate.length}</Button>
-        {/if}
+        <FleetUpdates {machines} />
         <Button size="sm" onclick={() => connectionsNav.openAdd()}><Plus size={14} />Add machine</Button>
       </div>
     </div>

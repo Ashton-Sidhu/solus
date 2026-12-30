@@ -5,7 +5,7 @@ import type { AgentPullRequestConversationInput, AgentPullRequestConversationPag
 import type { CodeHost } from '../../../prs/code-host'
 import { artifactNumberOf, listArtifacts, readArtifact, type ArtifactSelector } from './pull-request-artifacts'
 
-export const pullRequestReadSection = z.enum(['body', 'checks', 'threads', 'comments', 'diff', 'artifacts'])
+export const pullRequestReadSection = z.enum(['body', 'checks', 'threads', 'comments', 'files', 'diff', 'artifacts'])
 type Section = z.infer<typeof pullRequestReadSection>
 
 export function encodeCursor<Position extends { scope: string }>(position: Position): string {
@@ -29,6 +29,10 @@ const readPosition = z.discriminatedUnion('section', [
   z.object({
     section: z.literal('diff'), scope: z.string(), head: z.string(), base: z.string(),
     page: z.string().optional(), offset: z.number().int().nonnegative(),
+  }),
+  z.object({
+    section: z.literal('files'), scope: z.string(), head: z.string(), base: z.string(),
+    page: z.string().optional(), offset: z.number().int().nonnegative(), listed: z.number().int().nonnegative(),
   }),
   z.object({
     section: z.literal('artifact'), scope: z.string(), artifact: z.number().int().positive(),
@@ -83,10 +87,42 @@ async function readArtifactPart(
   return { ...artifact, nextCursor: nextOffset === null ? null : encodeCursor({ ...position, offset: nextOffset }) }
 }
 
-async function readDiff(host: CodeHost, pr: AgentPullRequestSummary, scope: string, position?: Extract<ReadPosition, { section: 'diff' }>) {
+function assertSameChange(pr: AgentPullRequestSummary, position: { head: string; base: string } | undefined): void {
   if (position && (position.head !== pr.headSha || position.base !== pr.baseSha)) {
     throw new Error('The PR head moved or its base changed. Start the diff read again.')
   }
+}
+
+const PARTIAL_FILES_NOTE = 'The code host withheld the Git diff of this large PR and gave only its file list. File modes are not known. Lines "unknown" can be a binary file, an empty file, or a change whose size the code host did not report.'
+
+async function readFiles(host: CodeHost, pr: AgentPullRequestSummary, scope: string, position?: Extract<ReadPosition, { section: 'files' }>) {
+  assertSameChange(pr, position)
+  const { repo, provider: { review } } = host
+  if (!review.agentPullRequestFiles) throw new Error('This code host cannot summarize the changed files. Read diff instead.')
+  const baseSha = await review.getPullRequestDiffBase(repo, pr)
+  const page = await review.agentPullRequestFiles(repo, pr, { repo, number: pr.number, baseSha, headSha: pr.headSha, cursor: position?.page })
+  const start = position?.offset ?? 0
+  let end = start
+  let size = 0
+  while (end < page.files.length) {
+    size += JSON.stringify(page.files[end]).length
+    if (end > start && size > 32_000) break
+    end++
+  }
+  const remaining = end < page.files.length
+  const listed = (position?.listed ?? 0) + end - start
+  const nextCursor = remaining || page.nextCursor ? encodeCursor({
+    scope, section: 'files', head: pr.headSha, base: pr.baseSha, page: remaining ? position?.page : page.nextCursor ?? undefined,
+    offset: remaining ? end : 0, listed,
+  }) : null
+  return {
+    files: page.files.slice(start, end), note: page.partial ? PARTIAL_FILES_NOTE : undefined,
+    truncated: nextCursor !== null || listed < pr.changedFiles, nextCursor,
+  }
+}
+
+async function readDiff(host: CodeHost, pr: AgentPullRequestSummary, scope: string, position?: Extract<ReadPosition, { section: 'diff' }>) {
+  assertSameChange(pr, position)
   const { repo, provider: { review } } = host
   const baseSha = await review.getPullRequestDiffBase(repo, pr)
   const result = await review.getPullRequestDiff(repo, pr, { repo, number: pr.number, baseSha, headSha: pr.headSha, cursor: position?.page })
@@ -98,6 +134,13 @@ async function readDiff(host: CodeHost, pr: AgentPullRequestSummary, scope: stri
     offset: remaining ? end : 0,
   }) : null
   return { patch: result.patch.slice(start, end), truncated: result.truncated || remaining, nextCursor }
+}
+
+async function readChanges(host: CodeHost, pr: AgentPullRequestSummary, scope: string, sections: Set<Section>, position: ReadPosition | undefined) {
+  return {
+    changes: sections.has('files') ? await readFiles(host, pr, scope, position?.section === 'files' ? position : undefined) : undefined,
+    diff: sections.has('diff') ? await readDiff(host, pr, scope, position?.section === 'diff' ? position : undefined) : undefined,
+  }
 }
 
 type ConversationPosition = Extract<ReadPosition, { section: 'conversation' }>
@@ -189,7 +232,7 @@ async function readConversation(
 
 function sectionsFor(input: Section[] | undefined, position: ReadPosition | undefined): Set<Section> {
   if (!position) return new Set(input)
-  if (position.section === 'diff') return new Set(['diff'])
+  if (position.section === 'diff' || position.section === 'files') return new Set([position.section])
   if (position.section === 'artifact') return new Set()
   const sections = new Set<Section>()
   if (position.wantsThreads) sections.add('threads')
@@ -215,14 +258,14 @@ export async function readSections(
     scope, section: 'artifact' as const, artifact: await artifactNumberOf(host, number, input.artifact), version: input.artifactVersion, offset: 0,
   }
   const [summary, conversation] = await Promise.all([
-    readAgentSummary(host, number, { body: sections.has('body'), fresh: sections.has('diff') }),
+    readAgentSummary(host, number, { body: sections.has('body'), fresh: sections.has('diff') || sections.has('files') }),
     wantsThreads || wantsComments ? readConversation(host, number, start) : undefined,
   ])
   return {
     host: host.repo.host, repository: `${host.repo.owner}/${host.repo.repo}`,
     ...compact(summary, sections),
     conversation,
-    diff: sections.has('diff') ? await readDiff(host, summary, scope, position?.section === 'diff' ? position : undefined) : undefined,
+    ...await readChanges(host, summary, scope, sections, position),
     artifacts: sections.has('artifacts') ? await listArtifacts(host, number, summary.headSha) : undefined,
     artifact: artifactPosition ? await readArtifactPart(host, summary, artifactPosition) : undefined,
   }

@@ -11,12 +11,16 @@ import { useSolusSettingsFilter } from "./settings-environment-filter";
 import { hostRows } from "../layout/workspace/host-stores";
 import { useListened } from "@solus-mobile/app/app-context";
 import { AppAddressesSection } from "./outside-apps/AppAddressesSection";
+import { AllHostsAvailability } from "./hosts/AllHostsAvailability";
 import { HostAvailabilitySection } from "./hosts/HostAvailabilitySection";
 import { HostDevicesSection } from "./hosts/HostDevicesSection";
+import { HostSharedSessionsSection } from "./hosts/HostSharedSessionsSection";
 import { ApproveSignInSection, OutsideAppsSection } from "./outside-apps/OutsideAppsSection";
 import { Note } from "./SettingsFeedback";
 import { SettingsPage } from "./SettingsPages";
 import { solus } from "../../runtime";
+
+const ALL_HOSTS = "all";
 
 export function SharingAccessSettings({
   route,
@@ -26,7 +30,9 @@ export function SharingAccessSettings({
   const [chosen, setChosen] = useState<string | null>(null);
   const display = useHostDisplay();
   const hosts = sharingAccessHosts(rows);
-  const hostId = sharingAccessHost(hosts, {
+  const listedHosts = display.rows(hosts, (host) => host.id);
+  const isAllHosts = chosen === ALL_HOSTS && listedHosts.length > 1;
+  const hostId = isAllHosts ? null : sharingAccessHost(hosts, {
     chosen,
     linked: route.params?.environmentId ?? null,
     scoped: selectedIds?.size === 1 ? [...selectedIds][0]! : null,
@@ -41,17 +47,28 @@ export function SharingAccessSettings({
         {hosts.length === 0 ? (
           <Note>Connect to a host to share it.</Note>
         ) : (
-          display.rows(hosts, (host) => host.id).map((entry, index) => (
-            <ListChoiceRow
-              key={entry.id}
-              label={entry.label}
-              separated={index > 0}
-              selected={entry.id === hostId}
-              onPress={() => setChosen(entry.id)}
-            />
-          ))
+          <>
+            {listedHosts.length > 1 ? (
+              <ListChoiceRow
+                label="All hosts"
+                description="Change several hosts at once"
+                selected={isAllHosts}
+                onPress={() => setChosen(ALL_HOSTS)}
+              />
+            ) : null}
+            {listedHosts.map((entry, index) => (
+              <ListChoiceRow
+                key={entry.id}
+                label={entry.label}
+                separated={index > 0 || listedHosts.length > 1}
+                selected={entry.id === hostId}
+                onPress={() => setChosen(entry.id)}
+              />
+            ))}
+          </>
         )}
       </SettingsSection>
+      {isAllHosts ? <AllHostsAvailability hosts={listedHosts} /> : null}
       {host ? (
         <Fragment key={host.id}>
           <HostAvailabilitySection
@@ -61,6 +78,7 @@ export function SharingAccessSettings({
           <OutsideAppsSection hostId={host.id} hostName={host.label} />
           <AppAddressesSection hostId={host.id} hostName={host.label} />
           <HostDevicesSection hostId={host.id} />
+          <HostSharedSessionsSection hostId={host.id} />
           <ApproveSignInSection hostId={host.id} />
         </Fragment>
       ) : null}

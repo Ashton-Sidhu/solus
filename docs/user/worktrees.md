@@ -46,7 +46,14 @@ web, or in **Settings → Environments → [host] → Host settings** on mobile.
 The setting applies to one personal host. Cloud and shared hosts do not run
 automatic cleanup. Turn it off to stop further removals.
 
-Solus keeps recent or active worktrees and skips checkouts with local files, including ignored files. It also protects unmerged work. In a task folder, one checkout that needs to be kept can protect the entire folder.
+Solus keeps recent or active worktrees, worktrees with an open terminal, and checkouts with local files, including ignored files. It also protects unmerged work. In a task folder, one checkout that needs to be kept can protect the entire folder.
+
+When a worktree is due but stays because of its local files, Solus deletes only what you can install or build again, and only if Git ignores the folder:
+
+- `node_modules` folders.
+- Folders that their own tool marked as a cache with a `CACHEDIR.TAG` file, such as Cargo's `target`.
+
+Your edits, untracked files and other ignored files, such as `.env`, stay. An ignore rule must match the folder itself: `node_modules/*` does not count. Folders that contain a Git repository stay, and so do folders that would free less than 50 MB. The session shows what was deleted. Your setup command does not run again, so reinstall or rebuild before you continue.
 
 Automatic cleanup keeps local branches and session history. When you continue
 a session whose working folder was removed, Solus can restore the checkout

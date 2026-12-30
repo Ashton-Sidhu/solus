@@ -5,13 +5,16 @@
   import { Copy, Files, Download, FileDiff } from "@lucide/svelte";
   import * as ContextMenu from "../ui/context-menu";
   import FileOpenMenuItems from "../files/FileOpenMenuItems.svelte";
-  import { fileOpenEditors, fileOpenPath, fileOpenRoute, openFileAction, showLocalFileCopy, type FileOpenAction } from "../files/lib/file-open-actions";
+  import { fileOpenPath, fileOpenRoute, openFileAction, showLocalFileCopy, type FileOpenAction } from "../files/lib/file-open-actions";
   import { canSaveCheckoutFile, saveCheckoutFile } from "../files/lib/save-checkout-file";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { copyText, toasts } from "../../lib/toasts";
   import { getMarkdownImageContext } from "./lib/markdown-image";
-  import { fileChipMenuEntries } from "./lib/file-chip-menu";
-  import { hasNativeContextMenu, offerNativeContextMenuItems } from "./lib/native-context-menu";
+  import SelectionMenuItems from "./SelectionMenuItems.svelte";
+  import { selectionContext, type SelectionContext } from "./lib/selection-context";
+  import { hasSurfaceContext, getSurfaceContext } from "../../contexts/app/surface-context.svelte";
+  import { hosts } from "../../contexts";
+  import { IS_WEB } from "../../lib/keybindings/match";
   import { isAbsoluteHostPath } from "@solus/contracts/host-path";
 
   type TriggerProps = Parameters<NonNullable<ComponentProps<typeof ContextMenu.Trigger>["child"]>>[0]["props"];
@@ -19,6 +22,8 @@
   let { path, chip }: { path: string; chip: Snippet<[TriggerProps]> } = $props();
 
   const host = getMarkdownImageContext();
+  const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
+  let selected = $state.raw<SelectionContext | null>(null);
 
   const openDiff = $derived(host?.diffFor?.(path));
   const isFolder = $derived(/[\\/]$/.test(path));
@@ -48,20 +53,11 @@
     if (serverId && ctx && api) void openFileAction(action, { serverId, api, ctx, cwd: cwd ?? "", path, isFolder });
   }
 
-  function offerNativeItems(event: MouseEvent) {
-    if (event.defaultPrevented) return;
-    const route = openRoute && openPath ? openRoute : null;
-    offerNativeContextMenuItems(fileChipMenuEntries({
-      route,
-      editors: route && openPath ? fileOpenEditors(route, openPath) : [],
-      isFolder,
-      canSave: canSaveFile,
-      openDiff,
-      open: openFile,
-      save: saveFile,
-      copyFile: canCopyFile ? copyFile : undefined,
-      copyPath: () => void copyFilePath(),
-    }));
+  function readSelection(event: MouseEvent) {
+    const context = workspace && event.target instanceof Element && !(serverId && hosts.get(serverId).me.isGuest)
+      ? selectionContext(event.target, event.target.ownerDocument.getSelection(), !IS_WEB)
+      : null;
+    selected = context?.text ? context : null;
   }
 
   async function copyFilePath() {
@@ -72,7 +68,7 @@
   }
 </script>
 
-{#if hasNativeContextMenu()}{@render chip({ oncontextmenu: offerNativeItems })}{:else}<ContextMenu.Root><ContextMenu.Trigger>{#snippet child({ props })}{@render chip(props)}{/snippet}</ContextMenu.Trigger><ContextMenu.Content class="min-w-48">
+<ContextMenu.Root><ContextMenu.Trigger oncontextmenucapture={readSelection}>{#snippet child({ props: { tabindex: _, ...props } })}{@render chip(props)}{/snippet}</ContextMenu.Trigger><ContextMenu.Content aria-label="File actions" class="min-w-48">
     {#if openDiff}
       <ContextMenu.Item onSelect={openDiff}><FileDiff /> Open diff</ContextMenu.Item>
     {/if}
@@ -86,4 +82,8 @@
       <ContextMenu.Item onSelect={copyFile}><Files /> Copy file</ContextMenu.Item>
     {/if}
     <ContextMenu.Item onSelect={copyFilePath}><Copy /> Copy path</ContextMenu.Item>
-  </ContextMenu.Content></ContextMenu.Root>{/if}
+    {#if selected}
+      <ContextMenu.Separator />
+      <SelectionMenuItems context={selected} />
+    {/if}
+  </ContextMenu.Content></ContextMenu.Root>

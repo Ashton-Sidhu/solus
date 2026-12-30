@@ -1,3 +1,4 @@
+import type { PptxRenderer } from 'pptx-browser'
 import { SaxesParser } from 'saxes'
 import { isOmml, mathText, ommlToMath, type MathNode } from './office-math'
 import { isCompoundOfficeFile } from './office-encrypted-streams'
@@ -22,12 +23,16 @@ export type DocumentBlock =
 export interface SpreadsheetSheet {
   name: string
   rows: string[][]
+  rowNumbers: number[]
   truncated: boolean
 }
 
 export interface PresentationSlide {
   index: number
   lines: string[]
+  title?: string
+  notes?: string
+  canvas?: boolean
 }
 
 export interface EpubChapter {
@@ -38,7 +43,7 @@ export interface EpubChapter {
 export type DecodedDocumentPreview =
   | { kind: 'document'; blocks: DocumentBlock[] }
   | { kind: 'spreadsheet'; sheets: SpreadsheetSheet[] }
-  | { kind: 'presentation'; slides: PresentationSlide[] }
+  | { kind: 'presentation'; slides: PresentationSlide[]; renderer?: PptxRenderer }
   | { kind: 'epub'; title: string; chapters: EpubChapter[] }
 
 interface XmlElementNode {
@@ -278,45 +283,120 @@ function parseXlsx(files: Map<string, ZipArchiveEntry>): DecodedDocumentPreview 
     const sheetXml = readXmlEntry(files, targetEntry)
     if (!sheetXml) continue
     const rowNodes = findByLocal(sheetXml, 'row')
-    const rows = rowNodes
-      .slice(0, MAX_SHEET_ROWS)
-      .map((rowNode) => parseXlsxRow(rowNode, sharedStrings))
-      .filter((cells) => cells.length > 0)
-    sheets.push({ name, rows, truncated: rowNodes.length > MAX_SHEET_ROWS })
+    const rows: string[][] = []
+    const rowNumbers: number[] = []
+    let lastRow = 0
+    for (const rowNode of rowNodes.slice(0, MAX_SHEET_ROWS)) {
+      const number = Number(rowNode.attrs.get('r'))
+      lastRow = Number.isSafeInteger(number) && number > lastRow ? number : lastRow + 1
+      const cells = parseXlsxRow(rowNode, sharedStrings)
+      if (!cells.length) continue
+      rows.push(cells)
+      rowNumbers.push(lastRow)
+    }
+    sheets.push({ name, rows, rowNumbers, truncated: rowNodes.length > MAX_SHEET_ROWS })
   }
   if (!sheets.length) throw new ProtectedPreviewError('document-invalid')
   return { kind: 'spreadsheet', sheets }
 }
 
-function parsePptx(files: Map<string, ZipArchiveEntry>): DecodedDocumentPreview {
-  const slideEntries = [...files.keys()]
-    .filter((entry) => /^ppt\/slides\/slide\d+\.xml$/i.test(entry))
-    .sort((a, b) => {
-      const left = Number(/slide(\d+)\.xml$/i.exec(a)?.[1] ?? 0)
-      const right = Number(/slide(\d+)\.xml$/i.exec(b)?.[1] ?? 0)
-      return left - right
+function slideCaption(xml: XmlElementNode): string | undefined {
+  const boxes = findByLocal(xml, 'sp')
+  const placeholder = boxes.find(box =>
+    findByLocal(box, 'ph').some(ph => ['title', 'ctrTitle'].includes(ph.attrs.get('type') ?? '')),
+  )
+  if (placeholder) {
+    const title = findByLocal(placeholder, 't').map(textContent).join(' ').trim()
+    if (title) return title
+  }
+  // Freeform decks often use a large text box for their heading without a title placeholder.
+  let largest = 0
+  let caption: string | undefined
+  for (const box of boxes) {
+    for (const para of findByLocal(box, 'p')) {
+      for (const run of findByLocal(para, 'rPr')) {
+        const size = Number(run.attrs.get('sz'))
+        if (size <= largest || !Number.isFinite(size)) continue
+        const text = textContent(para).trim()
+        if (text) { largest = size; caption = text }
+      }
+    }
+  }
+  return caption
+}
+
+function speakerNotes(files: Map<string, ZipArchiveEntry>, partName: string): string | undefined {
+  const slash = partName.lastIndexOf('/')
+  const directory = partName.slice(0, slash)
+  const rels = readXmlEntry(files, directory + '/_rels/' + partName.slice(slash + 1) + '.rels')
+  if (!rels) return
+  const rel = childElements(rels).find(node =>
+    node.local === 'Relationship' && node.attrs.get('Type')?.endsWith('/notesSlide') && node.attrs.get('TargetMode') !== 'External',
+  )
+  const target = rel?.attrs.get('Target')
+  if (!target) return
+  const notes = readXmlEntry(files, resolveZipRelativeName(target.startsWith('/') ? '' : directory, target))
+  if (!notes || notes.local !== 'notes') return
+  const paragraphs: string[] = []
+  for (const box of findByLocal(notes, 'sp')) {
+    const placeholder = findByLocal(box, 'ph')[0]
+    if (placeholder && placeholder.attrs.get('type') !== 'body') continue
+    for (const paragraph of findByLocal(box, 'p')) {
+      const runs = childElements(paragraph).map(run =>
+        run.local === 'br' ? '\n' : findByLocal(run, 't').map(textContent).join(''),
+      )
+      paragraphs.push(runs.join(''))
+    }
+  }
+  return paragraphs.join('\n').trim() || undefined
+}
+
+async function parsePptx(files: Map<string, ZipArchiveEntry>, signal?: AbortSignal): Promise<DecodedDocumentPreview> {
+  const { PptxRenderer } = await import('pptx-browser')
+  const renderer = new PptxRenderer()
+  const dispose = () => renderer.destroy()
+  signal?.throwIfAborted()
+  try {
+    if (files.has('ppt/presentation.xml')) {
+      const entries = Object.fromEntries(Array.from(files, ([name, entry]) => [name, entry.bytes]))
+      await renderer.loadFiles(entries, undefined, true)
+    }
+    signal?.throwIfAborted()
+    const { cx, cy } = renderer.slideSize
+    const ratio = cx / cy
+    if (!(cx > 0 && cy > 0 && ratio >= 0.05 && ratio <= 20)) throw new ProtectedPreviewError('document-invalid')
+    const slideEntries = renderer.slidePaths.length ? renderer.slidePaths : [...files.keys()]
+      .filter(name => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    if (!slideEntries.length && !files.has('ppt/presentation.xml')) throw new ProtectedPreviewError('document-invalid')
+    const slides = slideEntries.slice(0, 200).map((entry, index) => {
+      const xml = readXmlEntry(files, entry)
+      const lines = xml ? findByLocal(xml, 'p').map(paragraph => textContent(paragraph).trim()).filter(Boolean) : []
+      // Some exporters write only paragraphs, without a layout or coordinates to draw them at.
+      const canvas = !!xml && renderer.slidePaths.length > 0 && (!lines.length || findByLocal(xml, 'xfrm').length > 0 || findByLocal(xml, 'ph').length > 0)
+      const title = xml ? slideCaption(xml) : undefined
+      return { index: index + 1, title, lines, canvas, notes: speakerNotes(files, entry) }
     })
-    .slice(0, 200)
-  if (!slideEntries.length) throw new ProtectedPreviewError('document-invalid')
-  const slides: PresentationSlide[] = slideEntries.map((entry, idx) => {
-    const xml = readXmlEntry(files, entry)
-    const lines = xml
-      ? findByLocal(xml, 'p')
-          .map((paragraph) => textContent(paragraph).trim())
-          .filter(Boolean)
-      : []
-    return { index: idx + 1, lines }
-  })
-  return { kind: 'presentation', slides }
+    signal?.addEventListener('abort', dispose, { once: true })
+    return { kind: 'presentation', slides, renderer }
+  } catch (cause) {
+    dispose()
+    throw cause
+  }
 }
 
 function parseOdsTable(table: XmlElementNode, idx: number): SpreadsheetSheet {
   const name = table.attrs.get('name') || `Sheet ${idx + 1}`
   const rows: string[][] = []
+  const rowNumbers: number[] = []
+  let nextRow = 1
   let truncated = false
   for (const rowNode of childElements(table)) {
     if (rowNode.local !== 'table-row') continue
-    const repeatRows = Math.min(Number(rowNode.attrs.get('number-rows-repeated') ?? 1) || 1, 50)
+    const count = Number(rowNode.attrs.get('number-rows-repeated'))
+    const repeatRows = Number.isSafeInteger(count) && count > 0 ? count : 1
+    const firstRow = nextRow
+    nextRow += repeatRows
     const cells: string[] = []
     for (const cellNode of childElements(rowNode)) {
       if (cellNode.local !== 'table-cell' && cellNode.local !== 'covered-table-cell') continue
@@ -334,10 +414,11 @@ function parseOdsTable(table: XmlElementNode, idx: number): SpreadsheetSheet {
         break
       }
       rows.push(cells)
+      rowNumbers.push(firstRow + r)
     }
     if (truncated) break
   }
-  return { name, rows, truncated }
+  return { name, rows, rowNumbers, truncated }
 }
 
 function parseOpenDocument(
@@ -353,12 +434,14 @@ function parseOpenDocument(
   }
   if (kind === 'odp') {
     const pages = findByLocal(root, 'page').slice(0, 200)
-    const slides: PresentationSlide[] = pages.map((page, idx) => ({
-      index: idx + 1,
-      lines: findByLocal(page, 'p')
-        .map((paragraph) => textContent(paragraph).trim())
-        .filter(Boolean),
-    }))
+    const slides: PresentationSlide[] = pages.map((page, idx) => {
+      const noteParagraphs = new Set(findByLocal(page, 'notes').flatMap(notes => findByLocal(notes, 'p')))
+      return {
+        index: idx + 1,
+        lines: findByLocal(page, 'p').filter(p => !noteParagraphs.has(p)).map(p => textContent(p).trim()).filter(Boolean),
+        notes: Array.from(noteParagraphs, p => textContent(p).trim()).join('\n').trim() || undefined,
+      }
+    })
     return { kind: 'presentation', slides }
   }
   const textBody = findByLocal(root, 'text')[0] ?? root
@@ -491,5 +574,5 @@ export async function openProtectedDocument(
   if (kind === 'epub') return parseEpub(files)
   if (kind === 'docx') return parseDocx(files)
   if (kind === 'xlsx') return parseXlsx(files)
-  return parsePptx(files)
+  return parsePptx(files, signal)
 }

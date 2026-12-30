@@ -1,5 +1,6 @@
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
+import { themeCommands } from "@solus/workspace-ui/components/settings/lib/theme-commands";
 import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, skillCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
 import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
@@ -174,7 +175,7 @@ export function createDesktopPalette(
         "machine",
       ],
       run: () =>
-        startOpenProject({ tabId: session.focusedSourceId ?? undefined }),
+        startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "palette" }),
     },
     {
       id: "new-project",
@@ -376,6 +377,7 @@ export function createDesktopPalette(
       label: "Open Browser",
       group: "View",
       icon: GlobeIcon,
+      hint: comboHint("global.toggle-browser"),
       keywords: [
         "browser",
         "browser",
@@ -403,6 +405,7 @@ export function createDesktopPalette(
     commands.push(...appsPaletteCommands(session));
     commands.push(...settingsOwnerCommands(session));
     commands.push(sidebarViewCommand(settings));
+    commands.push(...themeCommands(session));
     commands.push(...webhookCommands(session));
     commands.push(...vaultCommands(session));
     commands.push(...sharingAccessCommands(session));

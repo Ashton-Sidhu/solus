@@ -6,6 +6,7 @@
   import type { FilePayload } from "../work/lib/work-export";
   import ArtifactView from "./ArtifactView.svelte";
   import ArtifactCommentLayer from "./ArtifactCommentLayer.svelte";
+  import { chatBesidePage, setRenderCiteTab } from "./lib/render-citation";
   import * as Select from "../ui/select";
   import { ArrowUp as ArrowUpIcon, Download as DownloadIcon, RotateCw as ReloadIcon, MessageSquare as CommentsIcon, MessageSquarePlus as PinIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
@@ -84,6 +85,7 @@
   const artifact = $derived({ kind: "html" as const, html: content });
 
   const session = getSurfaceContext();
+  setRenderCiteTab(() => chatBesidePage(session.workspace));
   const serverId = $derived(session.worksStore.hostFor(workId));
   const shareResource = $derived({ kind: "work" as const, id: workId });
   setCommentViewer(() => workCommentViewer(session.worksStore.hostFor(workId), { kind: "work", id: workId }));

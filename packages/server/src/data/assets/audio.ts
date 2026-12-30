@@ -128,7 +128,7 @@ function audioTracks(bytes: Buffer, start: number, end: number) {
 
 export async function inspectAudio(path: string, inlineMp4Budget = 0): Promise<{ bytes: number; url?: string } | null> {
   const extension = extname(path).toLowerCase()
-  if (extension === '.wav') {
+  if (/^\.wave?$/.test(extension)) {
     const bytes = await wavBytes(path)
     return bytes ? { bytes } : null
   }
@@ -140,9 +140,11 @@ export async function inspectAudio(path: string, inlineMp4Budget = 0): Promise<{
     switch (extension) {
       case '.mp3': return await isMp3(file, bytes) ? { bytes } : null
       case '.m4a':
+      case '.m4b':
+      case '.m4r':
       case '.mp4': {
         if (!await isAudioMp4(file, bytes)) return null
-        if (extension === '.m4a' || bytes > inlineMp4Budget) return { bytes }
+        if (extension !== '.mp4' || bytes > inlineMp4Budget) return { bytes }
         const data = await read(file, 0, bytes)
         return data.length === bytes ? { bytes, url: `data:audio/mp4;base64,${data.toString('base64')}` } : null
       }

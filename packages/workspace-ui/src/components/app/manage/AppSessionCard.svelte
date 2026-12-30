@@ -7,6 +7,7 @@
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { toasts } from "../../../lib/toasts";
   import RecordTranscript from "../../session/record/RecordTranscript.svelte";
+  import { setSessionLinkContext } from "../../conversation/lib/session-link-context";
   import { Button } from "../../ui/button";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
   import { Skeleton } from "../../ui/skeleton";
@@ -26,6 +27,7 @@
   let { serverId, app, link, now, onSend, onOpen, onUnlink, onCancelNew }: Props = $props();
 
   const surface = getSurfaceContext();
+  setSessionLinkContext(() => serverId);
   const planFor = (planId: string) => surface.planStore.get(planId);
   const workFor = (workId: string) => surface.worksStore.get(workId);
 

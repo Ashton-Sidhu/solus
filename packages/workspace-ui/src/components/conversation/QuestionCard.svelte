@@ -16,6 +16,7 @@
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
   import CodeBlock from "../ui/CodeBlock.svelte";
   import CodeSpan from "../ui/CodeSpan.svelte";
+  import { sessionUrlExtensions } from "./lib/markdown-extensions";
   import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownList from "./MarkdownList.svelte";
   import MarkdownBlockquote from "./MarkdownBlockquote.svelte";
@@ -429,6 +430,7 @@
               source={parts.ask}
               options={{ breaks: true }}
               renderers={bodyRenderers}
+              extensions={sessionUrlExtensions(parts.ask)}
               sanitizeUrl={markdownSanitizeUrl}
             />
           </div>
@@ -443,6 +445,7 @@
                 source={parts.context}
                 options={{ breaks: true }}
                 renderers={bodyRenderers}
+                extensions={sessionUrlExtensions(parts.context)}
                 sanitizeUrl={markdownSanitizeUrl}
               />
             </div>

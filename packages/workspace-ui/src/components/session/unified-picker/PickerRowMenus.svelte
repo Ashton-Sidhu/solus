@@ -14,10 +14,11 @@
     menu: PickerRowMenu | null;
     sessionsFor: (task: Issue) => SidebarSessionChild[];
     portalTarget: HTMLElement | null;
+    onMoveProject: (target: { sessionId: string; serverId: string }) => void;
     onOpenTask: (task: Issue) => void;
     onOpenSource: (task: Issue) => void;
   }
-  let { menu = $bindable(), sessionsFor, portalTarget, onOpenTask, onOpenSource }: Props = $props();
+  let { menu = $bindable(), sessionsFor, portalTarget, onMoveProject, onOpenTask, onOpenSource }: Props = $props();
 
   const session = getWorkspaceContext();
   const sidebarStore = getSessionSidebarStore();
@@ -82,6 +83,7 @@
     tabId={menuSession.tabId ?? null}
     sessionId={menuSession.sessionId ?? null}
     serverId={menuSession.serverId ?? null}
+    {onMoveProject}
     showSplit
     rowActions={{
       onStop: (menuSession.attention === "running" || menuSession.attention === "starting") && menuSession.tabId

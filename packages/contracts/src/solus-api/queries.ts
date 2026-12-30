@@ -46,6 +46,10 @@ export const workspaceSessionGetQuerySchema = z.strictObject({
   include: apiListSchema(workspaceSessionIncludeSchema, workspaceSessionIncludeSchema.options.length).optional()
     .meta({ description: 'More fields to read. `earlierProviders` has the providers that ran the session before. `dismissedPullRequests` has the pull requests that a person removed.' }),
 })
+export const workspaceSessionTurnQuerySchema = z.strictObject({
+  wake: z.literal('pull-request-ended').optional()
+    .meta({ description: 'The turn reports the end of a pull request, so that pull request can still settle the session after the turn.' }),
+})
 export const workspaceSessionQuerySchema = workspaceSessionGetQuerySchema.extend({
   ...page,
   scope: z.enum(['list', 'all', 'pinned', 'archived']).default('list')
@@ -93,6 +97,7 @@ export type WorkspacePageQuery = z.input<typeof workspacePageQuerySchema>
 export type WorkspaceWorkQuery = z.input<typeof workspaceWorkQuerySchema>
 export type WorkspaceWorkSearchQuery = z.input<typeof workspaceWorkSearchQuerySchema>
 export type WorkspaceSessionGetQuery = z.input<typeof workspaceSessionGetQuerySchema>
+export type WorkspaceSessionTurn = z.input<typeof workspaceSessionTurnQuerySchema>
 export type WorkspaceSessionQuery = z.input<typeof workspaceSessionQuerySchema>
 export type WorkspaceSessionSearchQuery = z.input<typeof workspaceSessionSearchQuerySchema>
 export type WorkspaceInsightQuery = z.input<typeof workspaceInsightQuerySchema>

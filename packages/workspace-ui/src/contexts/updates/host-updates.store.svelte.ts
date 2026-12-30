@@ -4,13 +4,15 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import { subscribeAllHosts } from '@solus/client-core/host-events'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { serverUpdateProgress, settledHostUpdate } from '@solus/client-core/server-update-steps'
+import { updateCheckFailures, type UpdateCheckFailure } from '@solus/client-core/host-update-text'
 import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SetupAgent } from '@solus/contracts/types'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
 export interface HostUpdateItem { serverId: string; target: 'solus' | SetupAgent; version: string; installation?: 'native' }
-type ManualOutcome = 'up-to-date' | 'error'
+/** The failures of a check the user asked for. An empty list means that everything is up to date. */
+type ManualOutcome = UpdateCheckFailure[]
 
 type UpdateConnections = Pick<typeof serverConnections, 'resolveId' | 'readinessFor' | 'capabilitiesFor' | 'serverIds' | 'onConnectionCreated' | 'onReadinessChange'> & {
   apiFor(serverId: string): Pick<SolusAPI, 'hostUpdateStatus' | 'hostCheckForUpdates' | 'hostInstallUpdate' | 'hostCancelUpdate'>
@@ -37,7 +39,7 @@ export class HostUpdatesStore {
   private readonly epochs = new Map<string, number>()
   private readonly generations = new Map<string, number>()
   private readonly notices = new SvelteMap<string, string>()
-  private readonly outcomes = new SvelteMap<string, ManualOutcome>()
+  readonly manualChecks = new SvelteMap<string, ManualOutcome>()
   private readonly loading = new Map<string, Promise<void>>()
   private readonly polls = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly observeReadiness = createSubscriber((update) => this.connections.onReadinessChange(update))
@@ -132,7 +134,7 @@ export class HostUpdatesStore {
     this.epochs.set(serverId, (this.epochs.get(serverId) ?? 0) + 1)
     this.statuses.delete(serverId)
     this.errors.delete(serverId)
-    this.outcomes.delete(serverId)
+    this.manualChecks.delete(serverId)
     this.loading.delete(serverId)
   }
 
@@ -175,6 +177,11 @@ export class HostUpdatesStore {
 
   providerUpdatesFor(serverId: string) { return this.hostUpdateFor(serverId)?.providers ?? [] }
 
+  failedChecksFor(serverId: string): UpdateCheckFailure[] {
+    const status = this.hostUpdateFor(serverId)
+    return status ? updateCheckFailures(status) : []
+  }
+
   pendingCountFor(serverId: string): number {
     const status = this.hostUpdateFor(serverId)
     return status ? Number(status.check.kind === 'available') + status.providers.filter((p) => p.check.kind === 'available').length : 0
@@ -196,33 +203,42 @@ export class HostUpdatesStore {
 
   isNoticeShown(item: HostUpdateItem): boolean { return this.notices.get(`${item.serverId}:${item.target}`) === item.version }
   markNoticeShown(item: HostUpdateItem): void { this.notices.set(`${item.serverId}:${item.target}`, item.version) }
-  manualCheckOutcomeFor(serverId: string): ManualOutcome | null { return this.outcomes.get(serverId) ?? null }
-  markManualCheckReported(serverId: string): void { this.outcomes.delete(serverId) }
 
-  async check(serverId: string): Promise<void> {
-    serverId = this.connections.resolveId(serverId)
-    if (this.connections.readinessFor(serverId).readiness !== 'ready') return
-    this.outcomes.delete(serverId)
+  check(serverId: string): Promise<void> { return this.checkHosts([serverId]) }
+
+  /** Reports every host together, so a fleet check ends in one notice and not one for each host. */
+  async checkHosts(serverIds: readonly string[]): Promise<void> {
+    const ready = [...new Set(serverIds.map((id) => this.connections.resolveId(id)))]
+      .filter((id) => this.connections.readinessFor(id).readiness === 'ready')
+    const outcomes = await Promise.all(ready.map(async (serverId) => ({ serverId, outcome: await this.runCheck(serverId) })))
+    for (const { serverId, outcome } of outcomes) if (outcome) this.manualChecks.set(serverId, outcome)
+  }
+
+  private async runCheck(serverId: string): Promise<ManualOutcome | null> {
+    this.manualChecks.delete(serverId)
     const epoch = this.epochs.get(serverId) ?? 0
+    const isDisconnected = () => (this.epochs.get(serverId) ?? 0) !== epoch || this.connections.readinessFor(serverId).readiness !== 'ready'
+    const disconnected: ManualOutcome = [{ target: null, message: 'The connection was lost before the check finished.' }]
     try {
-      if (!(await this.connections.capabilitiesFor(serverId)).hostUpdates) return
+      if (!(await this.connections.capabilitiesFor(serverId)).hostUpdates) return null
       const generation = this.generations.get(serverId)
       const status = await this.connections.apiFor(serverId).hostCheckForUpdates()
-      if ((this.epochs.get(serverId) ?? 0) !== epoch || this.connections.readinessFor(serverId).readiness !== 'ready') return
+      if (isDisconnected()) return disconnected
       if (this.generations.get(serverId) === generation) this.saveStatus(serverId, status)
       this.errors.delete(serverId)
       const current = this.statuses.get(serverId) ?? status
-      const checks = [current.check, ...current.providers.map((p) => p.check)]
-      if (checks.some((check) => check.kind === 'error')) this.outcomes.set(serverId, 'error')
-      else if (checks.some((check) => check.kind === 'up-to-date') && checks.every((check) => check.kind === 'up-to-date' || check.kind === 'idle')) this.outcomes.set(serverId, 'up-to-date')
+      const failures = updateCheckFailures(current)
+      if (failures.length) return failures
+      const checks = [current.check, ...current.providers.map((provider) => provider.check)]
+      const isUpToDate = checks.some((check) => check.kind === 'up-to-date') && checks.every((check) => check.kind === 'up-to-date' || check.kind === 'idle')
+      return isUpToDate ? [] : null
     } catch (error) {
-      if ((this.epochs.get(serverId) ?? 0) !== epoch || this.connections.readinessFor(serverId).readiness !== 'ready') return
-      this.errors.set(serverId, error instanceof Error ? error.message : String(error))
-      this.outcomes.set(serverId, 'error')
+      if (isDisconnected()) return disconnected
+      const message = error instanceof Error ? error.message : String(error)
+      this.errors.set(serverId, message)
+      return [{ target: null, message }]
     }
   }
-
-  async checkAll(): Promise<void> { await Promise.all(this.connections.serverIds().map((id) => this.check(id))) }
 }
 
 export const hostUpdatesStore = new HostUpdatesStore()

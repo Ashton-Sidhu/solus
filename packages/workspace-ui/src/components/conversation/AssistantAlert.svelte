@@ -8,7 +8,7 @@
   import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownList from "./MarkdownList.svelte";
   import MarkdownBlockquote from "./MarkdownBlockquote.svelte";
-  import type { AlertType } from "./lib/markdown-extensions";
+  import { sessionUrlExtensions, type AlertType } from "./lib/markdown-extensions";
 
   let { alertType, text }: { alertType: AlertType; text: string } = $props();
 
@@ -17,6 +17,6 @@
 
 <MarkdownAlert {alertType}>
   {#snippet content()}
-    <SvelteMarkdown source={text} renderers={markdownRenderers} sanitizeUrl={markdownSanitizeUrl} />
+    <SvelteMarkdown source={text} renderers={markdownRenderers} extensions={sessionUrlExtensions(text)} sanitizeUrl={markdownSanitizeUrl} />
   {/snippet}
 </MarkdownAlert>

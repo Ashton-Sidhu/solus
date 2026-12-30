@@ -125,6 +125,12 @@ function tabRowProject(listed: ListedSession | undefined, environment: SessionEn
   return { projectKey, groupKey: runGroupKey(run, projectKey) }
 }
 
+export function sessionProjectLabel(workspace: Pick<WorkspaceContext, 'environment'>, session: Session): string {
+  const environment = workspace.environment.environmentFor(session.run)
+  const { projectKey } = tabRowProject(sessionListStore.listed(session.id), environment, session.run)
+  return placeLabel(projectKey, projectIdOf(session.run))
+}
+
 export function mountedSidebarTabIds(
   tabOrder: readonly string[],
   tabs: Readonly<Record<string, Tab>>,

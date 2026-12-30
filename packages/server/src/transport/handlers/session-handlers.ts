@@ -46,7 +46,7 @@ import type { HandlerCtx } from '../server'
 import type { ShareManager } from '../../sharing/share-manager'
 import type { ClientEventRegistry } from '../events/client-event-registry'
 import { mayAnswerFor } from '../../execution/sessions/turn-organization'
-import { isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
+import { isHostOwner, isOrganizationSpace, organizationForNew, recordScopeOf, type Principal } from '../../admission/principal'
 import { ownerKeyOf, type Actor } from '../../admission/actor'
 import { RequestNotAnswerableError } from '../../execution/sessions/pending-input'
 import { chatFolderFor, chatHomeFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
@@ -175,6 +175,21 @@ async function claudeSettingsContext(
   return { record, scopeRoot, cwd: cwd && isInsideRoot(scopeRoot, cwd) ? cwd : undefined }
 }
 
+async function claudeRuntimeContext(runtime: SessionRuntime, ctx: HandlerCtx, target: z.infer<typeof claudeAutoModeTargetSchema>, draftOrganizationId?: string) {
+  const scope = captureActingScope()
+  if (!scope?.personKey || ctx.principal.kind === 'guest') return null
+  const { record, cwd, scopeRoot } = await claudeSettingsContext(runtime, ctx.actor, target)
+  const chosenOrganizationId = isHostOwner(ctx.principal) ? draftOrganizationId : undefined
+  const organizationId = record?.organizationId ?? chosenOrganizationId ?? organizationForNew(ctx.principal)
+  const projectRoot = record?.projectRoot ?? (cwd ? resolveProjectRoot(cwd) : undefined)
+  const { instance } = privateProviderInstances().forRun(scope.personKey, 'claude-code',
+    record?.sessionId, record?.provider === 'claude-code', projectRoot, false)
+  const seat = runtime.commandSeatFor(ctx.actor, 'claude-code')
+  if (!seat && !scope.identity.isHost) return null
+  const governed = governedInstance(instance, hostPolicies().forWork(organizationId).launch('claude-code'))
+  return { seat, cwd, scopeRoot, providerRuntime: instanceRuntime(governed, seat?.launch, 0, seat?.home) }
+}
+
 export type StartPromptTurn = (ctx: IpcContext, options: PromptOptions, handlerCtx: HandlerCtx) => Promise<PromptDispatchResult>
 
 export interface SessionTurnStart {
@@ -197,21 +212,11 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
   })
 
   server.register('claudeAutoModeRestriction', async ([input], ctx) => {
-    const scope = captureActingScope()
-    if (!scope?.personKey || ctx.principal.kind === 'guest') return null
-    const request = claudeAutoModeTargetSchema.parse(input)
-    const { record, cwd, scopeRoot } = await claudeSettingsContext(sessionRuntime, ctx.actor, request)
-    const organizationId = record?.organizationId ?? organizationForNew(ctx.principal)
-    const projectRoot = record?.projectRoot ?? (cwd ? resolveProjectRoot(cwd) : undefined)
-    const { instance } = privateProviderInstances().forRun(scope.personKey, 'claude-code',
-      record?.sessionId, record?.provider === 'claude-code', projectRoot, false)
-    const seat = sessionRuntime.commandSeatFor(ctx.actor, 'claude-code')
-    if (!seat && !scope.identity.isHost) return null
-    const governed = governedInstance(instance, hostPolicies().forWork(organizationId).launch('claude-code'))
-    const runtime = instanceRuntime(governed, seat?.launch, 0, seat?.home)
-    const claudeSeat = claudeSeatForRun(seat, runtime)
+    const claude = await claudeRuntimeContext(sessionRuntime, ctx, claudeAutoModeTargetSchema.parse(input))
+    if (!claude) return null
+    const { seat, cwd, scopeRoot, providerRuntime } = claude
     return claudeAutoModeRestriction(
-      cwd, claudeConfigDir(claudeSeat), runtime.launchArgs, CLAUDE_TURN_SETTING_SOURCES, undefined, scopeRoot,
+      cwd, claudeConfigDir(claudeSeatForRun(seat, providerRuntime)), providerRuntime.launchArgs, CLAUDE_TURN_SETTING_SOURCES, undefined, scopeRoot,
     )
   })
 
@@ -650,7 +655,17 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
       log.warn('skill_folders_read_failed', { sessionId: ctx.session.sessionId, error: error instanceof Error ? error.message : String(error) })
       return []
     }) : []
-    return sessionRuntime.history.listPluginCommands(agentId, workingDirectory, ctx, sessionRuntime.commandSeatFor(handlerCtx.actor, agentId), skillFolders)
+    const claude = agentId === 'claude-code' && ctx ? await claudeRuntimeContext(
+      sessionRuntime, handlerCtx,
+      { cwd: resolveHomePath(workingDirectory), sessionId: ctx.session.sessionId ?? undefined },
+      ctx.session.organizationId,
+    ).catch((error) => {
+      log.warn('claude_command_runtime_failed', { sessionId: ctx.session.sessionId, error: error instanceof Error ? error.message : String(error) })
+      return null
+    }) : null
+    return sessionRuntime.history.listPluginCommands(
+      agentId, workingDirectory, ctx, sessionRuntime.commandSeatFor(handlerCtx.actor, agentId), skillFolders, claude?.providerRuntime,
+    )
   })
 
   server.register('compactSession', async ([ctx], handlerCtx) => {
@@ -665,9 +680,17 @@ export function registerSessionHandlers(server: SolusServer, deps: SessionDeps):
     return sessionRuntime.history.getThreadGoal(provider ?? agentIdFromContext(ctx), threadId)
   })
 
-  server.register('setThreadGoal', (args) => {
+  server.register('setThreadGoal', async (args, handlerCtx) => {
     const [request, ctx, provider] = args
-    return sessionRuntime.history.setThreadGoal(provider ?? agentIdFromContext(ctx), request)
+    if (request.status === 'active' && ctx) {
+      if (handlerCtx.principal.kind === 'guest') ctx.session.permissionMode = 'supervised'
+      await sessionRuntime.dispatch.admitTurn(ctx, handlerCtx.actor)
+      await checkTurnPolicy(ctx)
+    }
+    return sessionRuntime.history.setThreadGoal(provider ?? agentIdFromContext(ctx), request, {
+      actor: handlerCtx.actor,
+      permissionMode: handlerCtx.principal.kind === 'guest' ? 'supervised' : undefined,
+    })
   })
 
   server.register('clearThreadGoal', (args) => {

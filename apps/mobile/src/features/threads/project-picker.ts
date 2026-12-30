@@ -1,5 +1,6 @@
 import { groupByProject } from "@solus/client-core/project-identity";
 import { projectIconSourceOf, type ProjectIconSource } from "@solus/client-core/project-icon";
+import { byPickerOrder } from "@solus/client-core/project-picker-order";
 import { projectRootKey, projectsHolding } from "@solus/client-core/projects";
 import type { SolusFolderShell } from "@solus-mobile/features/threads/thread-directory";
 import type { SharedProject } from "@solus/contracts/shared-projects";
@@ -47,6 +48,17 @@ export interface ProjectPickerRow {
   target: { hostId: string; path: string; projectId?: string } | null;
 }
 
+export function folderUseTimes(choices: readonly SolusFolderShell[]): ReadonlyMap<string, number> {
+  return new Map(choices.map(({ hostId, folder }) => [
+    projectRootKey({ hostId, path: folder.path }),
+    Date.parse(folder.lastUsedAt) || Date.parse(folder.addedAt) || 0,
+  ]));
+}
+
+export function projectLastUsed(project: Project, times: ReadonlyMap<string, number>): number {
+  return Math.max(0, ...project.roots.map((root) => times.get(projectRootKey(root)) ?? 0)) || project.updatedAt;
+}
+
 export function projectPickerRows(
   projects: readonly Project[],
   choices: readonly SolusFolderShell[],
@@ -59,16 +71,12 @@ export function projectPickerRows(
 ): ProjectPickerRow[] {
   const hosts = hostFilter ? allHosts.filter((host) => host.hostId === hostFilter) : allHosts;
   const rows: ProjectPickerRow[] = [];
-  const pins = new Map(pinnedIds.map((id, index) => [id, index]));
   const shared = new Map(sharedProjects.map((project) => [project.id, project]));
   const ready = new Set(hosts.filter((host) => host.isReady).map((host) => host.hostId));
   const folders = choices.filter(({ hostId, folder }) =>
     (!hostFilter || hostId === hostFilter) && folder.path !== "~" && !isChat(folder.path),
   );
-  const times = new Map(folders.map(({ hostId, folder }) => [
-    projectRootKey({ hostId, path: folder.path }),
-    Date.parse(folder.lastUsedAt) || Date.parse(folder.addedAt) || 0,
-  ]));
+  const times = folderUseTimes(folders);
   const linked = new Set<string>();
   for (const project of projects) {
     const key = project.details?.sharedProjectId ?? project.id;
@@ -85,13 +93,13 @@ export function projectPickerRows(
       icon: item ? { ...item, roots: project.roots } : projectIconSourceOf(project),
       selected: project.id === current?.solusProjectId,
       searchText: [name, ...destinations.flatMap((host) => [host.label, ...host.roots.map((root) => root.path)])].join(" "),
-      lastUsed: Math.max(0, ...project.roots.map((root) => times.get(projectRootKey(root)) ?? 0)) || project.updatedAt,
+      lastUsed: projectLastUsed(project, times),
       hostLabel: destination?.hostId === preferredHostId ? null : destination?.label ?? destinations[0]?.label ?? null,
       target: destination ? { hostId: destination.hostId, path: destination.path, projectId: project.id } : null,
     });
   }
   if (!hostFilter) {
-    for (const key of pins.keys()) {
+    for (const key of new Set(pinnedIds)) {
       const item = shared.get(key);
       if (!item || linked.has(key)) continue;
       rows.push({
@@ -122,10 +130,7 @@ export function projectPickerRows(
       target: { hostId, path: folder.path },
     });
   }
-  rows.sort((a, b) =>
-    (pins.get(a.key) ?? pins.size) - (pins.get(b.key) ?? pins.size) ||
-    b.lastUsed - a.lastUsed || a.name.localeCompare(b.name) || a.key.localeCompare(b.key),
-  );
+  rows.sort(byPickerOrder(pinnedIds));
   if (current && current.path && current.path !== "~" && !isChat(current.path) && ready.has(current.hostId)
     && !projectsHolding(projects, current).length
     && !folders.some(({ hostId, folder }) => hostId === current.hostId && sameHostPath(current.path, folder.path))) {

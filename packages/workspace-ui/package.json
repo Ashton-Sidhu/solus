@@ -14,6 +14,7 @@
     "@solus/document-model": "workspace:*",
     "@xyflow/svelte": "1.7.1",
     "@zip.js/zip.js": "2.25.0",
+    "pptx-browser": "4.1.5",
     "saxes": "6.0.0",
     "three": "0.180.0"
   },

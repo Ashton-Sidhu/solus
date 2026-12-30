@@ -1,12 +1,12 @@
-import { cutText } from '@solus/contracts/text-cut'
 import { isQuestionTool } from '@solus/contracts/question-history'
 import { isSecretTool } from '@solus/contracts/secret-request'
 import { continueHostOutcome } from '@solus/contracts/session-continuation'
-import type { Attribution, User } from '@solus/contracts/user'
 import type { Activity } from '@solus/contracts/activity'
 import type { Message, SessionStatus } from '@solus/contracts/types'
 import { browserCompletionParts, type ReplyPart } from './browser-completion'
 import { isAgentNotice, isNoReplyNotice, dividesThread } from './conversation-notices'
+import { ANSWER_KINDS, CARD_KINDS, isCard, itemsInView } from './fold-visibility'
+import { turnEndFor, type TurnEnd } from './turn-end'
 import { orchestrationToolOf } from '@solus/contracts/session-exchange'
 
 export interface TurnMessage extends Omit<Message, 'agentConversationRef' | 'automationRef' | 'reviewGuideRef'> {
@@ -23,6 +23,7 @@ export type GroupedItem<M extends TurnMessage = Message> =
   | (ReplyPart & { message: M })
   | { kind: 'thought'; message: M }
   | { kind: 'system'; message: M }
+  | { kind: 'turn-end'; message: M; end: TurnEnd }
   | { kind: 'tool-group'; messages: M[]; steps: M[] }
   | { kind: 'subagent-group'; messages: M[] }
   | { kind: 'plan'; message: M }
@@ -105,8 +106,6 @@ export function answerKind(message: TurnMessage): 'question' | 'continue-host-an
   if (message.questionAnswer) return continueHostOutcome(message.questionAnswer.answers) ? 'continue-host-answer' : 'question'
   return message.role === 'tool' && isQuestionTool(message.toolName) && message.toolStatus !== 'running' ? 'question' : null
 }
-
-const ANSWER_KINDS: ReadonlySet<GroupedItem['kind']> = new Set(['question', 'secret-receipt', 'continue-host-answer'])
 
 function appendReply<M extends TurnMessage>(items: GroupedItem<M>[], message: M): void {
   const parts = browserCompletionParts(message.content)
@@ -210,14 +209,7 @@ export function hasVisibleTurnBody(turn: Turn<TurnMessage>): boolean {
   })
 }
 
-export type TurnEnd = {
-  kind: 'stopped' | 'failed' | 'no-reply'
-  cause: string
-  detail: string
-  timestamp: number
-  by?: User
-  byAgent?: Extract<Attribution, { kind: 'agent' }>
-}
+export type { TurnEnd }
 
 export type Turn<M extends TurnMessage = Message> = {
   id: string
@@ -229,46 +221,9 @@ export type Turn<M extends TurnMessage = Message> = {
   tools: M[]
   live: boolean
   end: TurnEnd | null
+  endMessage?: M
   startedAt: number
-}
-
-const ERROR_RE = /^Error:\s*/
-const DEAD_RE = /^Session (ended unexpectedly|stopped responding)/
-
-function shortCause(text: string): string {
-  const first = text.split('\n').map((line) => line.trim()).find(Boolean) ?? ''
-  return first.length > 64 ? `${cutText(first, 61)}…` : first
-}
-
-function turnEndFor(message: TurnMessage): TurnEnd | null {
-  const content = message.content.trim()
-  if (isNoReplyNotice(content)) {
-    return { kind: 'no-reply', cause: '', detail: '', timestamp: message.timestamp }
-  }
-  if (isAgentNotice(content)) {
-    const text = content.replace(/^\[/, '').replace(/\]$/, '')
-    if (/by user/i.test(text)) return { kind: 'stopped', cause: '', detail: '', timestamp: message.timestamp }
-    const cause = text.replace(/^request (interrupted|cancelled|canceled)\s*/i, '').trim() || 'cancelled'
-    return { kind: 'stopped', cause, detail: '', timestamp: message.timestamp }
-  }
-  if (DEAD_RE.test(content)) {
-    return {
-      kind: 'failed',
-      cause: shortCause(content),
-      detail: content,
-      timestamp: message.timestamp,
-    }
-  }
-  if (ERROR_RE.test(content)) {
-    const body = content.replace(ERROR_RE, '')
-    return {
-      kind: 'failed',
-      cause: shortCause(body),
-      detail: body.trim(),
-      timestamp: message.timestamp,
-    }
-  }
-  return null
+  parts?: Turn<M>[]
 }
 
 function echoesEnd(item: GroupedItem<TurnMessage>, end: TurnEnd | null): boolean {
@@ -288,12 +243,9 @@ function endNamingStopper(end: TurnEnd | null, stop: Activity): TurnEnd {
   return named
 }
 
-function lastStopActivity(body: GroupedItem<TurnMessage>[]): Activity | undefined {
-  for (let index = body.length - 1; index >= 0; index--) {
-    const item = body[index]!
-    if (item.kind === 'system' && item.message.activity?.kind === 'stopped') return item.message.activity
-  }
-  return undefined
+function lastStopMessage<M extends TurnMessage>(body: GroupedItem<M>[]): M | undefined {
+  const stop = body.findLast(isStopActivity)
+  return stop?.kind === 'system' ? stop.message : undefined
 }
 
 function isDivider(item: GroupedItem<TurnMessage>): boolean {
@@ -316,29 +268,8 @@ function messageDividesThread(message: TurnMessage): boolean {
   return !!message.activity && dividesThread(message.activity)
 }
 
-const OUTPUT_KINDS = new Set<GroupedItem['kind']>(['assistant'])
-const COLLAPSE_EXCLUDED_KINDS = new Set<GroupedItem['kind']>([
-  'mcp-app',
-  'artifact',
-  'artifact-group',
-  'automation',
-  'document',
-  'agent-conversation-group',
-  'review-guide',
-  'browser-recording',
-  'plan',
-])
-
 function isToolActivity(item: GroupedItem<TurnMessage> | undefined): boolean {
   return item?.kind === 'tool-group' || item?.kind === 'browser-completion'
-}
-
-function isWorktreeOffer(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'system' && item.message.activity?.kind === 'worktree_offered'
-}
-
-function hasRunningSubagent(item: GroupedItem<TurnMessage>): boolean {
-  return item.kind === 'subagent-group' && item.messages.some((message) => message.toolStatus === 'running')
 }
 
 export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts: { running: boolean }): Turn<M>[] {
@@ -387,7 +318,8 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!
     const isLive = turn.live
-    const stop = lastStopActivity(bodies[i]!)
+    const stopMessage = lastStopMessage(bodies[i]!)
+    const stop = stopMessage?.activity
     const body = bodies[i]!.filter((item) => {
       if (item.kind === 'browser-snapshot') {
         turn.images.push(...item.messages)
@@ -412,34 +344,24 @@ export function buildTurns<M extends TurnMessage>(items: GroupedItem<M>[], opts:
     while (newsStart > 0 && isSessionNews(body[newsStart - 1]!)) newsStart--
     const last = body[newsStart - 1]
     const endIndex = last?.kind === 'system' && turnEndFor(last.message) ? newsStart - 1 : -1
-    if (endIndex >= 0 && last?.kind === 'system') turn.end = turnEndFor(last.message)
-    if (stop) turn.end = endNamingStopper(turn.end, stop)
-
-    const outputEnd = endIndex >= 0 ? endIndex : newsStart
-    let tailStart = outputEnd
-    while (tailStart > 0 && OUTPUT_KINDS.has(body[tailStart - 1]!.kind)) tailStart--
-
-    let replyBeforeTools: GroupedItem<M> | undefined
-    if (!isLive && tailStart === outputEnd && (!turn.end || turn.end.kind === 'failed')) {
-      let index = outputEnd - 1
-      while (isToolActivity(body[index])) index--
-      if (body[index]?.kind === 'assistant') replyBeforeTools = body[index]!
+    if (endIndex >= 0 && last?.kind === 'system') {
+      turn.end = turnEndFor(last.message)
+      turn.endMessage = last.message
     }
-    const cut = isLive ? body.length : tailStart
-    for (let j = 0; j < body.length; j++) {
-      if (j === endIndex) continue
-      const item = body[j]!
-      if (endIndex >= 0 && item.kind === 'system' && turnEndFor(item.message)) continue
-      if (echoesEnd(item, turn.end)) continue
-      if (j < cut) {
-        turn.body.push(item)
-        if (item === replyBeforeTools || COLLAPSE_EXCLUDED_KINDS.has(item.kind) || hasRunningSubagent(item) || isWorktreeOffer(item)) {
-          turn.visibleWhenCollapsed.push(item)
-        }
-      } else {
-        turn.tail.push(item)
-      }
+    if (stop) {
+      turn.end = endNamingStopper(turn.end, stop)
+      turn.endMessage ??= stopMessage
     }
+
+    const newsCount = body.length - newsStart
+    const items = body.filter((item, index) => index !== endIndex && !echoesEnd(item, turn.end)
+      && !(endIndex >= 0 && item.kind === 'system' && turnEndFor(item.message)))
+    const outputEnd = items.length - newsCount
+    const cut = isLive ? items.length : items[outputEnd - 1]?.kind === 'assistant' ? outputEnd - 1 : outputEnd
+    turn.body = items.slice(0, cut)
+    turn.tail = items.slice(cut)
+    const inView = isLive ? null : itemsInView(items, false)
+    turn.visibleWhenCollapsed = turn.body.filter((item) => inView ? inView.has(item) : isCard(item))
 
     const lead = turn.lead
     turn.startedAt =
@@ -548,6 +470,30 @@ export function visibleTurnBody<M extends TurnMessage>(turn: Turn<M>, toolCallsS
   return toolCallsShown ? turn.body : turn.body.filter((item) => !isToolActivity(item))
 }
 
+/** Whether a settled turn has work behind its disclosure. A card stands for the tool that made it, so it counts while in view. */
+export function hasFoldedWork(turn: Turn<TurnMessage>, activity: readonly GroupedItem<TurnMessage>[] = turn.body): boolean {
+  return activity.some((item) => !turn.visibleWhenCollapsed.includes(item) || CARD_KINDS.has(item.kind))
+}
+
+/** The stop of the run that opened a turn. A stopped update that joined it does not count. */
+export function turnStop(turn: Turn<TurnMessage>): TurnEnd | null {
+  return stopOf(turn.parts?.[0] ?? turn)
+}
+
+/** The stop to name when a fold hides the rows of every stop in the turn. */
+export function foldedStop(turn: Turn<TurnMessage>): TurnEnd | null {
+  return turnStop(turn) ?? stopOf(turn.parts?.findLast(stopOf) ?? turn)
+}
+
+function stopOf(turn: Turn<TurnMessage>): TurnEnd | null {
+  return turn.end?.kind === 'stopped' ? turn.end : null
+}
+
+/** A failed or stopped turn keeps its work open until a newer turn starts. */
+export function opensByDefault(turn: Turn<TurnMessage>, isLast: boolean): boolean {
+  return isLast && (turn.end?.kind === 'failed' || turn.end?.kind === 'stopped') && hasFoldedWork(turn)
+}
+
 export function needsLiveRow(turn: Turn<TurnMessage>, toolCallsShown = true): boolean {
   if (toolCallsShown && turn.tools.some((tool) => tool.toolStatus === 'running' && !tool.subMessages)) return false
   const last = toolCallsShown
@@ -560,6 +506,11 @@ export function needsLiveRow(turn: Turn<TurnMessage>, toolCallsShown = true): bo
 }
 
 export function turnDurationMs(turn: Turn<TurnMessage>): number | null {
+  if (turn.parts) return turn.parts.reduce((total, part) => total + (partDurationMs(part) ?? 0), 0) || null
+  return partDurationMs(turn)
+}
+
+function partDurationMs(turn: Turn<TurnMessage>): number | null {
   if (!turn.startedAt) return null
   let end = turn.end?.timestamp ?? -Infinity
   for (const tool of turn.tools) {

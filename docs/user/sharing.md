@@ -53,6 +53,10 @@ Open **Advanced** under the link to choose the actions:
 
 **Expires** sets how long the link works: 1 hour, 1 day (the default), 7 days, or never. To end a link, choose a different general access. The link and its guests stop at once. If you choose the link again, Solus makes a new link.
 
+## See every shared session
+
+Open **Settings → Sharing & access** and choose a computer. **Shared sessions** lists each session on it that has a working link and that you can edit. An expired link is not in the list. Choose **Stop sharing** to end that link and disconnect its guests. People, teams, and the organization that you shared the session with keep their access.
+
 ## When someone opens the link
 
 The link goes to a different place for each kind of computer:
@@ -76,6 +80,8 @@ On the phone, choose **Share with guest** on a session:
 - **Create viewer link** makes a link that lets people watch for 24 hours.
 - **Copy** or **Share** sends it.
 - **Stop sharing by link** turns it off.
+
+To see every session that a computer shares by link, open **Settings → Sharing & access** and choose the computer.
 
 To share with people, a team, or the organization, or to choose the actions of a link, use the desktop app or the web app.
 

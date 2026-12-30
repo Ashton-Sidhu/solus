@@ -113,7 +113,8 @@ export class TranscriptVirtualizer {
     const startChanged = keys.length > 0 && keys[0] !== turns[0]?.id
     this.geometry.setKeys(turns.map((turn) => turn.id), (index) => estimateTurnHeight(turns[index], this.rowWidth))
     const after = anchorKey === undefined ? undefined : this.geometry.top(anchorKey)
-    if (startChanged) this.readEndDistance()
+    const anchorJoinedLastTurn = anchorKey !== undefined && after === undefined && !!turns.at(-1)?.parts?.some((part) => part.id === anchorKey)
+    if (startChanged || anchorJoinedLastTurn) this.readEndDistance()
     if (before !== undefined && after !== undefined) this.pendingShift += after - before
     else if (this.endDistance !== null) {
       this.pendingShift += this.geometry.total - total

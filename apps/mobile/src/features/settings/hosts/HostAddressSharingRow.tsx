@@ -26,7 +26,7 @@ export function HostAddressSharingRow({ hostId, availability }: { hostId: string
     if (isChanging) return;
     setIsChanging(true);
     try {
-      connection.facts.set("addressSharing", await connection.api.hostAddressSharingSet({ shared }));
+      await solus.hostAvailability.setAddressSharing(hostId, shared);
     } catch (error) {
       Alert.alert(
         shared ? "Could not share the address" : "Could not stop sharing the address",

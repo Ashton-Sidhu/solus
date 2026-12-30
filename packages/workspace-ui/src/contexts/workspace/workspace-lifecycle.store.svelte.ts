@@ -60,6 +60,7 @@ export interface WorkspaceLifecycleStoreDeps {
 
 export class WorkspaceLifecycleStore {
   pluginCommands = $state<Session['pluginCommands']>({ global: [], project: [] })
+  pluginCommandsRevision = $state(0)
   turnSnapshots = $state<Record<string, TurnSnapshot[]>>({})
   private readonly turnSnapshotReads = new Map<string, { running: Promise<void>; queued: Promise<void> | null }>()
   hydrating = $state(true)
@@ -207,6 +208,22 @@ export class WorkspaceLifecycleStore {
       })
     this.pluginCommandInflight.set(requestKey, { source, promise })
     return promise
+  }
+
+  forgetPluginCommands(serverId: string): void {
+    for (const source of this.pluginCommandsBySource.keys()) {
+      if (!source.startsWith(`${serverId}\0`)) continue
+      this.pluginCommandsBySource.delete(source)
+      this.pluginCommandsReadAt.delete(source)
+    }
+    this.pluginCommandSources = new WeakMap()
+    this.pluginCommandInflight.clear()
+    this.composerCommands = null
+    this.pluginCommandsRevision++
+    const run = this.deps.registry.activeSession?.run ?? this.deps.defaultRunConfig()
+    void this.refreshPluginCommands(checkoutPlace(run)?.path ?? null).catch((error) => {
+      if (!(error instanceof TransportDisconnectedError)) console.error('getPluginCommands failed', error)
+    })
   }
 
   async refreshOldPluginCommands(tabId?: string): Promise<void> {

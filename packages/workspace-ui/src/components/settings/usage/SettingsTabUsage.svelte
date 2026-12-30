@@ -39,8 +39,8 @@
     hostFilterSummary,
     usageStateLabel,
   } from "./lib/usage-chart";
-  import HostRowContent from "../../servers/HostRowContent.svelte";
-  import { hostRowForId } from "../../servers/lib/host-row";
+  import HostCombobox from "../../servers/HostCombobox.svelte";
+  import { allHostsOption, hostOptionForId } from "../../servers/lib/host-options";
   import UsageAccountEmail from "./UsageAccountEmail.svelte";
   import UsageCallout from "./UsageCallout.svelte";
   import UsageModelGroupPanel from "./UsageModelGroupPanel.svelte";
@@ -49,6 +49,8 @@
   import UsageReadingSkeleton from "./UsageReadingSkeleton.svelte";
   import UsageSectionSkeleton from "./UsageSectionSkeleton.svelte";
   import UsageWindowCard from "./UsageWindowCard.svelte";
+
+  const ALL_HOSTS = "all";
 
   const DISPLAY_MODE_STORAGE_KEY = "solus.usage.displayMode";
 
@@ -241,9 +243,15 @@
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
     <div class="flex flex-wrap items-center gap-2">
       {#if connectedHosts.length > 0}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
+        <HostCombobox
+          label="Filter usage by host"
+          align="start"
+          options={[allHostsOption(ALL_HOSTS, "All hosts", connectedHosts.length), ...hostDisplay.rows(connectedHosts, (host) => host.serverId).map((host) => hostOptionForId(host.serverId, host.label, serversStore))]}
+          selected={selectedHostIds.size === 0 ? [ALL_HOSTS] : [...selectedHostIds]}
+          multiple
+          onSelect={(id) => (id === ALL_HOSTS ? selectedHostIds.clear() : toggleHostFilter(id))}
+        >
+          {#snippet trigger({ props })}
               <button
                 {...props}
                 type="button"
@@ -259,31 +267,8 @@
                   <ChevronDownIcon size={12} class="shrink-0 text-muted-foreground" />
                 {/if}
               </button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          {#if connectedHosts.length > 1}
-            <DropdownMenu.Content align="start" class="w-[min(18rem,calc(100vw-2rem))]">
-              <DropdownMenu.CheckboxItem
-                checked={selectedHostIds.size === 0}
-                closeOnSelect={false}
-                onCheckedChange={() => selectedHostIds.clear()}
-              >
-                <span class="min-w-0 flex-1 truncate">All hosts</span>
-                <span class="text-xs tabular-nums text-muted-foreground">{connectedHosts.length}</span>
-              </DropdownMenu.CheckboxItem>
-              <DropdownMenu.Separator />
-              {#each hostDisplay.rows(connectedHosts, (host) => host.serverId) as host (host.serverId)}
-                <DropdownMenu.CheckboxItem
-                  checked={selectedHostIds.has(host.serverId)}
-                  closeOnSelect={false}
-                  onCheckedChange={() => toggleHostFilter(host.serverId)}
-                >
-                  <HostRowContent row={hostRowForId(host.serverId, host.label, serversStore)} />
-                </DropdownMenu.CheckboxItem>
-              {/each}
-            </DropdownMenu.Content>
-          {/if}
-        </DropdownMenu.Root>
+          {/snippet}
+        </HostCombobox>
       {/if}
 
       {#if rawOverview.providers.length > 1}

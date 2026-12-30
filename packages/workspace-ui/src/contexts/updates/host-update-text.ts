@@ -1,4 +1,4 @@
-import { setupAgentLabel } from '@solus/client-core/host-update-text'
+import { setupAgentLabel, type UpdateCheckFailure } from '@solus/client-core/host-update-text'
 import type { HostUpdateItem } from './host-updates.store.svelte'
 import type { ToastRow } from '../../lib/toasts'
 
@@ -16,6 +16,22 @@ function lineText(line: UpdateLine): string { return `${updateTargetLabel(line.t
 export function updateNoticeText(lines: UpdateLine[]): UpdateNoticeToast {
   if (lines.length === 1) return { message: `${lineText(lines[0])} is available` }
   return { message: `${lines.length} updates available`, rows: lines.map((line) => ({ label: line.host, status: `${updateTargetLabel(line.target)} ${line.version}` })) }
+}
+
+export function manualCheckText(checked: { host: string; failures: UpdateCheckFailure[] }[]) {
+  const failed = checked.filter(({ failures }) => failures.length)
+  const upToDate = checked.filter(({ failures }) => !failures.length)
+  const lines = failed.flatMap(({ host, failures }) => failures.map(({ target, message }) => {
+    const name = failed.length === 1 ? target : target ? `${host} (${target})` : host
+    return name ? `${name}: ${message}` : message
+  }))
+  return {
+    failed: failed.length ? {
+      message: failed.length === 1 ? `Update check failed on ${failed[0].host}` : `Update checks failed on ${failed.length} hosts`,
+      description: lines.join('\n'),
+    } : null,
+    upToDate: upToDate.length ? `Checked software on ${upToDate.length === 1 ? upToDate[0].host : `${upToDate.length} hosts`} is up to date` : null,
+  }
 }
 
 export type ProgressEntry = UpdateLine & { outcome: UpdateOutcome; fraction?: number; step?: string; cancel?: () => void }

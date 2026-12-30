@@ -10,6 +10,7 @@ interface CleanupHead {
   sha: string
   device: number
   inode: number
+  hasLocalFiles: boolean
 }
 
 const offline = { env: { GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' } }
@@ -39,6 +40,17 @@ export async function hasTaskFolderFiles(folder: string, checkouts: ReadonlySet<
   return false
 }
 
+async function readLocalFiles(worktreePath: string): Promise<{ hasLocalFiles: boolean; lastModified: number }> {
+  const status = await runAsync('git', ['status', '--porcelain', '-z', '--no-renames', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=none'], worktreePath, { ...offline, raw: true })
+  const entries = status.split('\0').filter(Boolean)
+  let lastModified = 0
+  for (const entry of entries) {
+    const info = await lstat(join(worktreePath, entry.slice(3))).catch(() => null)
+    if (info) lastModified = Math.max(lastModified, info.mtimeMs)
+  }
+  return { hasLocalFiles: entries.length > 0, lastModified }
+}
+
 export async function readCleanupHead(checkout: Checkout, olderThan: number): Promise<CleanupHead | null> {
   const { repositoryPath, worktreePath } = checkout
   const [folder, gitFile, listing] = await Promise.all([
@@ -54,8 +66,8 @@ export async function readCleanupHead(checkout: Checkout, olderThan: number): Pr
   const sha = entry.find((line) => line.startsWith('HEAD '))?.slice(5)
   if (!branch || !sha) return null
   const commonDirectory = async (cwd: string) => realpath(gitOutputPath(cwd, await git(cwd, 'rev-parse', '--git-common-dir')))
-  const [status, actualHead, actualBranch, projectGit, checkoutGit, gitDirectory, index] = await Promise.all([
-    git(worktreePath, 'status', '--porcelain', '--untracked-files=all', '--ignored=matching', '--ignore-submodules=none'),
+  const [local, actualHead, actualBranch, projectGit, checkoutGit, gitDirectory, index] = await Promise.all([
+    readLocalFiles(worktreePath),
     git(worktreePath, 'rev-parse', '--verify', 'HEAD'),
     git(worktreePath, 'symbolic-ref', '--quiet', 'HEAD'),
     commonDirectory(repositoryPath),
@@ -63,10 +75,10 @@ export async function readCleanupHead(checkout: Checkout, olderThan: number): Pr
     git(worktreePath, 'rev-parse', '--absolute-git-dir'),
     git(worktreePath, 'ls-files', '-v', '--stage'),
   ])
-  if (status || actualHead !== sha || actualBranch !== `refs/heads/${branch}` || projectGit !== checkoutGit) return null
+  if (local.lastModified >= olderThan || actualHead !== sha || actualBranch !== `refs/heads/${branch}` || projectGit !== checkoutGit) return null
   if (/^(?:S |[a-z] |. 160000 )/m.test(index)) return null
   if ((await readdir(gitOutputPath(worktreePath, gitDirectory))).some((entry) => gitOperationFiles.has(entry))) return null
-  return { branch, sha, device: folder.dev, inode: folder.ino }
+  return { branch, sha, device: folder.dev, inode: folder.ino, hasLocalFiles: local.hasLocalFiles }
 }
 
 export async function eligibleCleanupHead(checkout: Checkout, olderThan: number, allowPushed: boolean): Promise<CleanupHead | null> {
@@ -99,5 +111,5 @@ export async function eligibleCleanupHead(checkout: Checkout, olderThan: number,
 
 export function sameCleanupHead(expected: CleanupHead, current: CleanupHead | null): boolean {
   return current !== null && current.sha === expected.sha && current.branch === expected.branch
-    && current.device === expected.device && current.inode === expected.inode
+    && current.device === expected.device && current.inode === expected.inode && current.hasLocalFiles === expected.hasLocalFiles
 }

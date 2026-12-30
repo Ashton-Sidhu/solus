@@ -5,9 +5,11 @@ import { hostReadinessCopy } from '@solus/client-core/host-readiness'
 import { serversStore, type ServerItem } from '../../contexts'
 import { hosts } from '../../contexts/hosts/hosts.svelte'
 import { hostUpdatesStore } from '../../contexts/updates/host-updates.store.svelte'
+import { mayManageUpdates } from '../../contexts/updates/check-all-updates'
 import { hostUpdater } from '../../contexts/updates/host-updater.svelte'
 import { isCloudHost } from '../servers/lib/managed-host'
 import { fleetMachine, type FleetMachine, type FleetZoneId, type Traffic, type ZoneAnswers } from './lib/fleet-model'
+import { fleetUpdateRows, type FleetMachineUpdates } from './lib/fleet-updates'
 
 const LOAD_REFRESH_MS = 5_000
 const LOAD_CONCURRENCY = 4
@@ -85,6 +87,15 @@ class FleetStore {
   updateHosts(serverIds: readonly string[]): void {
     const updates = serverIds.flatMap((serverId) => hostUpdatesStore.installableUpdatesFor(serverId))
     if (updates.length && !hostUpdater.isRunning) void hostUpdater.update(updates)
+  }
+
+  /** The machines the user may update that have an update or a failed check. */
+  updatesOf(machines: readonly FleetMachine[]): FleetMachineUpdates[] {
+    return machines.flatMap(({ serverId, label }) => {
+      const status = mayManageUpdates(serverId) ? hostUpdatesStore.hostUpdateFor(serverId) : undefined
+      const rows = status ? fleetUpdateRows(status) : []
+      return rows.length ? [{ serverId, host: label, rows }] : []
+    })
   }
 
   get answers(): ZoneAnswers {

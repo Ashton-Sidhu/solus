@@ -21,6 +21,7 @@ export interface SharingAccessRights {
   showsPairedDevices: boolean
   showsApprovals: boolean
   showsOutsideApps: boolean
+  showsSharedSessions: boolean
 }
 
 export function sharingAccessRights(
@@ -37,5 +38,6 @@ export function sharingAccessRights(
     showsPairedDevices: hasPairing && isOwner,
     showsApprovals: hasPairing && info !== null && may('host.local.reach'),
     showsOutsideApps: info !== null && may('host.use'),
+    showsSharedSessions: info !== null && may('host.use'),
   }
 }

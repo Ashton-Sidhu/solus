@@ -429,11 +429,11 @@ async function deleteTaskCommentNow(actor: Actor, taskId: string, commentId: str
   return acceptedTaskDetails(actor, taskId)
 }
 
-export async function listTaskAssignees(actor: Actor, target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]> {
+export async function listTaskAssignees(actor: Actor, target: ({ issueId: string } | { source: IssueSource }) & { query?: string }): Promise<IssueAssigneeCandidate[]> {
   try {
     if ('issueId' in target) {
       const { home } = await writableTask(actor, target.issueId)
-      return await taskAdapters().provider(home.provider).assignees(home)
+      return await taskAdapters().provider(home.provider).assignees(home, target.query)
     }
     if (target.query && !supportsAssigneeSearch(target.source)) return []
     return await taskAdapters().source(target.source.kind).assignees(target.source, target.query)

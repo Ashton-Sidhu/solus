@@ -3,7 +3,7 @@ import { restartAuthority, restartContinuationPrompt, restartContinuationError, 
 import { hostUser } from '../../host/host-user'
 import { type QueuedRequest } from './session-request-queue'
 import { createLogger } from '../../logger'
-import { settledSessionIds } from '../../data/sessions/session-states'
+import { settledSessionIds } from '../../data/sessions/session-lifecycle'
 import { sessionIsOrganizationWork } from '../../data/sessions/session-records'
 import { getIndexedSession } from '../../db/session-indexer'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'

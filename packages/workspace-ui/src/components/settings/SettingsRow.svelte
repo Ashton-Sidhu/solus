@@ -34,13 +34,13 @@
   }: Props = $props();
   const isLocked = $derived(managed?.lockedEverywhere === true);
   const isInert = $derived(comingSoon || disabled || isLocked);
+  const fade = $derived(isInert ? "opacity-55" : "");
 </script>
 
 {#if visible}
   <div
     data-testid={testId}
-    class="px-4 py-3.5 group-data-settings-sheet/sheet:px-0 {isInert ? 'opacity-55' : ''}"
-    aria-disabled={disabled || isLocked || undefined}
+    class="px-4 py-3.5 group-data-settings-sheet/sheet:px-0"
   >
     <div
       class="flex flex-col gap-3 {control
@@ -48,7 +48,7 @@
         : ''}"
     >
       <div class="min-w-0 flex-1 space-y-1">
-        <div class="flex min-h-5 items-center gap-1.5">
+        <div class="flex min-h-5 items-center gap-1.5 {fade}">
           {#if icon}
             <span class="mr-0.5 flex size-4 shrink-0 items-center justify-center">{@render icon()}</span>
           {/if}
@@ -64,7 +64,7 @@
           {/if}
         </div>
         {#if description}
-          <p class="text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)">
+          <p class="text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary) {fade}">
             {description}
           </p>
         {/if}
@@ -74,15 +74,16 @@
       </div>
       {#if control}
         <div
-          class="settings-controls flex w-full shrink-0 items-center gap-2 @min-[30rem]/pane:w-auto @min-[30rem]/pane:justify-end @min-[30rem]/pane:[&_[data-slot=select-trigger]]:min-w-24"
+          class="settings-controls flex w-full shrink-0 items-center gap-2 @min-[30rem]/pane:w-auto @min-[30rem]/pane:justify-end @min-[30rem]/pane:[&_[data-slot=select-trigger]]:min-w-24 {fade}"
           inert={isInert}
+          aria-disabled={disabled || isLocked || undefined}
         >
           {@render control()}
         </div>
       {/if}
     </div>
     {#if body && bodyVisible}
-      <div class="mt-3" inert={isLocked}>{@render body()}</div>
+      <div class="mt-3 {fade}" inert={isLocked}>{@render body()}</div>
     {/if}
   </div>
 {/if}

@@ -13,6 +13,7 @@ import { runBounded, runOneAtATime } from '../lib/concurrency'
 import { createLogger } from '../logger'
 import { isInsideRoot } from '../paths'
 import { runAsync } from './exec'
+import { reclaimRebuildableFolders } from './rebuildable-folders'
 import type { TaskFolderRecord } from './task-folder-store'
 import { checkoutsOf, removeTaskFolder, type Checkout } from './task-folders'
 import { getDefaultBranchLocal, parseWorktreeList, type ListedWorktree } from './worktree-manager'
@@ -219,6 +220,7 @@ export interface ManagedWorktreeCleanup {
   projectPaths(): Promise<string[]>
   taskFolders(): TaskFolderRecord[]
   isProtected(folder: string, ownerSessionId: string | null): boolean | Promise<boolean>
+  noteReclaimed(folder: string, names: string[]): Promise<void>
 }
 
 export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = Date.now()): Promise<void> {
@@ -233,6 +235,18 @@ export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = 
       log.warn('managed_worktree_auto_remove_failed', { worktreePath: folder, error: String(error) })
     }
   }
+  const reclaim = async (checkout: Checkout, mayReclaim: () => Promise<boolean>): Promise<string[]> => {
+    const { worktreePath } = checkout
+    try {
+      const reclaimed = await reclaimRebuildableFolders(worktreePath, mayReclaim, now)
+      if (!reclaimed) return []
+      log.info('managed_worktree_space_reclaimed', { worktreePath, ...reclaimed })
+      return reclaimed.names
+    } catch (error) {
+      log.warn('managed_worktree_reclaim_failed', { worktreePath, error: String(error) })
+      return []
+    }
+  }
   const records = host.taskFolders()
   const grouped = new Set(records.flatMap((record) => checkoutsOf(record).map((checkout) => path.resolve(checkout.worktreePath))))
   for (const repository of await host.projectPaths()) {
@@ -244,7 +258,14 @@ export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = 
         if (!await mayRemove(entry.path, null)) return false
         const checkout = { worktreePath: entry.path, repositoryPath: worktreeProjectRoot(entry.path) }
         const head = await eligibleCleanupHead(checkout, olderThan, false)
-        if (!head || !sameCleanupHead(head, await eligibleCleanupHead(checkout, olderThan, false)) || !await mayRemove(entry.path, null)) return false
+        if (!head) return false
+        const mayStillRemove = async () => sameCleanupHead(head, await eligibleCleanupHead(checkout, olderThan, false)) && await mayRemove(entry.path, null)
+        if (head.hasLocalFiles) {
+          const names = await reclaim(checkout, mayStillRemove)
+          if (names.length) await host.noteReclaimed(entry.path, names)
+          return false
+        }
+        if (!await mayStillRemove()) return false
         await runAsync('git', ['worktree', 'remove', entry.path], checkout.repositoryPath)
         return true
       }))
@@ -261,14 +282,24 @@ export async function sweepManagedWorktrees(host: ManagedWorktreeCleanup, now = 
       const read = (checkout: Checkout) => eligibleCleanupHead(checkout, olderThan, record.primaryIsWorktree && checkout.worktreePath !== record.primaryPath)
       const expected = new Map<string, NonNullable<Awaited<ReturnType<typeof read>>>>()
       for (const checkout of checkouts) {
-        const head = await read(checkout)
-        if (!head || head.branch !== record.branch) return false
-        expected.set(checkout.worktreePath, head)
+        const head = await read(checkout).catch((error) => {
+          log.warn('managed_worktree_auto_remove_failed', { worktreePath: checkout.worktreePath, error: String(error) })
+          return null
+        })
+        if (head?.branch === record.branch) expected.set(checkout.worktreePath, head)
       }
       const unchanged = async (checkout: Checkout) => {
         const head = expected.get(checkout.worktreePath)
         return !!head && sameCleanupHead(head, await read(checkout))
       }
+      const names = new Set<string>()
+      for (const checkout of checkouts) {
+        if (!expected.get(checkout.worktreePath)?.hasLocalFiles) continue
+        const reclaimed = await reclaim(checkout, async () => await unchanged(checkout) && await mayRemove(record.root, record.sessionId))
+        reclaimed.forEach((name) => names.add(name))
+      }
+      if (names.size) await host.noteReclaimed(record.root, [...names])
+      if (checkouts.some((checkout) => expected.get(checkout.worktreePath)?.hasLocalFiles !== false)) return false
       const removal = await removeTaskFolder(record.root, {
         force: false,
         cleanup: async (current, checkout) => {

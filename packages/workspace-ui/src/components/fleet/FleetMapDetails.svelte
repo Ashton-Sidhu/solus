@@ -5,7 +5,8 @@
   import { reachedMachineDetail } from "@solus/client-core/reached-machines";
   import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
-  import * as DropdownMenu from "../ui/dropdown-menu";
+  import HostCombobox from "../servers/HostCombobox.svelte";
+  import { allHostsOption, hostOptionForId } from "../servers/lib/host-options";
   import CloudMachineActions from "./CloudMachineActions.svelte";
   import HostStateIcon from "./HostStateIcon.svelte";
   import RouteKindIcon from "./RouteKindIcon.svelte";
@@ -46,6 +47,11 @@
   const canForget = (line: ReachEdge) => isIntroduced(line) && (isOwner(line.a) || isOwner(line.b));
   const pickedTargets = $derived(selected ? picked.filter((machine) => machine.serverId !== selected.serverId && canIntroduce(machine.serverId)) : []);
   const selectedHost = $derived(serversStore.hostFor(selected?.serverId));
+  const PICKED = "picked";
+  const introduceOptions = $derived([
+    ...(pickedTargets.length ? [allHostsOption(PICKED, `The ${pickedTargets.length} picked ${pickedTargets.length === 1 ? "host" : "hosts"}`)] : []),
+    ...candidates.map((candidate) => hostOptionForId(candidate.serverId, candidate.label, serversStore)),
+  ]);
 </script>
 
 <div class="flex flex-col gap-3 border-t border-border/40 px-4 py-3.5" aria-live="polite">
@@ -107,24 +113,16 @@
           <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => onFix(selected)}>{HOST_READINESS_ACTION_LABELS[selected.problem.action]}</Button>
         {/if}
         {#if canIntroduce(selected.serverId) && (candidates.length || pickedTargets.length)}
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={isBusy}><Link2 size={13} />Introduce to</Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end" class="min-w-48">
-              {#if pickedTargets.length}
-                <DropdownMenu.Item onSelect={() => onIntroduce(selected.serverId, pickedTargets.map((machine) => machine.serverId))}>
-                  The {pickedTargets.length} picked {pickedTargets.length === 1 ? "host" : "hosts"}
-                </DropdownMenu.Item>
-                {#if candidates.length}<DropdownMenu.Separator />{/if}
-              {/if}
-              {#each candidates as candidate (candidate.serverId)}
-                <DropdownMenu.Item onSelect={() => onIntroduce(selected.serverId, [candidate.serverId])}>{candidate.label}</DropdownMenu.Item>
-              {/each}
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
+          <HostCombobox
+            label="Introduce to"
+            options={introduceOptions}
+            selected={[]}
+            onSelect={(id) => onIntroduce(selected.serverId, id === PICKED ? pickedTargets.map((machine) => machine.serverId) : [id])}
+          >
+            {#snippet trigger({ props })}
+              <Button {...props} variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={isBusy}><Link2 size={13} />Introduce to</Button>
+            {/snippet}
+          </HostCombobox>
         {/if}
         {#if selected.isCloud}
           <CloudMachineActions

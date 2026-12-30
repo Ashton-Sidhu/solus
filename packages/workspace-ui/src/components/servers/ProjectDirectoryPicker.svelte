@@ -3,6 +3,7 @@
   import { serversStore } from "../../contexts";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
   import GitSourcePane from "./GitSourcePane.svelte";
+  import { unwrapCloneCommand } from "@solus/client-core/clone-url";
   import { classifyCloneInput } from "./lib/clone-url";
   import { openProjectStore as store } from "./open-project.store.svelte";
 
@@ -14,7 +15,7 @@
 
   function openPastedUrl(text: string): boolean {
     if (classifyCloneInput(text).kind !== "clone-url") return false;
-    store.showGitUrl(text);
+    store.showGitUrl(unwrapCloneCommand(text));
     return true;
   }
 </script>

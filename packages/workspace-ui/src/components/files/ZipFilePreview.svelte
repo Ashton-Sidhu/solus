@@ -163,7 +163,7 @@
           {/if}
         </div>
       </div>
-      <div class="flex min-h-0 flex-1 flex-col overflow-auto bg-(--solus-surface-secondary)">
+      <div class="flex min-h-0 flex-1 flex-col overflow-auto bg-background">
         {#if !selectedItem}
           <p class="m-auto p-6 text-center text-workspace-chrome text-(--solus-text-tertiary)">
             Select a file in the archive to preview it.

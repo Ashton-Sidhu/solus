@@ -54,12 +54,13 @@ function unquoteGitPath(quoted: string): string {
   return Buffer.from(bytes).toString('utf8')
 }
 
-function cleanGitPath(value: string): string {
+export function unquoteGitName(value: string): string {
   const trimmed = value.trim()
-  const unquoted = trimmed.startsWith('"') && trimmed.endsWith('"')
-    ? unquoteGitPath(trimmed.slice(1, -1))
-    : trimmed
-  return unquoted.replace(/^[ab]\//, '')
+  return trimmed.startsWith('"') && trimmed.endsWith('"') ? unquoteGitPath(trimmed.slice(1, -1)) : trimmed
+}
+
+function cleanGitPath(value: string): string {
+  return unquoteGitName(value).replace(/^[ab]\//, '')
 }
 
 function headerPath(line: string | undefined): string | null {

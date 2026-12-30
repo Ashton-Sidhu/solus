@@ -474,7 +474,7 @@ export const executionPreferenceSnapshotSchema = z.object({
 }) satisfies z.ZodType<ExecutionPreferenceSnapshot, unknown>
 
 
-export const PERSONAL_DOCUMENT_KINDS = ['settings', 'agent-profile', 'settings-sync'] as const
+export const PERSONAL_DOCUMENT_KINDS = ['settings', 'agent-profile'] as const
 export type PersonalDocumentKind = (typeof PERSONAL_DOCUMENT_KINDS)[number]
 
 export type PersonalSettingsSource = 'host' | 'account'
@@ -485,7 +485,6 @@ export interface HostPersonalSettings {
   followsAccount: boolean
   accountVersion: string | null
   updatedAt: number | null
-  syncSettings: boolean
 }
 
 export interface PersonalSettingsPatch {

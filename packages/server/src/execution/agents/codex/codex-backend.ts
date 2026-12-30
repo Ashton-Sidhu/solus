@@ -52,6 +52,7 @@ import { codexThreadFiles } from './codex-thread-files'
 import type { AgentBackend, ProviderPageRequest, RunHandle } from '../agent-backend'
 import { type AgentRunRequest, type AgentRunSessionState } from '../agent-runner'
 import type { SessionFolderGate } from '../session-folder-gate'
+import type { GoalHoldGate } from '../goal-hold-gate'
 import type {
   AgentId,
   AgentMetadata,
@@ -127,6 +128,7 @@ import {
   scanCodexThreadActivityTimestamp,
   toEpochMs,
   toIsoTimestamp,
+  isCodexRelease,
   type CodexThreadSummary,
   type CodexTurnHistory,
   type ScannedCodexPlan,
@@ -175,6 +177,7 @@ async function withUnarchivedThread(client: CodexAppServerClient, threadId: stri
   }
 }
 
+const TOOL_LIST_CHANGES_SINCE_MINOR = 164
 const THREAD_CONFIG = { 'features.concurrent_reasoning_summaries': true } as const
 
 async function bareThreadConfig(client: CodexAppServerClient, cwd: string, webAccess: boolean): Promise<NonNullable<CodexThreadStartParams['config']>> {
@@ -222,6 +225,8 @@ async function runWithConcurrency<T>(items: T[], limit: number, task: (item: T) 
 const SEAT_CLIENT_IDLE_MS = 15 * 60_000
 const SEAT_CLIENT_CAP = 8
 const THREAD_IDLE_UNLOAD_MS = 10 * 60_000
+const GOAL_REQUEST_TIMEOUT_MS = 10_000
+const NEXT_GOAL_TURN_TIMEOUT_MS = 5_000
 const BACKGROUND_COMMAND_CHECK_MS = 10_000
 const STOP_CONFIRM_TIMEOUT_MS = 15_000
 
@@ -305,7 +310,20 @@ type CodexRunHandle = RunHandle & {
   persistent: boolean
   isCompaction: boolean
   stopTimer?: ReturnType<typeof setTimeout>
+  goalResume?: Promise<void>
+  endedTurnId?: string
+  continuesAfterTurn?: Promise<boolean>
   actingScope: ActingScope | null
+}
+
+/** The gap after a run's turn, where Codex can start a goal turn before Solus decides who owns it. */
+interface GoalGap {
+  client: CodexAppServerClient
+  endedTurnId: string
+  nextTurnId: string | null
+  isHeld: boolean
+  messages: JsonRpcNotification[]
+  onNextTurn: (() => void) | null
 }
 
 type CodexPrompt = Pick<AgentRunRequest, 'prompt' | 'imageAttachments' | 'fileAttachments'>
@@ -361,6 +379,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
   })
   private fileChangesByItem = new Map<string, unknown[]>()
   private sessionFolders: SessionFolderGate | null = null
+  private goalHolds: GoalHoldGate | null = null
+  private readonly goalGaps = new Map<string, GoalGap>()
   private fileChangeTurnByItem = new Map<string, string>()
   private planListCache = new MemoryCache<string, PlanDescriptor[]>({ ttlMs: 60_000, maxEntries: 64 })
   private sessionIndexRefresh: Promise<void> | null = null
@@ -618,6 +638,128 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     }
   }
 
+  useGoalHolds(holds: GoalHoldGate): void {
+    this.goalHolds = holds
+  }
+
+  private isInTurn(handle: CodexRunHandle): boolean {
+    return !!handle.turnId && handle.endedTurnId !== handle.turnId && !handle.interrupted && !handle.isCompaction
+  }
+
+  /**
+   * Codex starts the next goal turn in the milliseconds after a turn ends. The run takes that turn over,
+   * so its events, approvals, and Stop work as in the first turn. When the goal must wait, this pauses it
+   * and stops that turn, because a turn without a run has no owner.
+   */
+  private async continuesGoal(handle: CodexRunHandle, endedTurnId: string): Promise<boolean> {
+    const { threadId, sessionId, client } = handle
+    const holds = this.goalHolds
+    if (!holds || !threadId || !sessionId || !handle.persistent || handle.isCompaction) return false
+    const gap: GoalGap = { client, endedTurnId, nextTurnId: null, isHeld: false, messages: [], onNextTurn: null }
+    this.goalGaps.set(threadId, gap)
+    try {
+      await handle.goalResume
+      const goal = await this.readGoal(client, threadId)
+      const pause = goal?.status === 'active' ? await holds.pauseAfterTurn(sessionId, goal) : null
+      if (goal?.status === 'active' && !pause && await this.takesOverNextTurn(handle, threadId, gap)) return true
+      if (goal?.status === 'active') await this.holdGoal(handle, threadId, gap, pause?.waitsForPullRequest ?? false)
+    } catch (error) {
+      holds.release(threadId)
+      log.warn('codex_goal_hold_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+    }
+    if (!gap.isHeld && this.goalGaps.get(threadId) === gap) this.goalGaps.delete(threadId)
+    return false
+  }
+
+  private async holdGoal(handle: CodexRunHandle, threadId: string, gap: GoalGap, waitsForPullRequest: boolean): Promise<void> {
+    const { client } = handle
+    // A person can pause the goal while the run waits for its next turn.
+    const goal = await this.readGoal(client, threadId)
+    if (goal?.status !== 'active') return
+    if (!handle.interrupted) this.goalHolds?.hold(goal, waitsForPullRequest)
+    await client.request('thread/goal/set', { threadId, status: 'paused' }, GOAL_REQUEST_TIMEOUT_MS)
+    gap.isHeld = true
+    if (gap.nextTurnId) await this.requestInterrupt({ client, sessionId: threadId, threadId, turnId: gap.nextTurnId })
+  }
+
+  private nextGoalTurn(gap: GoalGap, signal: AbortSignal): Promise<string | null> {
+    if (signal.aborted) return Promise.resolve(null)
+    if (gap.nextTurnId) return Promise.resolve(gap.nextTurnId)
+    return new Promise((resolve) => {
+      const settle = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', settle)
+        gap.onNextTurn = null
+        resolve(signal.aborted ? null : gap.nextTurnId)
+      }
+      const timer = setTimeout(settle, NEXT_GOAL_TURN_TIMEOUT_MS)
+      signal.addEventListener('abort', settle)
+      gap.onNextTurn = settle
+    })
+  }
+
+  private async takesOverNextTurn(handle: CodexRunHandle, threadId: string, gap: GoalGap): Promise<boolean> {
+    // Codex does not continue a goal in plan mode.
+    if (handle.permissionMode === 'plan') return false
+    const turnId = await this.nextGoalTurn(gap, handle.abortController.signal)
+    if (!turnId || this.activeRuns.get(threadId) !== handle) return false
+    this.goalGaps.delete(threadId)
+    handle.turnId = turnId
+    this.turnOwners.set(turnId, handle)
+    log.info('codex_goal_continued', { sessionId: handle.sessionId, turnId })
+    for (const msg of gap.messages) this.onNotification(msg, gap.client)
+    return true
+  }
+
+  /** A host that stopped during a goal turn leaves the goal active, and Codex continues it as soon as the thread loads. */
+  private async holdUnownedGoal(handle: CodexRunHandle, threadId: string): Promise<void> {
+    const holds = this.goalHolds
+    if (!holds || !handle.persistent) return
+    try {
+      const goal = await this.readGoal(handle.client, threadId)
+      if (goal?.status !== 'active') return
+      holds.hold(goal, false)
+      await handle.client.request('thread/goal/set', { threadId, status: 'paused' }, GOAL_REQUEST_TIMEOUT_MS)
+    } catch (error) {
+      log.warn('codex_goal_hold_failed', { sessionId: handle.sessionId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  private async resumeHeldGoal(handle: CodexRunHandle, threadId: string): Promise<void> {
+    const { client } = handle
+    try {
+      const goal = await this.readGoal(client, threadId)
+      if (goal?.status === 'paused') {
+        if (handle.abortController.signal.aborted) return
+        await client.request('thread/goal/set', { threadId, status: 'active' }, GOAL_REQUEST_TIMEOUT_MS)
+      }
+      this.goalHolds?.release(threadId)
+      if (goal?.status === 'paused' && handle.abortController.signal.aborted) {
+        await client.request('thread/goal/set', { threadId, status: 'paused' }, GOAL_REQUEST_TIMEOUT_MS)
+      }
+    } catch (error) {
+      log.warn('codex_goal_resume_failed', { sessionId: handle.sessionId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  private async readGoal(client: CodexAppServerClient, threadId: string): Promise<ThreadGoal | null> {
+    return normalizeThreadGoal((await client.request('thread/goal/get', { threadId }, GOAL_REQUEST_TIMEOUT_MS)).goal)
+  }
+
+  private isGoalGapTurn(msg: JsonRpcNotification, params: any, client: CodexAppServerClient): boolean {
+    const threadId = optionalString(params?.threadId)
+    const turnId = optionalString(params?.turnId) ?? optionalString(params?.turn?.id)
+    const gap = threadId ? this.goalGaps.get(threadId) : undefined
+    if (!threadId || !turnId || !gap || gap.client !== client || gap.endedTurnId === turnId) return false
+    if (msg.method === 'turn/started') {
+      gap.nextTurnId = turnId
+      if (gap.isHeld) void this.requestInterrupt({ client, sessionId: threadId, threadId, turnId })
+    }
+    if (!gap.isHeld) gap.messages.push(msg)
+    gap.onNextTurn?.()
+    return true
+  }
+
   useSessionFolders(folders: SessionFolderGate): void {
     this.sessionFolders = folders
     this.permissions.onAcceptedForSession = (req) => {
@@ -666,6 +808,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       permissionMode: () => handle.permissionMode,
       approve: (tool, input, toolUseId) => this.askToolApproval(handle, tool, input, toolUseId),
       toolUseIdOf: (toolName, input) => solusCalls.claim(toolName, JSON.stringify(input ?? {})),
+      toolChanges: request.toolChanges,
     }, sessionState?.sessionId) : null
 
     let _resolveRun!: () => void
@@ -750,6 +893,8 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         [`shell_environment_policy.set.${RUNNING_SERVER_SESSION_ENV}`]: handle.sessionId ?? '',
         [`shell_environment_policy.set.${RUNNING_SERVER_PROVIDER_ENV}`]: 'codex',
       }
+      const takesToolChanges = isCodexRelease(handle.client.version, TOOL_LIST_CHANGES_SINCE_MINOR)
+      if (takesToolChanges) config['features.mcp_tool_list_changed'] = true
       for (const [name, value] of Object.entries(request.environment ?? {})) config[`shell_environment_policy.set.${name}`] = value
       const approvalScope = solusApprovalScope(request, handle.actingScope?.personKey, tools)
       const approvalTools = approvalScope?.project.tools
@@ -797,6 +942,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         const resumedThreadId = threadId
         if (!handle.isCompaction) await this.reloadForNewTools(handle, resumedThreadId, threadDigest)
         const wasLoaded = this.loadedThreads.digestOf(handle.client, resumedThreadId) !== undefined
+        if (!wasLoaded) await this.holdUnownedGoal(handle, resumedThreadId)
         response = await withUnarchivedThread(handle.client, resumedThreadId, async () => {
           this.reportStartup(handle, 'resuming')
           try {
@@ -823,6 +969,11 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
       if (toolsDigest && this.loadedThreads.digestOf(handle.client, threadId) === threadDigest) handle.approvalScope = approvalScope
       handle.threadId = threadId
+      if (takesToolChanges && !handle.isCompaction) {
+        const loadedThreadId = threadId
+        // The thread no longer holds the tools of its digest, so the next turn must reload it.
+        handle.toolAccess?.followToolChanges(() => this.loadedThreads.loadedWith(handle.client, loadedThreadId, null))
+      }
       for (const [name, status] of handle.pendingMcp?.get(threadId) ?? []) handle.mcpRun?.report(name, status)
       handle.pendingMcp = undefined
       const startingServers = handle.startingMcpServers?.get(threadId)
@@ -845,6 +996,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
           this.emit('exit', threadId, null, 'SIGINT', handle)
           return
         }
+        this.goalGaps.delete(threadId)
         const params: ThreadCompactStartParams = { threadId }
         await handle.client.request('thread/compact/start', params)
         return
@@ -886,6 +1038,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
         }}
       }
       if (request.outputSchema) turnParams.outputSchema = JSON.parse(JSON.stringify(request.outputSchema))
+      this.goalGaps.delete(threadId)
       const turn = await handle.client.request<CodexTurnStartResponse>('turn/start', turnParams)
       const turnId = turn.turn.id
       const owner = this.turnOwners.get(turnId)
@@ -899,6 +1052,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       this.turnOwners.set(turnId, handle)
       this.sessionByTurn.set(turnId, threadId)
       if (handle.abortController.signal.aborted) this.requestTurnInterrupt(handle)
+      if (this.goalHolds?.isHeld(threadId)) handle.goalResume = this.resumeHeldGoal(handle, threadId)
     } catch (err: any) {
       if (handle.lostAppServer) return
       const sessionId = handle.agentSessionId
@@ -1579,9 +1733,18 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
 
   async setThreadGoal(request: ThreadGoalSetRequest): Promise<ThreadGoal> {
     const client = await this.readerFor(request.threadId, { startSeatClient: true })
-    const response = await client.request<CodexThreadGoalResponse>('thread/goal/set', request)
+    const run = this.activeRuns.get(request.threadId)
+    if (request.status === 'active' && run?.continuesAfterTurn && !await run.continuesAfterTurn) await run.runPromise.catch(() => {})
+    // Codex starts a turn at once when a goal becomes active outside a turn, so the goal waits for the next run.
+    const waitsForRun = request.status === 'active' && !!this.goalHolds && !(run && this.isInTurn(run))
+    const response = await client.request('thread/goal/set', { ...request, status: waitsForRun ? 'paused' : request.status })
     const goal = normalizeThreadGoal(response.goal)
     if (!goal) throw new Error('Codex thread/goal/set returned an invalid goal')
+    if (waitsForRun) {
+      this.goalHolds?.hold(goal, false)
+      const started = this.activeRuns.get(request.threadId)
+      if (started && this.isInTurn(started)) started.goalResume = this.resumeHeldGoal(started, request.threadId)
+    }
     return goal
   }
 
@@ -1713,6 +1876,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     if (this.completesBackgroundCommand(msg.method, params)) return
     if (this.deliversDetachedChild(msg)) return
     if (this.isEarlierRunTurn(msg.method, params, client)) return
+    if (this.isGoalGapTurn(msg, params, client)) return
 
     if (!sessionId && msg.method === 'error' && this.activeRuns.size === 1) {
       sessionId = this.activeRuns.keys().next().value || null
@@ -1778,7 +1942,7 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
       const exitSignal = wasInterrupted ? 'SIGINT' : null
       if (handle) {
         if (handle.turnId) this.turnOwners.delete(handle.turnId)
-        void this.finishCompletedTurn(
+        void this.endTurn(
           handle,
           normalized,
           wasInterrupted,
@@ -1975,6 +2139,24 @@ export class CodexBackend extends BaseAgentBackend<CodexRunHandle> implements Ag
     const itemId = optionalString(params?.itemId)
     const changes = itemId ? this.fileChangesByItem.get(itemId) : undefined
     return changes?.length ? { ...params, changes } : params
+  }
+
+  private async endTurn(
+    handle: CodexRunHandle,
+    normalized: NormalizedEvent[],
+    partial: boolean,
+    exitCode: 0 | 1 | null,
+    exitSignal: 'SIGINT' | null,
+    turnId: string | null,
+  ): Promise<void> {
+    handle.endedTurnId = turnId ?? undefined
+    handle.continuesAfterTurn = !partial && exitCode === 0 && turnId ? this.continuesGoal(handle, turnId) : Promise.resolve(false)
+    if (!partial && exitCode === 0 && turnId) {
+      if (await handle.continuesAfterTurn) return
+      if (!handle.threadId || this.activeRuns.get(handle.threadId) !== handle) return
+      if (handle.interrupted) return this.finishCompletedTurn(handle, [], true, null, 'SIGINT', turnId)
+    }
+    await this.finishCompletedTurn(handle, normalized, partial, exitCode, exitSignal, turnId)
   }
 
   private async finishCompletedTurn(

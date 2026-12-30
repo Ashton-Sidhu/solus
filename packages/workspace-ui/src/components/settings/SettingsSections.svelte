@@ -1,26 +1,20 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { getWorkspaceContext } from "../../contexts";
   import { settingsSection } from "./lib/settings-section-loaders";
   import SettingsSectionSkeleton from "./SettingsSectionSkeleton.svelte";
-  import SettingsChooseServer from "./SettingsChooseServer.svelte";
-  import SettingsSection from "./SettingsSection.svelte";
-  import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 
   let {
     pageQuery,
     selectedSettingsHost,
     scopedSettingsHosts,
     selectedSettingsApi,
-    scopeControl,
   }: {
     pageQuery: string;
     selectedSettingsHost: { serverId: string; label: string } | null;
     scopedSettingsHosts: { serverId: string; label: string }[];
     selectedSettingsApi: HostApi | null;
-    scopeControl: Snippet;
   } = $props();
 
   const session = getWorkspaceContext();
@@ -37,21 +31,18 @@
 {/snippet}
 
 {#if session.settingsTab === "source-control" && selectedSettingsHost && selectedSettingsApi}
-  <div class="flex flex-col gap-5">
-    {@render scopeControl()}
-    {#await settingsSection("source-control")}
-      {@render loading()}
-    {:then { default: SettingsTabSourceControl }}
-      <SettingsTabSourceControl
-        searchQuery={pageQuery}
-        serverId={selectedSettingsHost.serverId}
-        api={selectedSettingsApi}
-        projectCwd={session.settingsProjectCwd}
-      />
-    {:catch}
-      {@render loadError()}
-    {/await}
-  </div>
+  {#await settingsSection("source-control")}
+    {@render loading()}
+  {:then { default: SettingsTabSourceControl }}
+    <SettingsTabSourceControl
+      searchQuery={pageQuery}
+      serverId={selectedSettingsHost.serverId}
+      api={selectedSettingsApi}
+      projectCwd={session.settingsProjectCwd}
+    />
+  {:catch}
+    {@render loadError()}
+  {/await}
 {:else if session.settingsTab === "general" && selectedSettingsHost && selectedSettingsApi}
   {#await settingsSection("general")}
     {@render loading()}
@@ -101,11 +92,11 @@
   {:catch}
     {@render loadError()}
   {/await}
-{:else if session.settingsTab === "host" && scopedSettingsHosts.length > 0}
+{:else if session.settingsTab === "host" && selectedSettingsHost}
   {#await settingsSection("host")}
     {@render loading()}
   {:then { default: SettingsTabHost }}
-    <SettingsTabHost searchQuery={pageQuery} hosts={scopedSettingsHosts} />
+    <SettingsTabHost searchQuery={pageQuery} serverId={selectedSettingsHost.serverId} />
   {:catch}
     {@render loadError()}
   {/await}
@@ -158,15 +149,11 @@
   {#await settingsSection("analytics")}
     {@render loading()}
   {:then { default: AnalyticsSettings }}
-    <AnalyticsSettings searchQuery={pageQuery} scopedHosts={scopedSettingsHosts} />
+    <AnalyticsSettings searchQuery={pageQuery} host={selectedSettingsHost ?? undefined} />
   {:catch}
     {@render loadError()}
   {/await}
-  {#if scopedSettingsHosts.length > 1}
-    <SettingsSection {...settingsDefinitions["telemetry.section-opentelemetry"]}>
-      <SettingsChooseServer hosts={scopedSettingsHosts} message="Choose one server to set where it exports its telemetry." />
-    </SettingsSection>
-  {:else if selectedSettingsHost && selectedSettingsApi}
+  {#if selectedSettingsHost && selectedSettingsApi}
     {#await settingsSection("telemetry")}
       {@render loading()}
     {:then { default: SettingsTabTelemetry }}
@@ -192,7 +179,7 @@
   {#await settingsSection("providers")}
     {@render loading()}
   {:then { default: SettingsTabProviders }}
-    <SettingsTabProviders serverId={selectedSettingsHost?.serverId} projectCwd={session.settingsProjectCwd} {scopeControl} />
+    <SettingsTabProviders serverId={selectedSettingsHost?.serverId} projectCwd={session.settingsProjectCwd} />
   {:catch}
     {@render loadError()}
   {/await}
@@ -209,6 +196,14 @@
     {@render loading()}
   {:then { default: ConnectionsPanel }}
     <ConnectionsPanel />
+  {:catch}
+    {@render loadError()}
+  {/await}
+{:else if session.settingsTab === "sharing" && scopedSettingsHosts.length > 1}
+  {#await settingsSection("bulk-sharing")}
+    {@render loading()}
+  {:then { default: BulkAccessPage }}
+    <BulkAccessPage hosts={scopedSettingsHosts} />
   {:catch}
     {@render loadError()}
   {/await}
@@ -248,20 +243,17 @@
     {/await}
   {/key}
 {:else if session.settingsTab === "mcp" && selectedSettingsHost}
-  <div class="flex flex-col gap-5">
-    {@render scopeControl()}
-    {#await settingsSection("mcp")}
-      {@render loading()}
-    {:then { default: SettingsTabMcpScope }}
-      {#key selectedSettingsHost.serverId}
-        <SettingsTabMcpScope searchQuery={pageQuery} serverId={selectedSettingsHost.serverId} hostLabel={selectedSettingsHost.label}
-          place={session.settingsScopeProjectId ? { projectId: session.settingsScopeProjectId }
-            : session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
-      {/key}
-    {:catch}
-      {@render loadError()}
-    {/await}
-  </div>
+  {#await settingsSection("mcp")}
+    {@render loading()}
+  {:then { default: SettingsTabMcpScope }}
+    {#key selectedSettingsHost.serverId}
+      <SettingsTabMcpScope searchQuery={pageQuery} serverId={selectedSettingsHost.serverId} hostLabel={selectedSettingsHost.label}
+        place={session.settingsScopeProjectId ? { projectId: session.settingsScopeProjectId }
+          : session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
+    {/key}
+  {:catch}
+    {@render loadError()}
+  {/await}
 {:else if session.settingsTab === "skills" && selectedSettingsHost}
   {#await settingsSection("skills")}
     {@render loading()}

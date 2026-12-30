@@ -1,7 +1,11 @@
 <script lang="ts">
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { untrack } from "svelte";
-  import { newProviderInstance, type InstanceProvider } from "@solus/contracts/provider-instances";
+  import { providerListStatus } from "@solus/client-core/provider-instances";
+  import { hostUpdatesStore } from "../../contexts/updates/host-updates.store.svelte";
+  import { hostSetupStore } from "../servers/host-setup.store.svelte";
+  import { antigravityListStatus } from "./lib/antigravity-list-status";
+  import { newProviderInstance, type InstanceProvider, type ProviderInstance } from "@solus/contracts/provider-instances";
   import { providerInstancesStore } from "./provider-instances.store.svelte";
   import ProviderInstancesAdvanced from "./ProviderInstancesAdvanced.svelte";
   import ProviderInstanceAccount from "./ProviderInstanceAccount.svelte";
@@ -35,6 +39,28 @@
     const seconds = statusInterval;
     if (id) return untrack(() => client.watchStatus(id, seconds));
   });
+  const revision = $derived(view.snapshot?.revision ?? null);
+  $effect(() => {
+    if (revision === null) return;
+    const target = client;
+    return untrack(() => target.checkStatuses(checkableIds()));
+  });
+  function checkableIds(): string[] {
+    return view.snapshot?.instances.filter((instance) => instance.enabled && instance.provider !== "antigravity").map((instance) => instance.id) ?? [];
+  }
+  function listStatus(instance: ProviderInstance): string {
+    if (!instance.enabled) return "Off";
+    if (instance.provider !== "antigravity") return providerListStatus(view.statuses.get(instance.id), !!view.error);
+    return antigravityListStatus({
+      version: hostUpdatesStore.providerUpdatesFor(serverId).find((status) => status.agent === "agy")?.installedVersion,
+      seat: seatsStore.hasSeats.get(serverId) ? seatsStore.statusFor(serverId, "antigravity") : undefined,
+      host: hostSetupStore.readinessByHost[serverId]?.agents.agy,
+    });
+  }
+  async function refresh() {
+    await client.load();
+    client.checkStatuses(checkableIds());
+  }
   async function add() {
     const snapshot = view.snapshot;
     if (!snapshot || !displayName.trim()) return;
@@ -52,7 +78,7 @@
 <div class="flex flex-col gap-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground">Your private provider instances on this host. Each instance has its own login, runtime, and models.</p>
-    <div class="flex items-center gap-2"><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void client.load()} disabled={view.saving || view.loading}>Refresh</Button><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => (adding = !adding)} disabled={!view.snapshot || view.saving}>{adding ? "Cancel" : "Add provider"}</Button></div>
+    <div class="flex items-center gap-2"><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => void refresh()} disabled={view.saving || view.loading}>Refresh</Button><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => (adding = !adding)} disabled={!view.snapshot || view.saving}>{adding ? "Cancel" : "Add provider"}</Button></div>
   </div>
   {#if view.error}<p role="alert" class="text-sm text-destructive">{view.error}</p>{/if}
   {#if view.loading}<p role="status" class="text-sm text-muted-foreground">Loading your provider instances…</p>{/if}
@@ -64,17 +90,21 @@
     </form>
   {/if}
   {#if view.snapshot}
-    <div class="flex items-end gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]" aria-label="Provider instances">
+    <div class="flex items-stretch gap-1 overflow-x-auto shadow-[inset_0_-1px_0_var(--border)]" aria-label="Provider instances">
       {#each view.snapshot.instances as instance (instance.id)}
         <button type="button" aria-current={!showShared && selected?.id === instance.id ? "page" : undefined} onclick={() => { selectedId = instance.id; showShared = false; }}
-          class="flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-workspace-chrome whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring {!showShared && selected?.id === instance.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}">
+          class="flex min-w-44 shrink-0 items-center gap-2.5 border-b-2 px-3 py-2 text-left text-workspace-chrome whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring {!showShared && selected?.id === instance.id ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}">
           <ProviderLogo provider={instance.provider === "codex" ? "codex" : instance.provider === "antigravity" ? "agy" : "claude"} />
-          {instance.displayName}
-          {#if view.snapshot.selected[instance.provider] === instance.id && view.snapshot.instances.filter((item) => item.provider === instance.provider).length > 1}<span class="rounded-full border border-border px-1.5 text-xs text-muted-foreground">Default</span>{/if}
-          {#if !instance.enabled}<span class="rounded-full border border-border px-1.5 text-xs text-muted-foreground">Off</span>{/if}
+          <span class="flex flex-col gap-0.5">
+            <span class="flex items-center gap-2">
+              {instance.displayName}
+              {#if view.snapshot.selected[instance.provider] === instance.id && view.snapshot.instances.filter((item) => item.provider === instance.provider).length > 1}<span class="rounded-full border border-border px-1.5 text-xs text-muted-foreground">Default</span>{/if}
+            </span>
+            <span class="text-xs text-muted-foreground tabular-nums">{listStatus(instance)}</span>
+          </span>
         </button>
       {/each}
-      <span class="mx-1 mb-3 h-4 w-px shrink-0 bg-border" aria-hidden="true"></span>
+      <span class="mx-1 h-4 w-px shrink-0 self-center bg-border" aria-hidden="true"></span>
       <button type="button" aria-current={showShared ? "page" : undefined} onclick={() => (showShared = true)}
         class="flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-workspace-chrome whitespace-nowrap focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring {showShared ? 'border-foreground text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}">
         <SlidersHorizontal size={16} /> Shared settings
@@ -92,12 +122,12 @@
           {#if canRemove}<Button variant="destructive" size="sm" class="pointer-coarse:min-h-11" disabled={view.saving} onclick={() => void remove()}>Remove instance</Button>{/if}
         </div>
       {/if}
-      {#if selected.provider === "antigravity"}
-        <p class="text-sm text-muted-foreground">Sign in to Google Antigravity in Seats, above. agy keeps one sign-in for each person on this host.</p>
-      {:else}
-        <ProviderInstanceAccount instanceId={selected.id} codex={selected.provider === "codex"} browserOnHost={seatsStore.browserOnHost(serverId)} {client} {view} />
-      {/if}
       {#key `${serverId}:${selected.id}`}
+        {#if selected.provider === "antigravity"}
+          <p class="text-sm text-muted-foreground">Sign in to Google Antigravity in Seats, above. agy keeps one sign-in for each person on this host.</p>
+        {:else}
+          <ProviderInstanceAccount instanceId={selected.id} codex={selected.provider === "codex"} browserOnHost={seatsStore.browserOnHost(serverId)} {client} {view} />
+        {/if}
         <ProviderInstanceEditor {serverId} instance={selected} revision={view.snapshot.revision} {client} saving={view.saving} />
       {/key}
     {/if}

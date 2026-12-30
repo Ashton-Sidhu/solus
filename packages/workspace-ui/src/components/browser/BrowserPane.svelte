@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { browserCaptureAttachAction, browserCaptureSession } from "./lib/capture-attachment";
   import type {
     BrowserAppearance,
@@ -40,6 +41,7 @@
   } from "./lib/annotation-attachment";
   import { commentAnchorPosition } from "./lib/comment-anchor";
   import { groupPagesByBranch } from "./lib/page-tabs";
+  import { zoomBrowserPage } from "./lib/page-shortcuts";
   import {
     shouldUseNativeBrowser,
     supportsNativeBrowser,
@@ -109,10 +111,10 @@
   let toolbar = $state<BrowserToolbar>();
   const focused = () => surfaceVisible && !watchNotice && session.router.focusedPaneId === paneId;
   useScope("browser-pane", { active: focused });
-  useKeybinding("browser-pane.address", () => {
-    if (toolbar) toolbar.beginEditing();
-    else paneElement?.querySelector<HTMLInputElement>('input[aria-label="Toolbar address"]')?.focus();
-  }, { enabled: focused });
+  useKeybinding("browser-pane.address", focusAddress, { enabled: focused });
+  for (const change of ["in", "out", "reset"] as const) {
+    useKeybinding(`browser-pane.zoom-${change}`, () => zoomBrowserPage(activeKey, change), { enabled: () => focused() && !!activeKey });
+  }
   useKeybinding("browser-pane.new", () => session.openBrowser(undefined, serverId), { enabled: focused });
   useKeybinding("browser-pane.restore", () => {
     const location = libraryLocation;
@@ -132,6 +134,19 @@
   }, { enabled: () => focused() && !!activeKey });
 
   let paneElement = $state<HTMLDivElement | null>(null);
+
+  function focusAddress() {
+    if (toolbar) toolbar.beginEditing();
+    else paneElement?.querySelector<HTMLInputElement>('input[aria-label="Toolbar address"]')?.focus();
+  }
+
+  $effect(() => {
+    if (!browserStore.isAddressRequested || !surfaceVisible || session.router.focusedPaneId !== paneId) return;
+    const isReady = !!watchNotice || !!toolbar || !params.browserPageId;
+    untrack(focusAddress);
+    if (isReady) browserStore.isAddressRequested = false;
+  });
+
   const offersCookiePrompt = $derived(
     !session.settings.browserCookiePromptDismissed &&
       !browserStore.cookiePromptDeferred,

@@ -399,7 +399,7 @@ export function registerIntegrationHandlers(server: SolusServer, deps: {
         return { kind: 'token' as const, integrationId: integration.id }
       case 'env':
       case 'headers':
-        return { kind: 'env' as const, integrationId: integration.id, names: integration.auth.names }
+        return { kind: 'env' as const, integrationId: integration.id, names: connections.valueNamesToEnter(integration, user) }
       case 'oauth': {
         if (new IntegrationSignIn(integration).usesSolusGithub) {
           return { kind: 'connected' as const, connection: await connections.connectFirstParty(integration, user) }

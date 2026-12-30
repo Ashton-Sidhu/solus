@@ -36,7 +36,7 @@ import { TOOL_CALL, TOOL_SEARCH } from '../tools/deferred-tool-proxy'
 import { waitForAntigravityMcp } from './antigravity-mcp-readiness'
 import { antigravityChildCalls } from './antigravity-children'
 import { readAntigravityUsageLimits } from './antigravity-usage'
-import { antigravityHasSession, antigravitySessionOfFile, antigravityStorageRoot, exportAntigravitySession, readAntigravityExecutedModel, readAntigravityPendingReply, removeAntigravityProbeSession } from './antigravity-session-files'
+import { antigravityHasSession, antigravitySessionOfFile, antigravityStorageRoot, exportAntigravitySession, readAntigravityExecutedModel, readAntigravityPendingReply, readAntigravityTaskCommand, removeAntigravityProbeSession } from './antigravity-session-files'
 import { antigravityLifecycle } from './antigravity-lifecycle'
 import { antigravityProfileListsMcpServers, antigravityWritingProfile, isAntigravityWritingRun, writingProfileFits } from './antigravity-writing-profile'
 import { antigravityRuntimeRefusal, antigravityRuntimeVersion } from '../../../updates/antigravity-software-adapter'
@@ -236,6 +236,7 @@ export const antigravityAgent: AcpAgent = {
   isBackgroundCommand: (toolCall) => toolCall.kind === 'execute' &&
     toolCall.title !== 'Run schedule' && toolCall.title !== 'Running schedule' &&
     !daemonInputSchema.safeParse(toolCall.rawInput).success,
+  commandOfTask: (place, agentSessionId, taskId) => readAntigravityTaskCommand(place, agentSessionId, taskId, retainedStorageAt(place)),
   childCalls: (request, threadId) => antigravityChildCalls(antigravityProfileOf(request), threadId, retainedStorageOf(request)),
   isClientRead: (title) => title === 'Running client_view_file' || title === 'Run client_view_file?',
   isSignInRequired: isAntigravitySignInRequired,

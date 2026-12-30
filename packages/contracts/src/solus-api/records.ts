@@ -74,7 +74,7 @@ export function apiSessionExecution({ current, lastTurn, ...execution }: Session
   }
 }
 
-function sessionExecution({ current, lastTurn, ...execution }: WorkspaceSessionExecution): SessionExecution {
+export function sessionExecution({ current, lastTurn, ...execution }: WorkspaceSessionExecution): SessionExecution {
   return {
     ...execution,
     current: current && {

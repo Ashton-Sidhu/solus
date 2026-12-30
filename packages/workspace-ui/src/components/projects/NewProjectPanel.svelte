@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { ArrowLeft, Folders, Search as SearchIcon, X as RemoveIcon } from "@lucide/svelte";
+  import { ArrowLeft, Folders, GitFork, X as RemoveIcon } from "@lucide/svelte";
   import { projectsStore } from "../../contexts/projects/projects.store.svelte";
   import { joinHostPath } from "@solus/contracts/host-path";
   import { abbreviateHome } from "../../lib/paths";
@@ -9,6 +9,7 @@
   import ProjectBadge from "../projects/ProjectBadge.svelte";
   import ProjectBadgeEditor from "../projects/ProjectBadgeEditor.svelte";
   import OpenProjectHome from "../servers/OpenProjectHome.svelte";
+  import { cleanPastedCloneCommand } from "../servers/lib/clone-url";
   import type { OpenProjectStore } from "../servers/open-project.store.svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
@@ -37,7 +38,7 @@
 
   const options = $derived(shareOptions(projectsStore.teams, projectsStore.canShare, projectsStore.organizationName));
   const shareKey = $derived(shareChoiceKey(project.share));
-  const placeholder = $derived(project.folders.length > 0 ? "Add another" : "Choose folders, or paste a Git URL");
+  const placeholder = $derived(project.folders.length > 0 ? "Add another" : "Folder path or repository URL");
 
   $effect(() => projectsStore.watch());
   $effect(() => {
@@ -134,57 +135,58 @@
         </span>
       </button>
     {/if}
+    {#if project.fromFolders}
+      <div class="flex min-h-11 items-center gap-3 border-t border-input pr-2 pl-3 pointer-coarse:min-h-12">
+        <label for="new-project-source" class="w-18 shrink-0 text-muted-foreground">Source</label>
+        <div class="flex max-h-28 min-w-0 flex-1 flex-wrap items-center gap-1.5 overflow-y-auto py-1.5">
+          {#each project.folders as folder (folder.key)}
+            <span class="flex h-7 max-w-48 min-w-0 items-center gap-1 rounded-md bg-[var(--wash-2)] pl-2 pr-1 text-[0.8125rem] text-foreground pointer-coarse:h-11">
+              <span class="truncate" title={folder.kind === "clone" ? folder.repository.repositoryKey : folder.root.path}>{folder.name}</span>
+              <button
+                type="button"
+                class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-[var(--wash-3)] hover:text-foreground pointer-coarse:size-11"
+                aria-label="Remove {folder.name}"
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => remove(folder.key)}
+              >
+                <RemoveIcon size={12} aria-hidden="true" />
+              </button>
+            </span>
+          {/each}
+          <Input
+            bind:ref={inputEl}
+            bind:value={() => store.homeQuery, (query) => store.setHomeQuery(query)}
+            bare
+            id="new-project-source"
+            oninputcapture={cleanPastedCloneCommand}
+            class="h-7 w-24 min-w-0 grow text-[0.8125rem] text-foreground placeholder:text-(--solus-text-tertiary)"
+            {placeholder}
+            spellcheck={false}
+            autocomplete="off"
+            autocapitalize="off"
+            dictation={false}
+            role="combobox"
+            aria-label="Folder path or repository URL"
+            aria-autocomplete="list"
+            aria-expanded={store.rows.length > 0}
+            aria-controls="open-project-list"
+            aria-activedescendant={store.selectedRow ? `open-project-option-${store.selectedIndex}` : undefined}
+            onkeydown={onFieldKeydown}
+          />
+        </div>
+        <div class="flex shrink-0 items-center">
+          <Button variant="ghost" class="gap-2 px-2 text-workspace-chrome font-normal text-muted-foreground pointer-coarse:h-11" disabled={!store.serverId} onclick={() => store.browseFolders()}>
+            Browse…
+            <span class="pointer-coarse:hidden">{browseKey}</span>
+          </Button>
+        </div>
+      </div>
+    {/if}
   </div>
 </div>
 
 {#if project.fromFolders}
-  <div class="@container/new-project shrink-0 border-y border-border">
-    <div class="flex min-h-14 items-start gap-x-3 pl-5 pr-3 @max-lg/new-project:flex-wrap">
-      <SearchIcon size={16} class="mt-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <div class="flex max-h-28 min-w-0 flex-1 flex-wrap items-center gap-1.5 overflow-y-auto py-3.5 @max-lg/new-project:order-last @max-lg/new-project:basis-full @max-lg/new-project:pt-0">
-        {#each project.folders as folder (folder.key)}
-          <span class="flex h-7 max-w-48 min-w-0 items-center gap-1 rounded-md bg-[var(--wash-2)] pl-2 pr-1 text-[0.8125rem] text-foreground pointer-coarse:h-11">
-            <span class="truncate" title={folder.kind === "clone" ? folder.repository.repositoryKey : folder.root.path}>{folder.name}</span>
-            <button
-              type="button"
-              class="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-muted-foreground hover:bg-[var(--wash-3)] hover:text-foreground pointer-coarse:size-11"
-              aria-label="Remove {folder.name}"
-              onmousedown={(event) => event.preventDefault()}
-              onclick={() => remove(folder.key)}
-            >
-              <RemoveIcon size={12} aria-hidden="true" />
-            </button>
-          </span>
-        {/each}
-        <Input
-          bind:ref={inputEl}
-          bind:value={() => store.homeQuery, (query) => store.setHomeQuery(query)}
-          bare
-          class="h-7 w-auto max-w-full min-w-24 grow field-sizing-content text-workspace-chrome text-foreground pointer-coarse:h-11"
-          {placeholder}
-          spellcheck={false}
-          autocomplete="off"
-          autocapitalize="off"
-          dictation={false}
-          role="combobox"
-          aria-label="Choose folders, or paste a Git URL"
-          aria-autocomplete="list"
-          aria-expanded={store.rows.length > 0}
-          aria-controls="open-project-list"
-          aria-activedescendant={store.selectedRow ? `open-project-option-${store.selectedIndex}` : undefined}
-          onkeydown={onFieldKeydown}
-        />
-      </div>
-      <div class="ml-auto flex h-14 shrink-0 items-center gap-1">
-        <Button variant="ghost" class="gap-2 px-2 text-workspace-chrome font-normal text-muted-foreground pointer-coarse:h-11" disabled={!store.serverId} onclick={() => store.browseFolders()}>
-          Browse…
-          <span class="pointer-coarse:hidden">{browseKey}</span>
-        </Button>
-      </div>
-    </div>
-  </div>
-
-  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border">
     <OpenProjectHome {store} {project} onSubmit={onChoose} />
   </div>
 {:else}
@@ -200,7 +202,15 @@
   {:else}
     <Button variant="ghost" class="-ml-2 gap-2 px-2 text-[0.8125rem] font-normal text-muted-foreground pointer-coarse:h-11" onclick={() => store.changeProjectSource()}>
       <Folders size={14} />
-      Use existing folders or Git…
+      Choose folders…
+    </Button>
+    <Button variant="ghost" class="gap-2 px-2 text-[0.8125rem] font-normal text-muted-foreground pointer-coarse:h-11" disabled={!store.serverId} onclick={() => {
+      store.changeProjectSource();
+      store.browseFolders();
+      store.showGitUrl("");
+    }}>
+      <GitFork size={14} />
+      Add repository…
     </Button>
   {/if}
   <div class="ml-auto flex flex-wrap items-center justify-end gap-2">

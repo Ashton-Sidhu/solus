@@ -1,14 +1,10 @@
-import type { IssueAssigneeCandidate } from '@solus/contracts/task-types'
-import { selectionChanges, type SelectionDraft } from '../../../lib/source-control/selection'
+import { assigneeKey, type IssueAssigneeCandidate } from '@solus/contracts/task-types'
+import { isSelected, selectionChanges, type SelectionDraft } from '../../../lib/source-control/selection'
 
 export function issueLabelsAfterPicks(labels: readonly string[], draft: SelectionDraft<string>): readonly string[] | null {
   const { add, remove } = selectionChanges(draft, (name) => labels.includes(name))
   if (add.length + remove.length === 0) return null
   return [...labels.filter((name) => !remove.includes(name)), ...add]
-}
-
-export function assigneeKey(person: IssueAssigneeCandidate): string {
-  return person.accountId ?? person.login
 }
 
 export function isSameAssignee(left: IssueAssigneeCandidate, right: IssueAssigneeCandidate): boolean {
@@ -27,9 +23,26 @@ export function issueAssigneesAfterPicks(
   const { add, remove } = selectionChanges(draft, (_, candidate) => issueAssigneeHeld(assignees, candidate))
   if (add.length + remove.length === 0) return null
   return [
-    ...assignees.filter((person) => !issueAssigneeHeld(remove, person)).map((person) => person.login),
-    ...add.map((candidate) => candidate.login),
+    ...assignees.filter((person) => !issueAssigneeHeld(remove, person)).map(assigneeKey),
+    ...add.map(assigneeKey),
   ]
+}
+
+export function pickSingleAssignee(
+  draft: SelectionDraft<IssueAssigneeCandidate>,
+  candidate: IssueAssigneeCandidate,
+  assignees: readonly IssueAssigneeCandidate[],
+): SelectionDraft<IssueAssigneeCandidate> {
+  const key = assigneeKey(candidate)
+  const isHeld = issueAssigneeHeld(assignees, candidate)
+  const selected = !isSelected(draft, key, isHeld)
+  const next = new Map(
+    assignees
+      .filter((person) => !isSameAssignee(person, candidate))
+      .map((person) => [assigneeKey(person), { item: person, selected: false }]),
+  )
+  if (selected !== isHeld) next.set(key, { item: candidate, selected })
+  return next
 }
 
 export interface IssuePicks<T> {

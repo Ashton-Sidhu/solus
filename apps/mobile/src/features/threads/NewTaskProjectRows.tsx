@@ -10,6 +10,8 @@ import type { ProjectPickerRow } from "./project-picker";
 export function NewTaskProjectRows(props: {
   readonly rows: readonly ProjectPickerRow[];
   readonly disabled: boolean;
+  /** Shows the folder under each name, for a choice between folders of one project. */
+  readonly showsPath?: boolean;
   readonly onChoose: (target: NonNullable<ProjectPickerRow["target"]>) => void;
   readonly onClear?: () => void;
 }) {
@@ -28,12 +30,16 @@ export function NewTaskProjectRows(props: {
             : hostLabel
               ? gt("{host} · offline", { host: hostLabel })
               : gt("Not set up here");
+          const path = props.showsPath ? target?.path : undefined;
           return (
             <NavigationRow
               key={key}
               className="min-h-12 gap-3 bg-grouped-card"
               title={name}
-              accessibilityLabel={note ? `${name}, ${note}` : name}
+              subtitle={path}
+              subtitleEllipsizeMode="middle"
+              subtitleNumberOfLines={1}
+              accessibilityLabel={path ? `${name}, ${path}` : note ? `${name}, ${note}` : name}
               accessibilityState={{ selected, disabled: props.disabled || !target }}
               disabled={props.disabled || !target}
               onPress={target ? () => props.onChoose(target) : undefined}

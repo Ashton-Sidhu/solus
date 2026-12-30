@@ -83,6 +83,11 @@ export async function startPullRequestWatch(
   return watch
 }
 
+/** The agent asked again for a watch that is on, so what it works on now also waits for the watch. */
+export async function renewPullRequestWatch(watch: PullRequestWatch, startedAt = Date.now()): Promise<void> {
+  await getDatabase().run(sql`UPDATE ${resourceLinks} SET watch_started_at = ${startedAt} WHERE resource_links.watch_id = ${watch.watchId}`)
+}
+
 export async function stopPullRequestWatch(sessionId: string, repository: string, number: number): Promise<boolean> {
   const stopped = (await getDatabase().run(sql`
     UPDATE ${resourceLinks} SET ${CLEARED}

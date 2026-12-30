@@ -5,7 +5,8 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { pastedVariables } from "./lib/env-text";
-  import type { EnvVariableRow, McpCommandForm } from "./lib/mcp-command.svelte";
+  import type { McpCommandForm } from "./lib/mcp-command.svelte";
+  import type { EnvVariableRow } from "./lib/mcp-env-rows.svelte";
 
   interface Props {
     form: McpCommandForm;

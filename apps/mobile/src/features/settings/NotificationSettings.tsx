@@ -1,4 +1,3 @@
-import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import {
   NOTIFICATION_ALERT_COPY,
   NOTIFICATION_GROUP_COPY,
@@ -12,7 +11,6 @@ import {
 } from "@solus/contracts/notifications";
 import { useEffect } from "react";
 import { Linking, Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus as app } from "../../runtime";
@@ -31,14 +29,16 @@ import {
 } from "../agent-awareness/notificationPermissions";
 import { SettingsRow } from "./components/SettingsRow";
 import { AppText as Text } from "../../components/ui/AppText";
-import { SettingsScreen } from "./components/SettingsScreen";
+import type { PageApply } from "./apply/ApplySettings";
+import { SettingsPage } from "./SettingsPages";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { Menu } from "../../components/ui/Menu";
 import { NOTIFICATION_CHANNEL_LABELS } from "./settings-labels";
 
+const NOTIFICATION_APPLY: PageApply = { listing: "notifications" };
+
 export function NotificationSettingsScreen() {
-  const insets = useSafeAreaInsets();
   const permission = useListened(notificationPermissionChanges, notificationPermissionStatus);
   useEffect(watchNotificationPermission, []);
   const ios = Platform.OS === "ios";
@@ -56,80 +56,72 @@ export function NotificationSettingsScreen() {
   };
 
   return (
-    <SettingsScreen title="Notifications">
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        showsVerticalScrollIndicator={false}
-        className="flex-1"
-        contentContainerClassName="gap-6 px-5 pt-4"
-        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-      >
+    <SettingsPage title="Notifications" apply={NOTIFICATION_APPLY}>
+      <View className="gap-3">
+        <SettingsSection title="Device notifications">
+          {permission === "disabled" ? (
+            <SettingsRow icon="bell.badge" label="Allow notifications" onPress={() => void allowNotifications()} />
+          ) : null}
+          <SettingsRow
+            icon="gearshape"
+            label="Open system settings"
+            onPress={() => void Linking.openSettings()}
+          />
+        </SettingsSection>
+      </View>
+
+      {supportsActivity ? (
         <View className="gap-3">
-          <SettingsSection title="Device notifications">
-            {permission === "disabled" ? (
-              <SettingsRow icon="bell.badge" label="Allow notifications" onPress={() => void allowNotifications()} />
-            ) : null}
-            <SettingsRow
-              icon="gearshape"
-              label="Open system settings"
-              onPress={() => void Linking.openSettings()}
+          <SettingsSection title="Agent activity">
+            <SettingsSwitchRow
+              icon="bolt.circle"
+              label={ios ? "Live Activity Updates" : "Ongoing Activity Updates"}
+              subtitle={ios
+                ? "Show agent work on the Lock Screen and in the Dynamic Island."
+                : "Show agent work in an ongoing notification."}
+              value={liveActivities}
+              onValueChange={(on) => {
+                app.liveActivity.set(on);
+                if (on && !ios && permission === "disabled") void allowNotifications();
+              }}
             />
-          </SettingsSection>
-        </View>
-
-        {supportsActivity ? (
-          <View className="gap-3">
-            <SettingsSection title="Agent activity">
-              <SettingsSwitchRow
-                icon="bolt.circle"
-                label={ios ? "Live Activity Updates" : "Ongoing Activity Updates"}
-                subtitle={ios
-                  ? "Show agent work on the Lock Screen and in the Dynamic Island."
-                  : "Show agent work in an ongoing notification."}
-                value={liveActivities}
-                onValueChange={(on) => {
-                  app.liveActivity.set(on);
-                  if (on && !ios && permission === "disabled") void allowNotifications();
-                }}
+            {supportsAndroidLiveUpdateSettings() ? (
+              <SettingsRow
+                icon="gearshape"
+                label="Open Live Update settings"
+                onPress={() => void openAndroidLiveUpdateSettings()}
               />
-              {supportsAndroidLiveUpdateSettings() ? (
-                <SettingsRow
-                  icon="gearshape"
-                  label="Open Live Update settings"
-                  onPress={() => void openAndroidLiveUpdateSettings()}
-                />
-              ) : null}
-            </SettingsSection>
-            <Text className="px-2 text-sm text-foreground-muted">
-              {ios
-                ? "Linked hosts can update an existing Live Activity while Solus is closed."
-                : "Activity updates while this device can reach its connected hosts."}
-            </Text>
-          </View>
-        ) : null}
-
-        <View className="gap-3">
-          <SettingsSection title="Delivery">
-            {NOTIFICATION_CHANNELS.map((channel) => (
-              <NotificationChannelRow key={channel} channel={channel} />
-            ))}
-          </SettingsSection>
-          <Text className="px-2 text-sm text-foreground-muted">How your clients alert you.</Text>
-        </View>
-
-        <View className="gap-3">
-          <SettingsSection title="Alerts">
-            {NOTIFICATION_GROUPS.map((group) => (
-              <NotificationLevelRow key={group} group={group} />
-            ))}
+            ) : null}
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
-            Loud uses all channels. Quiet uses only an in-app banner. This device alerts you about
-            questions, session completions, and session failures. Desktop and web use all groups.
+            {ios
+              ? "Linked hosts can update an existing Live Activity while Solus is closed."
+              : "Activity updates while this device can reach its connected hosts."}
           </Text>
         </View>
-      </ScrollView>
-    </SettingsScreen>
+      ) : null}
+
+      <View className="gap-3">
+        <SettingsSection title="Delivery">
+          {NOTIFICATION_CHANNELS.map((channel) => (
+            <NotificationChannelRow key={channel} channel={channel} />
+          ))}
+        </SettingsSection>
+        <Text className="px-2 text-sm text-foreground-muted">How your clients alert you.</Text>
+      </View>
+
+      <View className="gap-3">
+        <SettingsSection title="Alerts">
+          {NOTIFICATION_GROUPS.map((group) => (
+            <NotificationLevelRow key={group} group={group} />
+          ))}
+        </SettingsSection>
+        <Text className="px-2 text-sm text-foreground-muted">
+          Loud uses all channels. Quiet uses only an in-app banner. This device alerts you about
+          questions, session completions, and session failures. Desktop and web use all groups.
+        </Text>
+      </View>
+    </SettingsPage>
   );
 }
 

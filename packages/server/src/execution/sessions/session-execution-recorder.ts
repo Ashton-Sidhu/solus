@@ -1,4 +1,4 @@
-import { sessionExecutionPhaseSchema, type SessionExecution, type SessionTurnOutcome } from '@solus/contracts/session-execution'
+import { sessionExecutionPhaseSchema, type SessionExecution, type SessionTurnFailure, type SessionTurnOutcome } from '@solus/contracts/session-execution'
 import type { DigestSubagent } from '@solus/contracts/session-digest'
 import type { HostEventMap } from '@solus/contracts/host-events'
 import { readSessionExecution, writeSessionExecution } from '../../data/sessions/session-executions'
@@ -35,12 +35,12 @@ export class SessionExecutionRecorder {
         && current?.waitingForAgents === previous.current?.waitingForAgents && current?.rateLimitResetsAt === previous.current?.rateLimitResetsAt
         && previous.hasPendingQuestion === event.hasPendingQuestion && previous.needsUserAction === event.needsUserAction && previous.awaitingApproval === event.awaitingApproval
         && previous.delegatedRequest === event.delegatedRequest) return
-      return { current, lastTurn: previous.lastTurn, hasPendingQuestion: event.hasPendingQuestion, needsUserAction: event.needsUserAction, awaitingApproval: event.awaitingApproval, delegatedRequest: event.delegatedRequest }
+      return { current, lastTurn: withoutPastFailure(previous.lastTurn, current), hasPendingQuestion: event.hasPendingQuestion, needsUserAction: event.needsUserAction, awaitingApproval: event.awaitingApproval, delegatedRequest: event.delegatedRequest }
     })
   }
 
-  settle(sessionId: string, runId: string, outcome: SessionTurnOutcome, endedAt: number): void {
-    this.update(sessionId, '', (previous) => settle(previous, runId, outcome, endedAt))
+  settle(sessionId: string, runId: string, outcome: SessionTurnOutcome, endedAt: number, failure?: SessionTurnFailure): void {
+    this.update(sessionId, '', (previous) => settle(previous, runId, outcome, endedAt, failure))
   }
 
   subagent(sessionId: string, agent: DigestSubagent): void {
@@ -80,12 +80,18 @@ export class SessionExecutionRecorder {
   }
 }
 
-function settle(previous: State, runId: string, outcome: SessionTurnOutcome, endedAt: number): State | undefined {
+function withoutPastFailure(lastTurn: State['lastTurn'], current: State['current']): State['lastTurn'] {
+  if (!lastTurn?.failure || !current || current.runId === lastTurn.runId) return lastTurn
+  const { failure: _, ...turn } = lastTurn
+  return turn
+}
+
+function settle(previous: State, runId: string, outcome: SessionTurnOutcome, endedAt: number, failure?: SessionTurnFailure): State | undefined {
   if ((previous.lastTurn?.runId === runId && previous.current?.runId !== runId) || (previous.lastTurn && previous.lastTurn.endedAt > endedAt)) return
   const owned = previous.current?.runId === runId ? previous.current : null
   return {
     ...previous,
     current: owned ? null : previous.current,
-    lastTurn: { runId, outcome, startedAt: owned?.startedAt ?? endedAt, endedAt },
+    lastTurn: { runId, outcome, startedAt: owned?.startedAt ?? endedAt, endedAt, ...(failure && { failure }) },
   }
 }

@@ -14,6 +14,7 @@ import { fleetPaletteCommands } from "@solus/workspace-ui/components/fleet/fleet
 import { sharingAccessRoute } from "@solus/workspace-ui/components/connections/lib/sharing-access";
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
+import { themeCommands } from "@solus/workspace-ui/components/settings/lib/theme-commands";
 import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, skillCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
 import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
@@ -21,7 +22,7 @@ import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/l
 import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
 import type { ReviewPrPalette } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
 import type { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
-import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-updates.store.svelte";
+import { checkHostUpdates } from "@solus/workspace-ui/contexts/updates/check-all-updates";
 import { comboHint } from "@solus/workspace-ui/lib/keybindings/manifest";
 import { serversStore, sharesStore, type ShareDialogTarget, type WorkspaceContext } from "@solus/workspace-ui/contexts";
 
@@ -61,7 +62,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   {
     id: 'check-for-updates', label: 'Check for updates', group: 'General',
     hint: comboHint('global.check-for-updates'), keywords: ['update', 'version', 'provider'],
-    run: () => void hostUpdatesStore.checkAll(),
+    run: () => void checkHostUpdates(),
   },
   ...updateAllPaletteCommands(),
   addOverSshPaletteCommand(),
@@ -73,7 +74,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
     group: "General",
     hint: comboHint("global.select-project"),
     keywords: ["folder", "directory", "repository", "host"],
-    run: () => deps.projectPicker.startOpenProject({ tabId: deps.composerSourceId() }),
+    run: () => deps.projectPicker.startOpenProject({ tabId: deps.composerSourceId(), source: "palette" }),
   },
   {
     id: "new-project",
@@ -138,6 +139,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
     id: "browser",
     label: "Open browser",
     group: "View",
+    hint: comboHint("global.toggle-browser"),
     keywords: ["web", "viewport", "device"],
     run: () => session.openBrowser(),
   },
@@ -147,6 +149,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   ...appsPaletteCommands(session),
   ...settingsOwnerCommands(session),
   sidebarViewCommand(deps.settings),
+  ...themeCommands(session),
   ...webhookCommands(session),
   ...vaultCommands(session),
   ...sharingAccessCommands(session),

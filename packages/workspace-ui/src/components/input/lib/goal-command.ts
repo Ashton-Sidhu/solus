@@ -1,35 +1,78 @@
+import type { Session } from "@solus/contracts/types";
 import { getWorkspaceContext } from "../../../contexts";
+import type { SessionDraft } from "../../../contexts/workspace/session-draft.svelte";
+import { toasts } from "../../../lib/toasts";
 
 interface GoalCommandOptions {
   isReadOnly: () => boolean;
   targetTabId: () => string | undefined;
+  draftId: () => string | undefined;
   sendPrompt: (text: string) => boolean;
   clearComposer: () => void;
   refocusComposer: () => void;
 }
 
+const ANTIGRAVITY_GOAL_CHANGE =
+  "Antigravity cannot pause, resume, edit, or clear a goal. Use Stop, then tell Antigravity to stop pursuing it.";
+
+function isGoalChange(argument: string): boolean {
+  return /^(?:clear|pause|resume|edit|edit .*)$/s.test(argument);
+}
+
 export function createGoalCommand(options: GoalCommandOptions) {
   const session = getWorkspaceContext();
   const router = session.router;
+
+  /** Sends the objective as the first message. The host sets the goal when the thread starts. */
+  function sendObjective(source: SessionDraft | Session, objective: string) {
+    const previous = source.pendingGoalObjective;
+    source.pendingGoalObjective = objective;
+    if (options.sendPrompt(objective)) return;
+    source.pendingGoalObjective = previous;
+    // The send can fail after the draft became a session with the same id.
+    const started = session.sessions.byId[source.id];
+    if (started) started.pendingGoalObjective = previous;
+  }
+
+  function handleBeforeThread(source: SessionDraft | Session, argument: string, notify: (message: string) => void) {
+    const provider = source.run.provider ?? session.defaultRunConfig.provider;
+    if (argument.length > 4000 && provider !== "antigravity") {
+      notify("Goal objectives must be 4,000 characters or fewer.");
+    } else if (argument && !isGoalChange(argument)) {
+      if (provider === "antigravity") options.sendPrompt(`/goal ${argument}`);
+      else sendObjective(source, argument);
+      return;
+    } else {
+      options.clearComposer();
+      if (!argument) notify("No goal is defined for this session yet.");
+      else if (provider === "antigravity") notify(ANTIGRAVITY_GOAL_CHANGE);
+      else notify(provider === "codex" ? "Define a goal before changing it." : "Goal changes are only supported for Codex sessions.");
+    }
+    options.refocusComposer();
+  }
+
   async function handleGoalCommand(argument: string) {
     if (options.isReadOnly()) return;
     const goalTabId = options.targetTabId();
     const normalized = argument.trim();
     if (!goalTabId) {
-      if (normalized) options.sendPrompt(normalized);
+      const draft = session.drafts.sessionDrafts.get(options.draftId() ?? "");
+      if (draft) handleBeforeThread(draft, normalized, (message) => toasts.info(message));
       return;
     }
     const goalSession = session.sessionFor(goalTabId);
-    const goalSessionId = goalSession?.id ?? "";
-    const isCodexGoal = goalSession?.run.provider === "codex";
+    if (!goalSession) return;
+    if (!goalSession.agentSessionId) {
+      handleBeforeThread(goalSession, normalized, (message) => session.addSystemMessage(message, goalTabId));
+      return;
+    }
+    const goalSessionId = goalSession.id;
+    const isCodexGoal = goalSession.run.provider === "codex";
 
-    if (goalSession?.run.provider === "antigravity" && normalized && normalized !== "edit") {
-      if (normalized === "clear" || normalized === "pause" || normalized === "resume" || normalized.startsWith("edit ")) {
+    if (goalSession.run.provider === "antigravity" && normalized && normalized !== "edit") {
+      if (isGoalChange(normalized)) {
         options.clearComposer();
-        session.addSystemMessage(
-          "Antigravity cannot pause, resume, edit, or clear a goal. Use Stop, then tell Antigravity to stop pursuing it.",
-          goalTabId,
-        );
+        session.addSystemMessage(ANTIGRAVITY_GOAL_CHANGE, goalTabId);
         options.refocusComposer();
       } else {
         options.sendPrompt(`/goal ${normalized}`);
@@ -49,37 +92,6 @@ export function createGoalCommand(options: GoalCommandOptions) {
         );
       }
       options.refocusComposer();
-      return;
-    }
-
-    if (!goalSession?.agentSessionId) {
-      if (
-        normalized === "clear" ||
-        normalized === "pause" ||
-        normalized === "resume" ||
-        normalized === "edit" ||
-        normalized.startsWith("edit ")
-      ) {
-        options.clearComposer();
-        session.addSystemMessage(
-          isCodexGoal
-            ? "Define a goal before changing it."
-            : "Goal changes are only supported for Codex sessions.",
-          goalTabId,
-        );
-        options.refocusComposer();
-        return;
-      }
-      if (normalized.length > 4000) {
-        session.addSystemMessage(
-          "Goal objectives must be 4,000 characters or fewer.",
-          goalTabId,
-        );
-        options.refocusComposer();
-        return;
-      }
-      if (goalSession) goalSession.pendingGoalObjective = normalized;
-      options.sendPrompt(normalized);
       return;
     }
 
@@ -159,14 +171,16 @@ export function createGoalCommand(options: GoalCommandOptions) {
           options.refocusComposer();
           return;
         }
+        const promptFollows = normalized.startsWith("edit ") ? undefined : true;
         if (currentGoal)
           await session.setThreadGoal(goalSessionId, {
             objective,
             status: "active",
+            promptFollows,
           });
-        else await session.createThreadGoal(goalSessionId, objective);
+        else await session.createThreadGoal(goalSessionId, objective, { promptFollows });
         session.revealGoal(goalTabId);
-        if (!normalized.startsWith("edit ")) options.sendPrompt(objective);
+        if (promptFollows) options.sendPrompt(objective);
         else options.clearComposer();
       }
     } catch (error) {

@@ -12,6 +12,9 @@ import { solus } from "../../runtime";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { ApplySettingsButton, ApplySettingsOverlay, type PageApply } from "./apply/ApplySettings";
+
+const CHAT_APPLY: PageApply = { listing: "chat" };
 
 const FOLLOW_UP_OPTIONS: ReadonlyArray<{
   readonly behavior: FollowUpBehavior;
@@ -67,8 +70,14 @@ export function SettingsFollowUpRouteScreen() {
         </T>
       </Text>
       <SolusChatSections />
+      <ApplySettingsButton apply={CHAT_APPLY} />
     </ScrollView>
   );
 
-  return <SettingsScreen title={gt("Chat")}>{content}</SettingsScreen>;
+  return (
+    <SettingsScreen title={gt("Chat")}>
+      {content}
+      <ApplySettingsOverlay apply={CHAT_APPLY} />
+    </SettingsScreen>
+  );
 }

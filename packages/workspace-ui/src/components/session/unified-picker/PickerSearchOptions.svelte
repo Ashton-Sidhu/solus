@@ -3,11 +3,9 @@
   import {
     ArrowDownUp as SortIcon,
     ChevronDown as CaretDownIcon,
-    Network as AnyHostIcon,
   } from "@lucide/svelte";
   import { BitsConfig } from "bits-ui";
   import * as DropdownMenu from "../../ui/dropdown-menu";
-  import { ListFilterGroup } from "../../ui/list-page";
   import {
     PICKER_SORT_LABELS,
     type PickerSearchMode,
@@ -26,8 +24,8 @@
     type PickerUpdatedFilter,
   } from "./lib/picker-filters";
   import { serversStore } from "../../../contexts/connections/servers.store.svelte";
-  import HostOperatingSystemIcon from "../../servers/HostOperatingSystemIcon.svelte";
-  import { hostIsCloud } from "../../servers/lib/managed-host";
+  import HostFilterGroup from "../../servers/HostFilterGroup.svelte";
+  import { allHostsOption, hostOptionForId, hostOptionOf } from "../../servers/lib/host-options";
 
   interface Props {
     sort: PickerSort;
@@ -48,11 +46,11 @@
   const hosts = $derived(serversStore.executionServers);
   const offersHosts = $derived(hosts.length > 1 || filters.host !== "any");
   const hostOptions = $derived([
-    { value: "any", label: "Any host" },
-    ...hostDisplay.rows(hosts, (host) => host.id).map((host) => ({ value: host.id, label: host.label })),
+    allHostsOption("any", "Any host"),
+    ...hostDisplay.rows(hosts, (host) => host.id).map((host) => hostOptionOf(host, serversStore)),
     ...(filters.host === "any" || hosts.some((host) => host.id === filters.host)
       ? []
-      : [{ value: filters.host, label: serversStore.hostFor(filters.host)?.label ?? filters.host }]),
+      : [hostOptionForId(filters.host, serversStore.hostFor(filters.host)?.label ?? filters.host, serversStore)]),
   ]);
 </script>
 
@@ -149,26 +147,13 @@
     {#if offersHosts}
       <DropdownMenu.Separator />
       <BitsConfig defaultPortalTo={portalTarget ?? undefined}>
-        <ListFilterGroup
+        <HostFilterGroup
           label="Session host"
           options={hostOptions}
           selected={[filters.host]}
-          onChange={([host]) => onFilters({ ...filters, host: host ?? "any" })}
-        >
-          {#snippet optionIcon(hostId)}
-            {#if hostId === "any"}
-              <AnyHostIcon size={14} class="shrink-0 text-muted-foreground" />
-            {:else}
-              {@const host = serversStore.hostFor(hostId)}
-              <HostOperatingSystemIcon
-                os={host && "os" in host ? host.os : undefined}
-                cloud={hostIsCloud(host)}
-                size={14}
-                class="shrink-0 text-muted-foreground"
-              />
-            {/if}
-          {/snippet}
-        </ListFilterGroup>
+          canPin
+          onSelect={(host) => onFilters({ ...filters, host })}
+        />
       </BitsConfig>
     {/if}
   </DropdownMenu.Content>

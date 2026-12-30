@@ -17,7 +17,7 @@ import type { Attribution, ForwardedMessage, User } from './user'
 import type { Activity } from './activity'
 import type { ResourceRole, ShareSummary } from './sharing'
 import type { SessionState, SessionView } from './session-state'
-import type { SessionExecution } from './session-execution'
+import type { SessionExecution, SessionTurnFailure } from './session-execution'
 import type { SessionPullRequestIdentity, SessionPullRequestLink } from './session-pull-requests'
 import type { MediaType } from './media-types'
 import type { WorktreeBranchNaming } from './worktree-branch-naming'
@@ -76,7 +76,9 @@ export interface HostCapabilities {
   pastedSecretFiles?: boolean
   vaultSecretFiles?: boolean
   assetUrls?: boolean
+  projectFilesArchive?: boolean
   githubMediaUrls?: boolean
+  shareSessionLinks?: boolean
   skillsInstall?: boolean
   skillsSearch?: boolean
   skillsFromSource?: boolean
@@ -139,6 +141,17 @@ export interface SetupGithubRepo {
   private: boolean
   cloneUrl: string
   updatedAt: string
+}
+
+export interface GithubClonePreview {
+  fullName: string
+  description: string | null
+  visibility: string
+  defaultBranch: string
+  language: string | null
+  stars: number
+  pushedAt: string | null
+  archived: boolean
 }
 
 export type SetupGithubReposResult =
@@ -839,6 +852,7 @@ export interface SessionSpec {
   task: TaskTarget
   boundWorkId: string | null
   prReview?: PrReviewContext | null
+  pendingGoalObjective?: string | null
 }
 
 export interface Tab {
@@ -1444,13 +1458,13 @@ export type NormalizedEvent =
   | { type: 'assistant_message'; text: string; messageId?: string; parentToolUseId?: string; isFinal?: boolean }
   | { type: 'task_complete'; result: string; costUsd: number; durationMs: number; numTurns: number; usage: UsageData; sessionId: string; forkPointId?: string; permissionDenials?: Array<{ toolName: string; toolUseId: string }> }
   | { type: 'turn_started'; turnId: string; startedAt: number }
-  | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number }
+  | { type: 'turn_settled'; turnId: string; outcome: 'completed' | 'failed' | 'interrupted' | 'dead'; settledAt: number; failure?: SessionTurnFailure }
   | { type: 'background_task_started'; taskId: string; toolUseId?: string; awaitable?: boolean; kind?: BackgroundTaskKind; description?: string; lineageTask?: { kind: 'subagent' | 'workflow'; title: string } }
   | { type: 'background_task_progress'; taskId: string; toolUseId?: string; description?: string; toolUses?: number; totalTokens?: number; durationMs?: number; lastToolName?: string; workflow?: import('./session-digest').DigestWorkflow }
   | { type: 'background_task_settled'; taskId: string; status: 'completed' | 'failed' | 'stopped' | 'killed'; toolUseId?: string }
   | { type: 'background_task_action'; taskId: string; needsUserAction: boolean }
   | { type: 'background_work'; running: boolean }
-  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' | 'structured_output' }
+  | { type: 'error'; message: string; isError: boolean; sessionId?: string; kind?: 'auth' | 'structured_output'; code?: string }
   | { type: 'session_dead'; exitCode: number | null; signal: string | null; stderrTail: string[] }
   | { type: 'rate_limit'; status: string; resetsAt: number | null; rateLimitType: string; isUsingOverage?: boolean; windowDurationMins?: number; info?: RateLimitInfo; deferCurrentRun?: boolean; turnAuthor?: User }
   | { type: 'usage_limits'; windows: UsageWindowUpdate[] }
@@ -1814,6 +1828,8 @@ export interface ThreadGoal {
   timeUsedSeconds?: number
   createdAt?: number
   updatedAt?: number
+  /** Solus paused this goal. The session's next turn makes it active again. */
+  waitsForPullRequest?: boolean
 }
 
 export interface ThreadGoalSetRequest {
@@ -1821,6 +1837,8 @@ export interface ThreadGoalSetRequest {
   objective?: string
   status?: ThreadGoalStatus
   tokenBudget?: number
+  /** The client sends the objective as a prompt next, so the host does not start a turn for the goal. */
+  promptFollows?: true
 }
 
 export interface EnrichedError {
@@ -1855,6 +1873,8 @@ export interface SessionMeta {
   serverId?: string
   isWorktree?: boolean
   status?: SessionStatus
+  /** The usage limit that holds the session now. */
+  rateLimit?: { resetsAt?: number; limitType: string }
   currentTurnStartedAt?: number
   model?: string
   reasoningEffort?: ReasoningEffort

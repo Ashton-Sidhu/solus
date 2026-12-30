@@ -2,7 +2,6 @@ import { useNavigation, type StaticScreenProps } from "@react-navigation/native"
 import { useListened } from "@solus-mobile/app/app-context";
 import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { taskAssignees } from "@solus-mobile/features/issues/lib/issue-list";
-import { assigneeKey } from "@solus-mobile/features/issues/lib/issue-selection";
 import {
   commentAuthor,
   issuePullRequests,
@@ -13,11 +12,12 @@ import {
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { settle } from "@solus-mobile/lib/settle";
 import type { TaskProviderEvent, TaskProviderPullRequest } from "@solus/contracts/task-data";
-import type {
-  IssueColumn,
-  IssueComment,
-  IssueCommentAudience,
-  IssueSummary,
+import {
+  assigneeKey,
+  type IssueColumn,
+  type IssueComment,
+  type IssueCommentAudience,
+  type IssueSummary,
 } from "@solus/contracts/task-types";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import { memo, useRef, useState } from "react";

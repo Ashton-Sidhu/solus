@@ -25,7 +25,8 @@ import type { PersonalSettings } from "@solus/contracts/settings";
 import { hostReadinessCopy } from "@solus/client-core/host-readiness";
 import { RATE_LIMIT_CHOICES } from "./settings-labels";
 import { PROVIDERS, sessionModelPatch } from "@solus/contracts/provider-model-settings";
-import { InstructionSettings } from "./SettingsPages";
+import type { PageApply } from "./apply/ApplySettings";
+import { InstructionSettings, SettingsPage } from "./SettingsPages";
 import { solus } from "../../runtime";
 import { hostRows } from "../layout/workspace/host-stores";
 import { useListened } from "@solus-mobile/app/app-context";
@@ -70,6 +71,21 @@ export function SolusHosts() {
   );
 }
 
+const SESSION_APPLY: PageApply = {
+  listing: [
+    "personal.defaultModel",
+    "personal.defaultPermissionMode",
+    "personal.rateLimitBehavior",
+    "personal.workerModel",
+    "personal.fallbackModel",
+    "personal.delegationInstructions",
+    "personal.reviewGuideInstructions",
+    "personal.generatePrGuidesOnOpen",
+    "personal.autoRenameSessions",
+    "personal.sidebarCompletedRetentionDays",
+  ],
+};
+
 export function SolusSessionSettings() {
   const settings = useSyncExternalStore(solus.personal.changes.subscribe, solus.personal.current);
   const navigation = useNavigation();
@@ -78,73 +94,68 @@ export function SolusSessionSettings() {
   const run = newSessionModel(provider, settings);
   const definition = settingsDefinitions["sessions.default-model"];
   return (
-    <SettingsScreen title="Sessions">
-      <ScreenScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerClassName="gap-6 px-5 py-4"
-      >
-        <SettingsSection title="New sessions" footer={definition.description}>
+    <SettingsPage title="Sessions" apply={SESSION_APPLY}>
+      <SettingsSection title="New sessions" footer={definition.description}>
+        <SettingsRow
+          icon="bolt.circle"
+          label={definition.label}
+          value={[PROVIDERS.find((agent) => agent.id === provider)?.label, modelLabel(provider, run.preferredModel), effortLabel(run.reasoningEffort)].join(" · ")}
+          valuePosition="below"
+          onPress={() => navigation.navigate("SettingsDefaultModel")}
+        />
+        {savedModel ? (
           <SettingsRow
-            icon="bolt.circle"
-            label={definition.label}
-            value={[PROVIDERS.find((agent) => agent.id === provider)?.label, modelLabel(provider, run.preferredModel), effortLabel(run.reasoningEffort)].join(" · ")}
-            valuePosition="below"
-            onPress={() => navigation.navigate("SettingsDefaultModel")}
+            icon="arrow.clockwise"
+            label="Use built-in default model"
+            onPress={() => solus.personal.set(sessionModelPatch(settings, { provider, modelId: null, ...run }))}
           />
-          {savedModel ? (
-            <SettingsRow
-              icon="arrow.clockwise"
-              label="Use built-in default model"
-              onPress={() => solus.personal.set(sessionModelPatch(settings, { provider, modelId: null, ...run }))}
-            />
-          ) : null}
-        </SettingsSection>
-        <SettingsSection title="Default permissions">
-          {PERMISSION_MODES.map((mode) => (
-            <SettingsRow
-              key={mode}
-              icon={settings.defaultPermissionMode === mode ? "checkmark" : "circle"}
-              label={PERMISSION_MODE_TEXT[mode].label}
-              onPress={() => solus.personal.set({ defaultPermissionMode: mode })}
-            />
-          ))}
-        </SettingsSection>
-        <SettingsSection title="Rate limit behavior">
-          {RATE_LIMIT_CHOICES.map(({ mode, label }) => (
-            <SettingsRow
-              key={mode}
-              icon={settings.rateLimitBehavior === mode ? "checkmark" : "circle"}
-              label={label}
-              onPress={() => solus.personal.set({ rateLimitBehavior: mode })}
-            />
-          ))}
-        </SettingsSection>
-        <WorkerModelSetting
-          setting="workerModel"
-          title="Default worker model"
-          offLabel="Caller's model"
-          footer="For child sessions started without a provider or model."
-          current={settings.workerModel}
-        />
-        <WorkerModelSetting
-          setting="fallbackModel"
-          title="Fallback model"
-          offLabel="No fallback"
-          footer="Replaces the default for agent-started sessions when its provider is out of usage."
-          current={settings.fallbackModel}
-        />
-        <InstructionSettings />
-        <SettingsSection>
-          <SettingsSwitchRow
-            icon="pencil"
-            label="Name new sessions"
-            value={settings.autoRenameSessions}
-            onValueChange={(autoRenameSessions) => solus.personal.set({ autoRenameSessions })}
+        ) : null}
+      </SettingsSection>
+      <SettingsSection title="Default permissions">
+        {PERMISSION_MODES.map((mode) => (
+          <SettingsRow
+            key={mode}
+            icon={settings.defaultPermissionMode === mode ? "checkmark" : "circle"}
+            label={PERMISSION_MODE_TEXT[mode].label}
+            onPress={() => solus.personal.set({ defaultPermissionMode: mode })}
           />
-        </SettingsSection>
-        <CompletedRetentionSetting days={settings.sidebarCompletedRetentionDays} />
-      </ScreenScrollView>
-    </SettingsScreen>
+        ))}
+      </SettingsSection>
+      <SettingsSection title="Rate limit behavior">
+        {RATE_LIMIT_CHOICES.map(({ mode, label }) => (
+          <SettingsRow
+            key={mode}
+            icon={settings.rateLimitBehavior === mode ? "checkmark" : "circle"}
+            label={label}
+            onPress={() => solus.personal.set({ rateLimitBehavior: mode })}
+          />
+        ))}
+      </SettingsSection>
+      <WorkerModelSetting
+        setting="workerModel"
+        title="Default worker model"
+        offLabel="Caller's model"
+        footer="For child sessions started without a provider or model."
+        current={settings.workerModel}
+      />
+      <WorkerModelSetting
+        setting="fallbackModel"
+        title="Fallback model"
+        offLabel="No fallback"
+        footer="Replaces the default for agent-started sessions when its provider is out of usage."
+        current={settings.fallbackModel}
+      />
+      <InstructionSettings />
+      <SettingsSection>
+        <SettingsSwitchRow
+          icon="pencil"
+          label="Name new sessions"
+          value={settings.autoRenameSessions}
+          onValueChange={(autoRenameSessions) => solus.personal.set({ autoRenameSessions })}
+        />
+      </SettingsSection>
+      <CompletedRetentionSetting days={settings.sidebarCompletedRetentionDays} />
+    </SettingsPage>
   );
 }
 

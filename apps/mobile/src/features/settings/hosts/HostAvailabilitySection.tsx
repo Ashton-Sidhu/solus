@@ -1,6 +1,7 @@
 import { useCallback, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import { hostAvailabilityOf, isWaitingForSignIn, type HostAvailability } from "@solus/client-core/host-availability";
+import type { ConnectionsServerInfo } from "@solus/contracts/host-api";
 import { useListened } from "@solus-mobile/app/app-context";
 import { hasPairing } from "@solus-mobile/features/settings/host-access";
 import { AppText } from "../../../components/ui/AppText";
@@ -9,6 +10,12 @@ import { SettingsSection } from "../components/SettingsSection";
 import { HostAddressSharingRow } from "./HostAddressSharingRow";
 import { solus } from "../../../runtime";
 import { useHostConnection } from "@solus-mobile/features/hosts/use-host-api";
+
+function localOnlyDescription(info: ConnectionsServerInfo): string {
+  return info.tailscaleServe?.state === "active"
+    ? "This host and your paired Tailscale devices use it."
+    : "Only the desktop on this host uses it.";
+}
 
 export function HostAvailabilitySection({ hostId, isConnected }: { hostId: string; isConnected: boolean }) {
   const connection = useHostConnection(solus.connections, isConnected ? hostId : null);
@@ -34,14 +41,7 @@ export function HostAvailabilitySection({ hostId, isConnected }: { hostId: strin
     if (next === availability || busy) return;
     setBusy(next);
     try {
-      if (next === "connected") {
-        const host = solus.registry.host(hostId);
-        const accessToken = host ? await solus.account.hostAccessToken(host) : null;
-        if (!accessToken) throw new Error("Solus Cloud did not give a sign-in for this host.");
-        connection.facts.set("account", await connection.api.hostAccountConnect({ accessToken }));
-      } else {
-        connection.facts.set("account", await connection.api.hostAccountDisconnect());
-      }
+      await solus.hostAvailability.setAvailability(hostId, next);
     } catch (error) {
       Alert.alert(
         next === "connected" ? "Could not connect the host" : "Could not disconnect the host",
@@ -61,7 +61,7 @@ export function HostAvailabilitySection({ hostId, isConnected }: { hostId: strin
       ) : null}
       <ListChoiceRow
         label="Local only"
-        description="Only the desktop on this host uses it."
+        description={localOnlyDescription(info)}
         selected={availability === "local-only"}
         disabled
         onPress={() => {}}

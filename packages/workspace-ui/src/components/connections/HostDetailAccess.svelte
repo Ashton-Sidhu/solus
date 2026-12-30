@@ -12,6 +12,7 @@
   import { forwardedHostsStore } from "./forwarded-hosts.store.svelte";
   import { hostLock } from "../settings/policy/managed-setting.svelte";
   import type { RemoteAccessMode } from "@solus/contracts/host-api";
+  import { REMOTE_ACCESS_OPTIONS } from "./lib/remote-access-options";
   import { tailscaleServePreview, tailscaleServeStateText } from './lib/tailscale-serve';
 
   interface Props {
@@ -33,9 +34,12 @@
   const servePreview = $derived(tailscaleServePreview(info?.tailscaleServe?.url ?? null, servePort));
   $effect(() => forwardedHostsStore.watch(serverId));
   const forwarded = $derived(forwardedHostsStore.hostsFor(serverId));
+  const isLocalOnly = $derived(info?.remoteAccess === "off");
+  const isServeDenied = $derived(isLocalOnly && remoteAccessLock !== undefined);
+  const listenerReach = $derived(info?.allowLan ? "reachable on your network" : info?.tailscaleServe?.state === "active" ? "this computer and your tailnet" : "this computer only");
   const networkDescription = $derived(
     info
-      ? `Listening on ${info.host}:${info.port} · ${info.allowLan ? "reachable on your network" : "this computer only"}${canChangeNetwork ? "" : ". Change these from the host itself or from a paired device."}`
+      ? `Listening on ${info.host}:${info.port} · ${listenerReach}${canChangeNetwork ? "" : ". Change these from the host itself or from a paired device."}`
       : "Reading this host…",
   );
 
@@ -45,11 +49,6 @@
       connections.endpoints[0];
     return endpoint ? `http://${endpoint.host}:${endpoint.port}` : "";
   });
-
-  const REMOTE_ACCESS_OPTIONS: ReadonlyArray<{ value: RemoteAccessMode; label: string }> = [
-    { value: "private", label: "Private networks only" },
-    { value: "any", label: "Anyone who can reach this host" },
-  ];
 
   async function changeRemoteAccess(remoteAccess: RemoteAccessMode) {
     if (!info || connections.refreshing || connections.remoteAccessUpdating) return;
@@ -103,10 +102,10 @@
       <p class="text-workspace-chrome text-(--solus-text-secondary)">This host is on a cloud network. Install Tailscale on it, or use the Solus tunnel, to reach it from other devices.</p>
     {/if}
 
-    <SettingsRow label="Tailscale HTTPS" description="Use a secure tailnet address for this host." managed={info?.remoteAccess === 'off' ? remoteAccessLock : undefined}>
+    <SettingsRow label="Tailscale HTTPS" description={isLocalOnly && !isServeDenied ? "Use a secure tailnet address for this host. Your local network cannot reach it." : "Use a secure tailnet address for this host."} managed={isServeDenied ? remoteAccessLock : undefined}>
       {#snippet control()}
-        <Switch checked={info?.tailscaleServe?.enabled ?? false} onclick={toggleTailscaleServe}
-          disabled={!canChangeNetwork || info?.remoteAccess === 'off' || connections.refreshing || connections.tailscaleServeUpdating}
+        <Switch checked={!isServeDenied && (info?.tailscaleServe?.enabled ?? false)} onclick={toggleTailscaleServe}
+          disabled={!canChangeNetwork || isServeDenied || connections.refreshing || connections.tailscaleServeUpdating}
           size="default" aria-label="Tailscale HTTPS" />
       {/snippet}
       {#snippet body()}
@@ -121,7 +120,7 @@
               <code class="min-w-0 truncate font-mono text-chrome-dense text-(--solus-text-tertiary)">{servePreview}</code>
             {/if}
           </div>
-          {#if info?.tailscaleServe?.enabled}
+          {#if info?.tailscaleServe?.enabled && !isServeDenied}
             <p class="text-chrome-dense text-(--solus-text-secondary)">Tailscale HTTPS: {tailscaleServeStateText(info.tailscaleServe.state)}.</p>
           {/if}
           {#if info?.tailscaleServe?.funnel}

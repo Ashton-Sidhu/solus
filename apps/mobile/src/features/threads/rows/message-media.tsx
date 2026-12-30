@@ -57,6 +57,7 @@ export function isPlainFileAttachment(attachment: MessageAttachment): attachment
 
 interface HostMediaUri {
   readonly uri: string | null;
+  readonly cacheKey: string | undefined;
   readonly isUnavailable: boolean;
   readonly refresh: () => Promise<string | null>;
 }
@@ -66,13 +67,13 @@ function useHostMediaUri(
   hostPath: string | null,
   isWanted: boolean,
 ): HostMediaUri {
-  const [resolved, setResolved] = useState<{ path: string; uri: string | null } | null>(null);
+  const [resolved, setResolved] = useState<{ path: string; uri: string | null; cacheKey?: string } | null>(null);
   useEffect(() => {
     if (!store || hostPath === null || !isWanted) return;
     let active = true;
     resolveConversationImage(store, hostPath).then(
       (source) => {
-        if (active) setResolved({ path: hostPath, uri: source.uri });
+        if (active) setResolved({ path: hostPath, ...source });
       },
       () => {
         if (active) setResolved({ path: hostPath, uri: null });
@@ -86,7 +87,7 @@ function useHostMediaUri(
     if (!store || hostPath === null) return null;
     try {
       const source = await resolveConversationImage(store, hostPath, true);
-      setResolved({ path: hostPath, uri: source.uri });
+      setResolved({ path: hostPath, ...source });
       return source.uri;
     } catch {
       return null;
@@ -95,6 +96,7 @@ function useHostMediaUri(
   const current = resolved?.path === hostPath ? resolved : null;
   return {
     uri: current?.uri ?? null,
+    cacheKey: current?.cacheKey,
     isUnavailable: hostPath !== null && (store === null || (current !== null && current.uri === null)),
     refresh,
   };
@@ -117,6 +119,7 @@ function imagePlaceholderStyle(frame: ImageFrame) {
 function MessageImage(
   props: ImageFrame & {
     readonly uri: string;
+    readonly cacheKey: string | undefined;
     readonly accessibilityLabel: string;
     readonly handoff: SentImageHandoff | undefined;
     readonly onPress: () => void;
@@ -142,7 +145,7 @@ function MessageImage(
       style={[imageStyle, { overflow: "hidden" }, displaySize ?? imagePlaceholderStyle(props)]}
     >
       <ExpoImage
-        source={{ uri: props.uri }}
+        source={{ uri: props.uri, cacheKey: props.cacheKey }}
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
         contentFit={contentFit}
@@ -220,6 +223,7 @@ export function MessageAttachmentImage(
     <PresentationSource identifier={sourceIdentifier}>
       <MessageImage
         uri={uri}
+        cacheKey={uri === host.uri ? host.cacheKey : undefined}
         className={props.className}
         maxWidth={props.maxWidth}
         height={props.height}

@@ -14,6 +14,7 @@ import {
   LINEAR_ISSUE_FIELDS,
   type LinearInput
 } from './linear-api'
+import { requestedSingleAssignee } from './single-assignee'
 import {
   MAX_SOURCE_TASKS,
   TaskProviderError,
@@ -111,13 +112,6 @@ async function choices(teamId: string, hasChoice: (account: LinearChoices) => bo
   if (held && Date.now() - held.readAt < CHOICES_KEEP_MS && hasChoice(held.choices)) return held.choices
   return readChoices(teamId)
 }
-function requestedAssignees(patch: IssueUpdatePatch): string[] | undefined {
-  const assignees =
-    patch.assignees ??
-    (patch.assignee === undefined ? undefined : patch.assignee ? [patch.assignee] : [])
-  if (assignees && assignees.length > 1) throw new Error('Linear supports one assignee per issue.')
-  return assignees
-}
 async function writeInput(
   home: Pick<LinearHome, 'teamId' | 'workspaceId'>,
   patch: IssueUpdatePatch
@@ -130,11 +124,11 @@ async function writeInput(
   if (patch.priority !== undefined)
     input.priority = patch.priority ? priorities.indexOf(patch.priority) + 1 : 0
   if (patch.dueDate !== undefined) input.dueDate = patch.dueDate
-  const assignees = requestedAssignees(patch)
-  if (patch.labels !== undefined || assignees !== undefined) {
+  const assignee = requestedSingleAssignee(patch, 'Linear')
+  if (patch.labels !== undefined || assignee !== undefined) {
     const account = await choices(home.teamId, ({ team }) =>
       (patch.labels ?? []).every((name) => team.labels.nodes.some((label) => label.name === name))
-      && (!assignees?.length || team.members.nodes.some((person) => person.email === assignees[0])))
+      && (!assignee || team.members.nodes.some((person) => person.email === assignee)))
     checkWorkspace(account.organization.id, home.workspaceId)
     if (patch.labels !== undefined)
       input.labelIds = patch.labels.map((name) => {
@@ -142,11 +136,11 @@ async function writeInput(
         if (!label) throw new Error(`Linear team has no label “${name}”.`)
         return label.id
       })
-    if (assignees !== undefined) {
-      const assignee = account.team.members.nodes.find((person) => person.email === assignees[0])
-      if (assignees.length && !assignee)
+    if (assignee !== undefined) {
+      const member = account.team.members.nodes.find((person) => person.email === assignee)
+      if (assignee !== null && !member)
         throw new Error('This assignee is not a member of the Linear team.')
-      input.assigneeId = assignee?.id ?? null
+      input.assigneeId = member?.id ?? null
     }
   }
   return input

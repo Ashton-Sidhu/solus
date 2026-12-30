@@ -1,5 +1,4 @@
-import type { IssueAssigneeCandidate, IssueList, IssueSourceState, IssueSummary } from '@solus/contracts/task-types'
-import { assigneeKey } from './issue-selection'
+import { assigneeKey, type IssueAssigneeCandidate, type IssueList, type IssueSourceState, type IssueSummary } from '@solus/contracts/task-types'
 
 export type IssueStateFilter = 'open' | 'closed' | 'all'
 export type IssueSort = 'updated' | 'created'

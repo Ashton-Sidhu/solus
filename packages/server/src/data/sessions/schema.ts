@@ -36,6 +36,7 @@ export const session = defineTable('session_records', {
   auto_settle_disabled_at: bigint(),
   settled_by: text(),
   active_since: bigint(),
+  kept_open_at: bigint(),
   execution_preferences: json(),
   codebase_id: text(),
   attached_folders: json({ notNull: true, default: '[]' }),

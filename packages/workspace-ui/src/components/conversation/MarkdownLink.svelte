@@ -34,6 +34,9 @@
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import { isCloudHost } from "../servers/lib/managed-host";
+  import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
+  import { sessionMetaLabel } from "../workspace/lib/session-labels.svelte";
+  import { agentConversationMeta } from "./agent-conversation/agent-conversation-meta.store.svelte";
   import { resolveSessionLinkMeta } from "./lib/session-link";
   import { getSessionLinkContext } from "./lib/session-link-context";
   import type { Snippet } from "svelte";
@@ -65,8 +68,22 @@
   const isPrRef = $derived(href.startsWith("pr://"));
   const isTaskRef = $derived(href.startsWith("task://"));
   const isAutomationRef = $derived(href.startsWith("automation://"));
-  const reference = $derived(linkReference(text ?? "", href));
   const sessionParams = $derived(parseSessionHref(href));
+  const sessionHostId = $derived(sessionParams?.serverId ?? sessionLinkContext?.serverId());
+  const unlabeledSessionId = $derived(sessionParams && parseSessionHref(text ?? "") ? sessionParams.sessionId : null);
+  const listedSessionTitle = $derived(unlabeledSessionId ? sessionListStore.listed(unlabeledSessionId)?.title : null);
+  const sessionLabel = $derived(
+    unlabeledSessionId
+      ? listedSessionTitle || sessionMetaLabel(agentConversationMeta.metaFor(unlabeledSessionId) ?? null) || `Session ${unlabeledSessionId.slice(0, 8)}`
+      : null,
+  );
+  const reference = $derived(linkReference(sessionLabel ?? text ?? "", href));
+
+  $effect(() => {
+    if (!unlabeledSessionId || listedSessionTitle || !sessionHostId) return;
+    if (serversStore.readinessFor(sessionHostId).readiness !== "ready") return;
+    return agentConversationMeta.retain(unlabeledSessionId, serverConnections.apiFor(sessionHostId), sessionHostId);
+  });
   const hostRef = $derived(parseHostHref(href, text ?? ""));
   const knownHost = $derived(
     hostRef ? (serversStore.servers.find((server) => server.id === serverConnections.resolveId(hostRef.serverId)) ?? null) : null,
@@ -164,7 +181,7 @@
   function openSessionLink() {
     if (!sessionParams || !session) return;
     if (session.drafts.openDraft(sessionParams.sessionId)) return;
-    const linkedHostId = sessionParams.serverId;
+    const linkedHostId = sessionHostId;
     if (linkedHostId && serverConnections.readinessFor(linkedHostId).readiness !== "ready") {
       const source = serverConnections.pairedSourceFor(linkedHostId, sessionLinkContext?.serverId());
       if (source) {
@@ -260,7 +277,7 @@
     data-solus-reference={reference}
   ><span class="solus-token__icon">
       <ChatCircleDotsIcon size={12} />
-</span><span>{@render children?.()}</span>
+</span><span>{#if sessionLabel}{sessionLabel}{:else}{@render children?.()}{/if}</span>
   </button>
 {:else if (isTaskRef || isAutomationRef) && linkRoute}
   <button

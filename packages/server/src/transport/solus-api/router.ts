@@ -196,8 +196,8 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   })
 
   route({ ...NO_INPUT, ...solusApiOperations.admitSession }, async ({ c, authority, body }) => ({ body: await operations.admitSession(authority, id(c, 'sessionId'), body()) }))
-  route({ ...NO_INPUT, ...solusApiOperations.admitSessionTurn }, async ({ c, authority }) => {
-    await operations.admitSessionTurn(authority, id(c, 'sessionId'))
+  route({ ...NO_INPUT, ...solusApiOperations.admitSessionTurn }, async ({ c, authority, query }) => {
+    await operations.admitSessionTurn(authority, id(c, 'sessionId'), query)
     return {}
   })
 

@@ -17,6 +17,7 @@ export interface SessionWorkspaceTarget {
   serverId: string
   recovery?: boolean
   scratch?: boolean
+  anchor?: { x: number; y: number }
   destinationPath?: string
 }
 

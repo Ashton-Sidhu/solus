@@ -5,12 +5,20 @@ import { appAccessChecks } from '../admission/app-sign-in'
 import type { Principal } from '../admission/principal'
 import { PERSONAL_HOST_REFUSAL_MESSAGE } from '../admission/doors'
 import { machineKind } from '../host/machine-kind'
-import { appToolServer, isRunToolToken, runToolBindingFor, runToolServer } from '../execution/agents/tools/agent-tool-endpoint'
+import { appToolServer, isRunToolToken, openToolChangeStream, runToolBindingFor, runToolServer, toolChangeSessionId } from '../execution/agents/tools/agent-tool-endpoint'
 import { publicOrigin } from './mcp-oauth'
 
 const runHandler = createMcpHandler(({ authInfo }) => runToolServer(authInfo ? runToolBindingFor(authInfo.token) : undefined), {
   responseMode: 'sse',
 })
+
+async function serveRunTools(request: Request, token: string): Promise<Response> {
+  const sessionId = toolChangeSessionId(token)
+  if (sessionId && request.method === 'GET') return openToolChangeStream(request, token)
+  const response = await runHandler.fetch(request, { authInfo: { token, clientId: 'solus-run', scopes: [] } })
+  if (sessionId) response.headers.set('mcp-session-id', sessionId)
+  return response
+}
 
 function appPrincipal(app: AppGrant): Principal {
   const approver = app.approver
@@ -49,7 +57,7 @@ export interface ServeMcpOptions {
 export async function serveMcp(request: Request, options: ServeMcpOptions = { appsSignIn: false }): Promise<Response> {
   if (request.headers.has('origin')) return Response.json({ error: 'forbidden' }, { status: 403 })
   const token = bearerToken(request)
-  if (token && isRunToolToken(token)) return runHandler.fetch(request, { authInfo: { token, clientId: 'solus-run', scopes: [] } })
+  if (token && isRunToolToken(token)) return serveRunTools(request, token)
   const app = token && options.appsSignIn ? verifyAppToken(token) : null
   if (!token || !app) {
     const challenge = options.appsSignIn ? `Bearer resource_metadata="${publicOrigin(request)}/.well-known/oauth-protected-resource/mcp"` : 'Bearer'

@@ -1,3 +1,4 @@
+import { createUpdateFolder } from '@solus/client-core/background-updates'
 import type { Message } from '@solus/contracts/types'
 import { untrack } from 'svelte'
 import {
@@ -19,6 +20,7 @@ import { messageTurnIds } from './transcript-navigation'
 import { artifactRevisions, reuseArtifactRevisions, type ArtifactRevision } from './artifact-revisions'
 
 const NO_KEPT_TURN_IDS: ReadonlyMap<string, string> = new Map()
+const NO_JOINED_TURN_IDS: ReadonlyMap<string, string> = new Map()
 
 function turnIdsKeptFrom(continued: TranscriptSegment | undefined, turns: Turn[]): ReadonlyMap<string, string> {
   if (!continued) return NO_KEPT_TURN_IDS
@@ -189,7 +191,11 @@ export class TranscriptTurns {
     return live
   })
 
-  readonly turns: Turn[] = $derived(this.segments.flatMap((segment) => segment.turns))
+  readonly builtTurns: Turn[] = $derived(this.segments.flatMap((segment) => segment.turns))
+  private readonly foldUpdates = createUpdateFolder<Message>()
+  readonly turns: Turn[] = $derived.by(() => this.foldsUpdates() ? this.foldUpdates(this.builtTurns) : this.builtTurns)
+  private readonly joinedTurnIds: ReadonlyMap<string, string> = $derived(this.turns === this.builtTurns ? NO_JOINED_TURN_IDS
+    : new Map(this.turns.flatMap((turn) => turn.parts?.map((part) => [part.id, turn.id] as const) ?? [])))
 
   readonly requests = $derived(this.segments.flatMap((segment) => segment.requests))
 
@@ -212,12 +218,18 @@ export class TranscriptTurns {
         this.indexedSegments.add(segment)
       }
     })
-    return { get: (messageId) => this.segmentByMessage.get(messageId)?.turnIdByMessage.get(messageId) }
+    return {
+      get: (messageId) => {
+        const turnId = this.segmentByMessage.get(messageId)?.turnIdByMessage.get(messageId)
+        return turnId && (this.joinedTurnIds.get(turnId) ?? turnId)
+      },
+    }
   })
 
   constructor(
     private readonly messages: () => Message[],
     private readonly running: () => boolean,
+    private readonly foldsUpdates: () => boolean = () => false,
   ) {}
 
   private isLive = (segment: TranscriptSegment): boolean => this.liveSegments.has(segment)
