@@ -16,6 +16,8 @@
   import AgentStateMark from "../conversation/AgentStateMark.svelte";
   import { agentMarkShowsElapsed } from "../conversation/lib/agent-link";
   import { openAgentSession } from "../conversation/agent-conversation/lib/agent-conversation";
+  import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
+  import { hostIsCloud } from "../servers/lib/managed-host";
   import PanelRows from "./PanelRows.svelte";
   import PanelSection from "./PanelSection.svelte";
   import MenuRow, { PANEL_ROW_ICON_SIZE } from "./MenuRow.svelte";
@@ -292,7 +294,10 @@
     ? !row.isRemote || serversStore.readinessFor(runnerServerId(row.serverId)).readiness === "ready"
     : ownsConversation && row.canStop)}
   {@const elapsedMs = (row.endedAt ?? now) - row.runStartedAt}
-  {@const hostLabel = row.kind === "session" && row.isRemote ? serversStore.hostFor(runnerServerId(row.serverId))?.label ?? "Remote host" : null}
+  {@const remote = row.kind === "session" && row.isRemote}
+  {@const host = remote ? serversStore.hostFor(runnerServerId(row.serverId)) : null}
+  {@const hostLabel = remote ? host?.label ?? "Remote host" : null}
+  {@const hostInfo = hostLabel ? `Host: ${hostLabel}` : ""}
   <div class="group relative flex items-center">
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -305,7 +310,7 @@
               : 'min-h-8 gap-2'} {isOpen
               ? 'bg-(--solus-surface-hover)'
               : ''}"
-            aria-label="{row.title}, {row.status}"
+            aria-label="{row.title}, {row.status}{hostInfo ? `, ${hostInfo}` : ''}"
             aria-current={isOpen ? "true" : undefined}
             data-testid="rail-agent-row"
             data-kind={row.kind}
@@ -315,7 +320,10 @@
             <AgentAvatar provider={row.provider} variant="row" />
             <span class="min-w-0 flex-1 truncate">{row.title}</span>
             {#if hostLabel}
-              <span class="max-w-1/3 shrink-0 truncate text-chrome-dense text-(--solus-text-tertiary)" title={hostLabel}>{hostLabel}</span>
+              <span class="inline-flex h-5 max-w-1/3 shrink-0 items-center gap-1 rounded-md bg-(--solus-surface-hover) px-1.5 text-chrome-dense text-(--solus-text-secondary)">
+                <HostOperatingSystemIcon os={host && "os" in host ? host.os : undefined} cloud={hostIsCloud(host)} size={12} class="shrink-0" />
+                <span class="truncate @max-[16rem]:hidden">{hostLabel}</span>
+              </span>
             {/if}
             <span
               class="flex shrink-0 items-center gap-2 whitespace-nowrap text-chrome-dense tabular-nums {row.mark?.kind === 'dot'
@@ -334,7 +342,7 @@
           </button>
         {/snippet}
       </TooltipUI.Trigger>
-      <TooltipUI.Content value={railAgentTooltip(row.title, row.status, row.detail)} />
+      <TooltipUI.Content value={railAgentTooltip(row.title, hostInfo ? `${row.status} · ${hostInfo}` : row.status, row.detail)} />
     </TooltipUI.Root>
     {#if canStop}
       <button
