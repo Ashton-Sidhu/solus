@@ -14,7 +14,7 @@
     managed,
   }: {
     serverId: string;
-    setting: "archivedAutomationRetentionDays" | "unfiledRecordingRetentionDays";
+    setting: "archivedAutomationRetentionDays" | "unfiledRecordingRetentionDays" | "sessionRepositoryRetentionDays";
     label: string;
     description: string;
     inputLabel: string;

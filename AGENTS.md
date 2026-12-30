@@ -92,7 +92,7 @@ See [00\_development.md](docs/operations/00_development.md) for setup, ports, [s
 ## Verifying
 
 - Before you push, run `bun run check:changed`. In a shared checkout, pass your paths to `bun run check:changed <paths>` to exclude other sessions’ edits. It judges only changed lines. **Do not run repo-wide checks** (`bun run check --all`) unless asked.
-- Iterate with `bun run test <files>` (add `-t "<name>"` for large files) and `bun run check <paths>` (lint, surface and layout rules, and TypeScript and Svelte diagnostics for the selected files). Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
+- Iterate with `bun run test <files>` (add `-t "<name>"` for large files) and `bun run check <paths>` (lint, surface and layout rules, and TypeScript and Svelte diagnostics for the selected files). Do not run `tsc` or `svelte-check` directly: each run loads a whole project and can use 3 GB, while `check` shares one compiler for the checkout. Run `node -e` snippets from the owning package (`effect` does not resolve from repo root).
 - Use disposable unit tests to prove product changes. Run them and delete them before committing. Keep [eval grader tests](#evals) in CI.
 - Give user-visible frontend changes one integrated pass in a real client: the `run-app` skill for desktop and web, the `run-mobile` skill for mobile (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Use the free `Replay (dev)` provider unless the change depends on a real provider (then pick its cheapest model, e.g. Haiku or Luna). On mobile, reuse a dev client already on the device rather than rebuilding from scratch.
 
@@ -101,7 +101,7 @@ See [00\_development.md](docs/operations/00_development.md) for setup, ports, [s
 The running dev server writes two files at the repo root. Read them instead of starting a dev server of your own.
 
 - **`dev.log`** — every main-process log entry as structured NDJSON, one JSON object per line: `ts`, `level`, `tag`, `file`, `msg`, plus the call's data fields. `msg` is a stable snake\_case event name, never a prose sentence, so it is safe to match exactly. The file is kept across app restarts, so entries before a crash survive; it starts again empty when it grows past 50 MB. Filter by `ts` (or the latest `core_boot_phase`) to read only the current run. `bun test` logs to a temporary file (`SOLUS_DEV_LOG`, set by `tests/preload.ts`), never to `dev.log`.
-- **`dev-console.log`** — raw process output: vite and electron noise, build errors, and stray stack traces that never reached the logger.
+- **`dev-console.log`** — raw process output: vite and electron noise, build errors, stray stack traces that never reached the logger, and logger entries of level `info` and higher (`debug` entries are only in `dev.log`). `bun run dev` empties it at start when it is over 50 MB.
 
 Query `dev.log` with `jq` rather than reading it whole. Session ids, tab ids, and task ids are top-level fields, so scoping to one session is a single filter:
 

@@ -28,6 +28,11 @@ export const transcriptIndex = defineTable('transcript_index', {
   indexes: [
     { name: 'transcript_index_by_project_root', columns: ['project_root', 'last_timestamp'], descending: ['last_timestamp'] },
     { name: 'transcript_index_recent_branches', columns: ['last_timestamp'], where: "branch IS NOT NULL AND branch <> ''" },
+    {
+      name: 'transcript_index_search',
+      columns: ['parent_session_id', 'delegation_exchange_id', 'last_timestamp', 'session_id', 'custom_title', 'branch', 'project_root', 'provider', 'place'],
+      where: 'parent_session_id IS NULL AND delegation_exchange_id IS NULL',
+    },
   ],
 })
 
@@ -39,7 +44,10 @@ export const sessionMessages = defineTable('session_messages', {
   ts: bigint(),
   text: text(),
 }, {
-  indexes: [{ name: 'session_messages_by_session', columns: ['session_id'] }],
+  indexes: [
+    { name: 'session_messages_by_session', columns: ['session_id'] },
+    { name: 'session_messages_role', columns: ['id', 'role', 'ts'] },
+  ],
 })
 
 export const sessionFiles = defineTable('session_files', {

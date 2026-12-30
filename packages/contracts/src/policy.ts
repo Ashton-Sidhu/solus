@@ -80,6 +80,7 @@ export const managedHostSettingsSchema = z.object({
   continueSessionsAfterHostRestart: z.boolean(),
   archivedAutomationRetentionDays: z.number().int().min(1).max(3650),
   unfiledRecordingRetentionDays: z.number().int().min(1).max(3650),
+  sessionRepositoryRetentionDays: z.number().int().min(1).max(3650),
   otel: otelPolicySchema,
   analyticsEnabled: z.boolean(),
   remoteAccess: z.union([z.enum(['off', 'private', 'any']), z.boolean()]),

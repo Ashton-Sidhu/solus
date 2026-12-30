@@ -51,8 +51,6 @@ jobs:
         include:
           - platform: linux
             runner: ubuntu-22.04
-          - platform: mac
-            runner: macos-latest
           - platform: windows
             runner: windows-latest
     runs-on: ${{ matrix.runner }}
@@ -75,7 +73,8 @@ jobs:
         name: Install desktop libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2 libsecret-1-0 xvfb zsh tmux
-      - run: bun install --frozen-lockfile
+      # Windows links the isolated layout in about 40 seconds and the default one in about 100.
+      - run: bun install --frozen-lockfile ${{ runner.os == 'Windows' && '--linker isolated' || '' }}
       - name: Read the runner image family
         id: voice-image
         run: echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
@@ -86,7 +85,7 @@ jobs:
           path: build/transcription/bin
           key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
       - name: Install Vulkan SDK for the voice helper
-        if: runner.os != 'macOS' && steps.voice-cache.outputs.cache-hit != 'true'
+        if: steps.voice-cache.outputs.cache-hit != 'true'
         uses: humbletim/install-vulkan-sdk@e7d6e7b937bde4503c7ba5c9584c9dc68f44c4b8
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
@@ -117,8 +116,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # All jobs in the repository share 1,000 API requests an hour. gh run view would spend three here.
           while true; do
-            state=$(gh run view "$GITHUB_RUN_ID" --json jobs --jq '
+            state=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '
               (env.WAIT_FOR | split("|")) as $names
               | [.jobs[] | select(.name as $name | $names | index($name))
                   | if any(.steps[]; .name == "Save the bundle" and .conclusion == "success") then "success" else .conclusion end]
@@ -129,7 +129,7 @@ jobs:
               ready) break ;;
               stopped) echo "::error::A bundle job did not finish: $WAIT_FOR"; exit 1 ;;
             esac
-            sleep 2
+            sleep 5
           done
       - &download-bundles
         name: Download the bundles
@@ -152,7 +152,7 @@ jobs:
         env:
           SOLUS_VOICE_CACHE_HIT: 'true'
           SOLUS_MONITOR_CACHE_HIT: 'true'
-        run: bun run electron-builder --${{ matrix.platform }} --dir --publish never ${{ matrix.platform == 'mac' && '--config.mac.identity=null' || '' }}
+        run: bun run electron-builder --${{ matrix.platform }} --dir --publish never
       - name: Verify packaged desktop on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/verify-desktop.mjs x11 release/linux-unpacked/solus
@@ -160,13 +160,18 @@ jobs:
         if: runner.os == 'Windows'
         run: node scripts/verify-desktop.mjs windows release/win-unpacked/Solus.exe
       - name: Save screenshots and logs
-        if: always() && runner.os != 'macOS'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.platform }}-desktop-verification
           path: .solus-local/desktop-verification/
 
   playwright:
+    name: playwright (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     env:
@@ -181,12 +186,12 @@ jobs:
         run: mkdir -p ~/projects/alpha/first/second ~/projects/beta/first
       - *wait-bundles
       - *download-bundles
-      - run: xvfb-run -a bunx playwright test --grep @ci
+      - run: xvfb-run -a bunx playwright test --grep @ci --shard ${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Save the report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/

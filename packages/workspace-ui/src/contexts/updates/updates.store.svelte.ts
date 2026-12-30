@@ -16,7 +16,6 @@ const IDLE: DesktopUpdateState = { kind: 'idle' }
 
 export class UpdatesStore {
   status = $state<DesktopUpdateStatus | null>(null)
-  readonly isAvailable: boolean
   private readonly api: Partial<UpdatesApi>
   private hasStarted = false
   private promptedDownloadVersion = $state<string | null>(null)
@@ -27,7 +26,11 @@ export class UpdatesStore {
 
   constructor(api: Partial<UpdatesApi> = localApi) {
     this.api = api
-    this.isAvailable = api.updateStatus !== undefined
+  }
+
+  // Read on each use: this module can load before the desktop bridge is installed.
+  get isAvailable(): boolean {
+    return this.api.updateStatus !== undefined
   }
 
   start(): void {

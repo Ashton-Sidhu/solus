@@ -1,14 +1,19 @@
-import type { Plugin } from 'vite'
-import type { GetManualChunk } from 'rollup'
+import type { Plugin, Rolldown } from 'vite'
 
 const WORKSPACE_PRELOADS_START = '<!--solus:workspace-preloads-->'
 const WORKSPACE_PRELOADS_END = '<!--/solus:workspace-preloads-->'
+
+let builtModuleIds: string[] = []
 
 export function workspaceStartupPreloads(roots: string[]): Plugin {
   let base = '/'
   return {
     name: 'solus-workspace-startup-preloads',
     apply: 'build',
+    // A chunk group sees one module at a time, so the full list is kept from here.
+    buildEnd() {
+      builtModuleIds = [...this.getModuleIds()]
+    },
     configResolved(config) {
       base = config.base
     },
@@ -28,9 +33,10 @@ export function workspaceStartupPreloads(roots: string[]): Plugin {
           for (const imported of chunk.imports) visit(imported)
         }
         for (const root of roots) {
-          const chunk = chunks.find((each) => each.isDynamicEntry && each.moduleIds.some((id) => id.endsWith(root)))
-          if (!chunk) throw new Error(`The startup module ${root} is missing from the build`)
-          visit(chunk.fileName)
+          // The bundler can put the module in `workspace` and leave its entry as a chunk that only re-exports it.
+          const matches = chunks.filter((each) => each.facadeModuleId?.endsWith(root) || each.moduleIds.some((id) => id.endsWith(root)))
+          if (matches.length === 0) throw new Error(`The startup module ${root} is missing from the build`)
+          for (const chunk of matches) visit(chunk.fileName)
         }
         const isUnlisted = (fileName: string) => !html.includes(`"${base}${fileName}"`)
         const links = [
@@ -43,9 +49,10 @@ export function workspaceStartupPreloads(roots: string[]): Plugin {
   }
 }
 
-export function workspaceStartupChunk(roots: string[]): GetManualChunk {
+/** Puts the modules that `roots` load, and the entry does not, in one `workspace` chunk. */
+export function workspaceStartupChunk(roots: string[]): Rolldown.OutputOptions {
   let startup: Set<string> | null = null
-  return (id, { getModuleIds, getModuleInfo }) => {
+  const name = (id: string, context: Rolldown.ChunkingContext) => {
     if (!startup) {
       const closure = (from: string[]) => {
         const seen = new Set<string>()
@@ -54,19 +61,23 @@ export function workspaceStartupChunk(roots: string[]): GetManualChunk {
           const next = queue.pop()!
           if (seen.has(next)) continue
           seen.add(next)
-          queue.push(...(getModuleInfo(next)?.importedIds ?? []))
+          queue.push(...(context.getModuleInfo(next)?.importedIds ?? []))
         }
         return seen
       }
-      const ids = [...getModuleIds()]
-      const entryGraph = closure(ids.filter((each) => getModuleInfo(each)?.isEntry))
+      const entryGraph = closure(builtModuleIds.filter((each) => context.getModuleInfo(each)?.isEntry))
       const rootIds = roots.map((root) => {
-        const match = ids.find((each) => each.endsWith(root))
+        const match = builtModuleIds.find((each) => each.endsWith(root))
         if (!match) throw new Error(`The startup module ${root} is missing from the build`)
         return match
       })
       startup = new Set([...closure(rootIds)].filter((each) => !entryGraph.has(each) && !each.startsWith('\0') && !each.includes('/node_modules/')))
     }
     return startup.has(id) ? 'workspace' : null
+  }
+  return {
+    // Without its dependencies in the group, only strict order keeps modules running in source order.
+    strictExecutionOrder: true,
+    codeSplitting: { groups: [{ name, includeDependenciesRecursively: false }] },
   }
 }

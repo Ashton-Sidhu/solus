@@ -8,6 +8,10 @@ export const HOST_SOCKET_PATH = '/ws'
 export const HOST_SOCKET_PROTOCOL_VERSION = 1
 export const HOST_SOCKET_PING_INTERVAL_MS = 15_000
 export const HOST_SOCKET_PING_TIMEOUT_MS = 75_000
+export const HELLO_MAX_BYTES = 64 * 1024
+// The largest request with a fixed bound is a Solus API body: about 16.8 million characters, up to 3 bytes each.
+// Prompts can also carry images inline, so this leaves room for seven at the 10 MB attachment limit.
+export const CLIENT_MESSAGE_MAX_BYTES = 100 * 1024 * 1024
 const TEXT_FRAME_PART_UNITS = 16 * 1024
 export const TEXT_FRAME_PART_MARK = '\u001e'
 
@@ -123,6 +127,11 @@ export function hostSocketUrl(serverUrl: string): string {
   const url = new URL(HOST_SOCKET_PATH, serverUrl)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.toString()
+}
+
+export function isClientMessageTooLarge(text: string): boolean {
+  if (text.length * 3 <= CLIENT_MESSAGE_MAX_BYTES) return false
+  return text.length > CLIENT_MESSAGE_MAX_BYTES || new TextEncoder().encode(text).length > CLIENT_MESSAGE_MAX_BYTES
 }
 
 export function splitTextFrame(text: string): string[] {

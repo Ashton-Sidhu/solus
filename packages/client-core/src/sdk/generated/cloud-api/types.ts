@@ -1453,6 +1453,11 @@ export type PolicyDocument = {
      * @maximum 3650
      */
     unfiledRecordingRetentionDays?: number;
+    /**
+     * @minimum 1
+     * @maximum 3650
+     */
+    sessionRepositoryRetentionDays?: number;
     otel?: {
       enabled?: boolean;
       endpoint?: string;
