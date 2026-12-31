@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { pages } from '@solus/client-core/sdk/solus-api'
+import { pages, solusApiOverSocket, type SolusApi } from '@solus/client-core/sdk/solus-api'
 import { WORKSPACE_SESSION_IDS_MAX } from '@solus/contracts/solus-api/queries'
 import { sessionRecord } from '@solus/contracts/solus-api/records'
 import type { SessionShellRow } from '@solus/contracts/session-shell'
@@ -8,8 +8,38 @@ import { sessionRecordsIndexing } from '../../data/sessions/session-records'
 import { settleFor } from '@solus/contracts/session-state'
 import { selectPrewarmSessionIds, type HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 import type { SessionShell, SessionShellReads } from '../events/session-shell'
-import type { SolusServer } from '../server'
-import { readAutomationNames, readPinnedOutOfList, readSessionMarks, sessionApiClient } from './session-directory-handler'
+import type { CallerCtx, SolusServer } from '../server'
+
+function sessionApiClient(server: SolusServer, caller: CallerCtx): SolusApi {
+  return solusApiOverSocket({
+    contextKey: () => caller.clientId,
+    send: request => server.handle('solusApiRequest', [request], caller),
+  })
+}
+
+async function readSessionMarks(server: SolusServer, caller: CallerCtx) {
+  const [pins, attention] = await Promise.all([
+    server.handle('pinnedSessionsList', [], caller),
+    server.handle('listAttention', [], caller).catch(() => []),
+  ])
+  return { pins, attention }
+}
+
+async function readAutomationNames(server: SolusServer, caller: CallerCtx) {
+  const automations = await server.handle('automationList', [], caller).catch(() => [])
+  return automations.map(({ id, name }) => ({ id, name }))
+}
+
+async function readPinnedOutOfList(api: SolusApi, pinnedIds: readonly string[], listed: ReadonlySet<string>): Promise<SessionRecord[]> {
+  const missing = new Set(pinnedIds.filter(id => !listed.has(id)))
+  const pinnedRecords: SessionRecord[] = []
+  if (!missing.size) return pinnedRecords
+  for await (const page of pages(cursor => api.listSessions({ query: { scope: 'pinned', order: 'activity', limit: 200, cursor, include: ['earlierProviders'] } }))) {
+    for (const item of page.items) if (missing.delete(item.id)) pinnedRecords.push(sessionRecord(item))
+    if (!missing.size) break
+  }
+  return pinnedRecords
+}
 
 type SessionMarks = Awaited<ReturnType<typeof readSessionMarks>>
 type AutomationNames = Awaited<ReturnType<typeof readAutomationNames>>

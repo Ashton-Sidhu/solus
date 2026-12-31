@@ -7,7 +7,6 @@ import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import type { AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
 import type { IntegrationCredentials } from './connections'
-import { retiredGoogleConnectorMessage } from './google-workspace'
 import { protectHostCredentials, resolveHostCredentials } from './host-credentials'
 import type { IntegrationStore } from './integration-store'
 import { toolSummary } from './integration-tools'
@@ -266,8 +265,6 @@ export class IntegrationGateway {
   async call(integrationId: string, tool: string, input: ToolArguments, context: AgentToolContext, starter: CommandStarter): Promise<AgentToolResult> {
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) return { ok: false, text: 'This integration was removed.' }
-    const retired = retiredGoogleConnectorMessage(integration.url)
-    if (retired) return { ok: false, text: retired }
     if (integration.disabledTools.includes(tool)) return { ok: false, text: `The ${tool} tool of ${integration.name} is turned off in Settings → MCP.` }
     return this.callAs(integration, tool, input, context, starter)
   }
@@ -554,8 +551,6 @@ export class IntegrationGateway {
     const { integrationId, personKey } = address
     const integration = this.store.get(integrationId, ANY_ORGANIZATION)
     if (!integration) throw new Error('This integration was removed.')
-    const retired = retiredGoogleConnectorMessage(integration.url)
-    if (retired) throw new Error(retired)
     if (integration.kind === 'stdio') return this.openStdio(integration, address, starter)
     const { credential, hostCredential } = await httpCredentialFor(integration, address, this.credentials, this.store)
     const cliCalls = this.cliCallsFor(integration, personKey)

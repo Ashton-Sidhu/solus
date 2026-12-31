@@ -159,7 +159,7 @@ export interface MetricsFieldDescriptor {
   name: string
   type: MetricsFieldType
   description: string
-  group?: MetricsFieldGroup
+  group: MetricsFieldGroup
 }
 
 export interface MetricsViewDescriptor {
@@ -197,9 +197,7 @@ export interface MetricsNlCompileResult {
 export interface SavedMetricsQuery {
   id: string
   name: string
-  form: 'spec' | 'sql'
-  spec?: MetricsQuerySpec
-  sql?: string
+  sql: string
   createdAt: number
   updatedAt: number
 }

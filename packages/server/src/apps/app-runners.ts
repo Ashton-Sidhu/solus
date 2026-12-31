@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { homedir, tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { z } from 'zod'
-import { appLogLineSchema, appSpanSchema, type AppCaller, type AppConfigValue, type AppLogLine, type AppPermissions, type AppProtocol, type AppRuntimeView, type AppSpan } from '@solus/contracts/apps'
+import { appLogLineSchema, appSpanSchema, type AppCaller, type AppConfigValue, type AppLogLine, type AppPermissions, type AppRuntimeView, type AppSpan } from '@solus/contracts/apps'
 import { launchedProcess } from '../cli-env'
 import { createLogger } from '../logger'
 import { resolveHomePath } from '../platform/paths'
@@ -27,7 +27,6 @@ export interface AppRun {
   version?: number
   signature: string
   code: string
-  protocol: AppProtocol
   permissions: AppPermissions
   appFolder: string
   filesDir: string
@@ -104,7 +103,7 @@ const runnerMessageSchema = z.discriminatedUnion('type', [
   appSpanSchema.extend({ type: z.literal('span'), call: z.number() }),
 ])
 
-type RunnerLoad = Pick<AppRun, 'code' | 'protocol' | 'appFolder' | 'filesDir' | 'secrets' | 'config' | 'migrations' | 'operations' | 'workflows'> & { network: string[] }
+type RunnerLoad = Pick<AppRun, 'code' | 'appFolder' | 'filesDir' | 'secrets' | 'config' | 'migrations' | 'operations' | 'workflows'> & { network: string[] }
 
 type RunnerRequest =
   | ({ type: 'load' } & RunnerLoad)
@@ -402,7 +401,7 @@ export class AppRunners {
     if (raced?.signature === run.signature && raced.isRunning) return raced
     const child = spawn(launch.file, launch.args, { env: launch.env, cwd: run.filesDir, stdio: ['pipe', 'pipe', 'pipe'] })
     const runner: Runner = new Runner(run.signature, run.appId, run.version, child, {
-      code: run.code, protocol: run.protocol, network: run.permissions.network, appFolder: run.appFolder, filesDir: run.filesDir,
+      code: run.code, network: run.permissions.network, appFolder: run.appFolder, filesDir: run.filesDir,
       secrets: run.secrets, config: run.config, migrations: run.migrations, operations: run.operations, workflows: run.workflows,
     }, this.options.idleMs ?? IDLE_MS, () => {
       if (this.runners.get(key) === runner) this.runners.delete(key)

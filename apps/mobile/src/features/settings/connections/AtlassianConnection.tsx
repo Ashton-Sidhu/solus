@@ -1,8 +1,4 @@
 import { atlassianCliVersionText, type AtlassianCliSetup } from "@solus/contracts/atlassian-cli";
-import {
-  isUnsupportedMethodError,
-  UNSUPPORTED_NOTE,
-} from "@solus-mobile/features/settings/integrations";
 import { useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -93,7 +89,7 @@ function AtlassianSheet(props: {
       return (
         <>
           <AppText accessibilityRole="alert" className="text-sm text-danger-foreground">
-            {cli.error && isUnsupportedMethodError(cli.error) ? UNSUPPORTED_NOTE : cli.error}
+            {cli.error}
           </AppText>
           <Button
             label="Try again"

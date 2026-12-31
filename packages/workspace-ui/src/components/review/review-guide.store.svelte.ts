@@ -46,7 +46,6 @@ export interface ReviewGuideRequest {
   agent?: AgentId
   model?: string | null
   reasoningEffort?: ReasoningEffort | null
-  scope?: ReviewScope
   target?: ReviewGuideTarget
   instructions?: string
   reportSessionLifecycle?: boolean
@@ -72,8 +71,8 @@ function statusKey(identity: Pick<ReviewGuideIdentity, 'repoRoot' | 'key' | 'tar
     : `${identity.repoRoot}::${identity.key}`
 }
 
-function targetOptions(scope: ReviewScope | ReviewGuideTarget): { scope: ReviewScope } | { target: ReviewGuideTarget } {
-  return scope === 'branch' ? { scope } : { target: scope }
+function targetOptions(scope: ReviewScope | ReviewGuideTarget): { target?: ReviewGuideTarget } {
+  return scope === 'branch' ? {} : { target: scope }
 }
 
 function loadVersion(identity: ReviewGuideIdentity): string {
@@ -241,7 +240,7 @@ export class ReviewGuideStore {
     request: ReviewGuideRequest,
   ): Promise<void> {
     this.bind(serverId)
-    this.track(api, serverId, ctx, identity, request.target ?? request.scope ?? 'branch')
+    this.track(api, serverId, ctx, identity, request.target ?? 'branch')
     const requestKey = `${serverId}::${statusKey(identity)}`
     this.requestVersions.set(requestKey, (this.requestVersions.get(requestKey) ?? 0) + 1)
     this.pendingLoads.delete(requestKey)
@@ -249,7 +248,7 @@ export class ReviewGuideStore {
       eventVersion: this.eventVersions.get(requestKey) ?? 0,
       event: {
         repoRoot: identity.repoRoot, key: identity.key, target: request.target,
-        scope: request.target?.kind ?? request.scope ?? 'branch',
+        scope: request.target?.kind ?? 'branch',
         headSha: identity.headSha ?? '', status: 'queued', updatedAt: Date.now(),
         generatedAt: this.statusFor(serverId, identity)?.generatedAt,
       },

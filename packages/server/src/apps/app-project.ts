@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { APP_ICON_FILE, APP_MENU_BAR_FILE, APP_PROTOCOLS, appDescriptorSchema, type AppDescriptor } from '@solus/contracts/apps'
+import { APP_ICON_FILE, APP_MENU_BAR_FILE, APP_PROTOCOL, appDescriptorSchema, type AppDescriptor } from '@solus/contracts/apps'
 import { z } from 'zod'
 import { isInsideRoot } from '../paths'
 import { dataDir } from '../platform/paths'
@@ -62,8 +62,8 @@ export async function readAppBuild(project: string): Promise<AppBuild> {
     throw new AppProjectError('The descriptor the build wrote is not JSON.')
   }
   const protocol = z.object({ solusApp: z.number() }).safeParse(descriptorJson)
-  if (protocol.success && !APP_PROTOCOLS.some((known) => known === protocol.data.solusApp)) {
-    throw new AppProjectError(`This build has protocol ${protocol.data.solusApp}. This host runs the protocols ${APP_PROTOCOLS.join(' and ')}. Update Solus on this host, or use the app template of this host's version.`)
+  if (protocol.success && protocol.data.solusApp !== APP_PROTOCOL) {
+    throw new AppProjectError(`This build has protocol ${protocol.data.solusApp}. This host runs protocol ${APP_PROTOCOL}. Update Solus on this host, or use the app template of this host's version.`)
   }
   const descriptor = appDescriptorSchema.safeParse(descriptorJson)
   if (!descriptor.success) throw new AppProjectError(`The descriptor is not valid: ${z.prettifyError(descriptor.error)}`)

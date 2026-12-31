@@ -208,31 +208,26 @@ function openDatabase(file, migrations) {
   writeDb = new OwnDatabase(file)
   writeDb.exec('PRAGMA journal_mode = WAL')
   writeDb.exec('PRAGMA foreign_keys = ON')
-  writeDb.exec('CREATE TABLE IF NOT EXISTS solus_migrations (name TEXT PRIMARY KEY NOT NULL, applied_at INTEGER NOT NULL, hash TEXT)')
-  // A database from before the host kept hashes: each applied migration takes the hash of the file it has now.
-  if (!writeDb.prepare('PRAGMA table_info(solus_migrations)').all().some((column) => column.name === 'hash')) writeDb.exec('ALTER TABLE solus_migrations ADD COLUMN hash TEXT')
+  writeDb.exec('CREATE TABLE IF NOT EXISTS solus_migrations (name TEXT PRIMARY KEY NOT NULL, applied_at INTEGER NOT NULL, hash TEXT NOT NULL)')
   const applied = new Map(writeDb.prepare('SELECT name, hash FROM solus_migrations').all().map((row) => [row.name, row.hash]))
   const hashes = new Map(migrations.map((migration) => [migration.name, crypto.createHash('sha256').update(migration.sql).digest('hex')]))
   const lastInBuild = migrations.length > 0 ? migrations[migrations.length - 1].name : ''
   let lastApplied = ''
-  const adopted = []
   for (const [name, hash] of applied) {
     if (name > lastApplied) lastApplied = name
     const now = hashes.get(name)
     if (now === undefined) {
       // An earlier version that is active again has fewer migrations than the data has seen.
       if (name < lastInBuild) throw new Error('The migration ' + name + ' was applied to this app\\'s data, and this version does not have it. Do not remove or rename a migration that was applied: add a new one. Nothing was applied.')
-    } else if (!hash) adopted.push([name, now])
-    else if (hash !== now) throw new Error('The migration ' + name + ' was changed after it was applied. Put it back as it was, and add a new migration for the change. Nothing was applied.')
+    } else if (hash !== now) throw new Error('The migration ' + name + ' was changed after it was applied. Put it back as it was, and add a new migration for the change. Nothing was applied.')
   }
   const fresh = migrations.filter((migration) => !applied.has(migration.name))
   for (const migration of fresh) {
     if (migration.name < lastApplied) throw new Error('The migration ' + migration.name + ' is new, and ' + lastApplied + ' was applied before it. Give a new migration a number after every applied one. Nothing was applied.')
   }
-  if (fresh.length > 0 || adopted.length > 0) {
+  if (fresh.length > 0) {
     writeDb.exec('BEGIN IMMEDIATE')
     try {
-      for (const [name, hash] of adopted) writeDb.prepare('UPDATE solus_migrations SET hash = ? WHERE name = ?').run(hash, name)
       for (const migration of fresh) {
         try {
           writeDb.exec(migration.sql)
@@ -288,7 +283,6 @@ function toolsFace() {
 
 // ── The backend ──
 
-let protocol = 3
 let operations = {}
 let workflows = {}
 let signals = {}
@@ -426,7 +420,6 @@ function modelsFace(canControl) {
 
 function load(message) {
   network = message.network
-  protocol = message.protocol
   base = { secrets: Object.freeze({ ...message.secrets }), config: Object.freeze({ ...message.config }), filesDir: message.filesDir, blobsDir: path.join(message.appFolder, 'blobs') }
   for (const operation of message.operations) kinds.set(operation.name, operation.kind)
   const applied = openDatabase(path.join(message.appFolder, 'app.sqlite'), message.migrations)
@@ -461,7 +454,7 @@ function sqlSpan(current) {
   send({ type: 'span', call: current.id, kind: 'sql', name: current.sql.count + (current.sql.count === 1 ? ' statement' : ' statements'), startMs: 0, durationMs: current.sql.ms, ok: true, attributes: { 'db.system.name': 'sqlite', 'db.operation.batch.size': current.sql.count } })
 }
 
-/** What an operation's handler gets, by the build's protocol (§6.3). */
+/** What an operation's handler gets (§6.3). */
 function contextFor(kind, caller, current) {
   const db = kind === 'query' ? readDb : writeDb
   const context = {
@@ -469,10 +462,6 @@ function contextFor(kind, caller, current) {
     secrets: base.secrets,
     tools: toolsFace(),
     caller: Object.freeze({ ...caller }),
-  }
-  if (protocol < 3) {
-    context.files = base.filesDir
-    return context
   }
   const canWrite = kind === 'mutation'
   context.config = base.config
@@ -500,7 +489,7 @@ async function call(message) {
       const input = checkedInput(message.name, operation, message.input)
       let value = await operation.handler(contextFor(kind, message.caller, current), input)
       if (value === undefined) value = null
-      if (protocol >= 3 && operation.output && typeof operation.output.safeParse === 'function') {
+      if (operation.output && typeof operation.output.safeParse === 'function') {
         const parsed = operation.output.safeParse(value)
         if (!parsed.success) throw new Error('The operation ' + message.name + ' returned a value that its output schema does not accept: ' + issuesText(parsed.error))
         value = parsed.data

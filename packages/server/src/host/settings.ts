@@ -16,7 +16,6 @@ import {
 } from '@solus/contracts/host-config'
 import type { HostConfig, HostConfigKey, HostConfigPatch, HostConfigSnapshot } from '@solus/contracts/host-config'
 import type { ManagedHostKey } from '@solus/contracts/policy'
-import { withRenamedSolusTools } from '@solus/contracts/agent-tools'
 import { enforce, hostPolicies, hostPolicyStore } from './policy/host-policy-store'
 import { z } from 'zod'
 import { DEFAULT_EXECUTION_PREFERENCES, DEFAULT_TEXT_GENERATION_MODELS, type ExecutionPreferences } from '@solus/contracts/settings'
@@ -32,8 +31,7 @@ const SETTINGS_FILE = join(SOLUS_DIR, 'server-settings.json')
 
 const persistedServerSettingsSchema = z.object({
   tailscaleServe: z.object({ enabled: z.boolean(), port: z.number().int().min(1).max(65535), funnel: z.boolean().optional() }).optional(),
-  remoteAccess: z.union([z.enum(['off', 'private', 'any']), z.boolean()])
-    .transform((value): RemoteAccessMode => value === true ? 'any' : value === false ? 'off' : value).optional(),
+  remoteAccess: z.enum(['off', 'private', 'any']).optional(),
   metricsRetentionDays: z.number().optional(),
   trustLocalNetwork: z.boolean().optional(),
   accountConnection: z.enum(HOST_ACCOUNT_CONNECTIONS).optional(),
@@ -119,22 +117,12 @@ function parsePersistedSettings(text: string): z.infer<typeof persistedServerSet
   return persistedServerSettingsSchema.parse(Object.fromEntries(Object.entries(stored).filter(([name]) => !invalid.has(name))))
 }
 
-const RETIRED_TOOL_NAMES = new Set([
-  'read_automation_run', 'ask_jev', 'read_task_sessions', 'search_external_doc', 'read_external_doc',
-  'read_external_doc_comments', 'write_external_doc_comment', 'create_external_doc',
-  'update_external_doc', 'import_external_doc',
-])
-
 function storedHostConfig(stored: z.infer<typeof persistedServerSettingsSchema>['hostConfig']): HostConfig {
   if (!stored) return DEFAULT_HOST_CONFIG
   const patch: HostConfigPatch = {}
   const dropped: string[] = []
   for (const [key, value] of Object.entries(stored)) {
-    const storedTools = key === 'solusTools' ? z.record(z.string(), z.boolean()).safeParse(value) : null
-    const currentValue = storedTools?.success
-      ? withRenamedSolusTools(Object.fromEntries(Object.entries(storedTools.data).filter(([name]) => !RETIRED_TOOL_NAMES.has(name))))
-      : value
-    const parsed = isHostConfigKey(key) ? HOST_CONFIG_FIELDS[key].patch.safeParse(currentValue) : null
+    const parsed = isHostConfigKey(key) ? HOST_CONFIG_FIELDS[key].patch.safeParse(value) : null
     if (parsed?.success) Object.assign(patch, { [key]: parsed.data })
     else dropped.push(key)
   }
@@ -188,8 +176,7 @@ export function effectivePreviewTunnelEnabled(): boolean {
 }
 
 export function effectiveRemoteAccess(): RemoteAccessMode {
-  const policyValue = hostPolicies().hostSetting('remoteAccess')?.value
-  return policyValue === true ? 'any' : policyValue === false ? 'off' : (policyValue ?? getServerSettings().remoteAccess)
+  return hostPolicies().hostSetting('remoteAccess')?.value ?? getServerSettings().remoteAccess
 }
 
 export function effectiveTrustLocalNetwork(): boolean {

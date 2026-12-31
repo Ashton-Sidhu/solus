@@ -54,7 +54,6 @@ const seatRowSchema = z.object({
 type SeatRow = z.infer<typeof seatRowSchema>
 
 const HOST_LOGIN_ROW_ID = '@host-login'
-const LEGACY_HOST_LOGIN_ROW_ID = 'host-owner'
 
 export function seatKey(seat: Seat): string {
   return seat.kind === 'host-login' ? HOST_LOGIN_ROW_ID : userKey(seat.userId)
@@ -212,9 +211,6 @@ export class SeatManager implements SeatStore {
   private organizationCredentialNote = ''
   constructor(private readonly deps: SeatManagerDeps) {
     deps.db.exec(SCHEMA)
-    allowEverySeatProvider(deps.db)
-    deps.db.prepare('UPDATE OR IGNORE provider_seat SET user_id = ? WHERE user_id = ?').run(HOST_LOGIN_ROW_ID, LEGACY_HOST_LOGIN_ROW_ID)
-    deps.db.prepare('DELETE FROM provider_seat WHERE user_id = ?').run(LEGACY_HOST_LOGIN_ROW_ID)
     this.seatsRoot = deps.seatsRoot ?? `${solusDir()}-seats`
     this.hostClaudeDir = deps.hostClaudeDir ?? hostClaudeDir()
     this.hostCodexHome = deps.hostCodexHome ?? hostCodexHome()
@@ -620,25 +616,6 @@ export class SeatManager implements SeatStore {
   private now(): number {
     return this.deps.now?.() ?? Date.now()
   }
-}
-
-function allowEverySeatProvider(db: DatabaseSync): void {
-  const table = z.object({ sql: z.string() }).nullish().parse(
-    db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'provider_seat'").get(),
-  )
-  if (!table || SEAT_PROVIDERS.every((provider) => table.sql.includes(`'${provider}'`))) return
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    db.exec(SCHEMA.replace('CREATE TABLE IF NOT EXISTS provider_seat (', 'CREATE TABLE provider_seat_next ('))
-    db.exec('INSERT INTO provider_seat_next SELECT user_id, provider, state, method, error, connected_at, last_used_at, updated_at FROM provider_seat')
-    db.exec('DROP TABLE provider_seat')
-    db.exec('ALTER TABLE provider_seat_next RENAME TO provider_seat')
-    db.exec('COMMIT')
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
-  log.info('seat_table_providers_widened', { providers: SEAT_PROVIDERS.length })
 }
 
 export function credentialFiles(provider: SeatProvider): readonly string[] {

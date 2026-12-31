@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { z } from 'zod'
 import { isSameAppShortcutTarget, type AppShortcutTarget, type AppShortcutView } from '@solus/contracts/app-shortcuts'
@@ -151,23 +151,6 @@ export class AppShortcutRecords {
 
 export const APP_SHORTCUT_RECORDS_FILE = 'app-shortcut-records.json'
 
-const SHARED_FILE = 'app-shortcuts.json'
-
 export function openAppShortcutRecords(userDataDirectory: string): AppShortcutRecords {
-  const path = join(userDataDirectory, APP_SHORTCUT_RECORDS_FILE)
-  const sharedPath = join(userDataDirectory, SHARED_FILE)
-  if (!existsSync(path) && holdsRecords(sharedPath)) {
-    try {
-      renameSync(sharedPath, path)
-    } catch {}
-  }
-  return new AppShortcutRecords(path)
-}
-
-function holdsRecords(path: string): boolean {
-  try {
-    return fileSchema.safeParse(JSON.parse(readFileSync(path, 'utf-8'))).success
-  } catch {
-    return false
-  }
+  return new AppShortcutRecords(join(userDataDirectory, APP_SHORTCUT_RECORDS_FILE))
 }

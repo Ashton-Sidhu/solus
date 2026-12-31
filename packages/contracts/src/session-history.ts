@@ -71,7 +71,6 @@ export interface SessionHistoryPageRequest {
   provider: AgentId
   turnLimit: number
   before?: string
-  throughEntryId?: string
   find?: HistoryFindRequest
   deferArtifactHtml?: boolean
   deferArtifactUpdates?: boolean
@@ -98,7 +97,6 @@ export const sessionHistoryPageRequestBaseSchema = z.object({
   turnItems: z.boolean().optional(),
   compactTurns: z.boolean().optional(),
   workKeys: z.array(historyBlockHashSchema).min(1).max(128).optional(),
-  throughEntryId: z.string().min(1).max(16384).optional(),
   find: historyFindRequestSchema.optional(),
   knownHistoryBlocks: z.array(historyBlockHashSchema).max(128).optional(),
 })

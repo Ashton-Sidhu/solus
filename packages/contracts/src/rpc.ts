@@ -201,7 +201,6 @@ export const RPC_INVOKE_METHODS = [
   'codeIntelInstall',
   'codeIntelReindex',
 
-  'sessionDirectoryOpen',
   'sessionShellOpen',
   'projectList',
   'projectSave',

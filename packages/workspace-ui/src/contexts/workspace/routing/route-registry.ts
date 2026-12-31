@@ -286,9 +286,8 @@ export const ROUTES: RouteTable = {
       const [tab, ...cwd] = s.split('/')
       let settingsTab: SettingsTab | undefined
       if (tab) {
-        const named = tab === 'projects' ? 'providers' : tab
-        if (!isSettingsTab(named)) return null
-        settingsTab = named
+        if (!isSettingsTab(tab)) return null
+        settingsTab = tab
       }
       const rest = optional(cwd.join('/'))
       if (settingsTab === 'webhooks') return rest ? { tab: settingsTab, webhooks: rest } : { tab: settingsTab }
@@ -394,7 +393,6 @@ export const ROUTES: RouteTable = {
       if (view === 'manage') {
         params.view = 'manage'
         if (section && isAppManageSection(section)) params.section = section
-        else if (section === 'source') params.section = 'overview'
       } else if (view === 'at' && section) {
         try { params.route = decodeURIComponent(section) } catch { return params }
       }

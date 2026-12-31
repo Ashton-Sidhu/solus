@@ -68,7 +68,7 @@ export class AppIntegrationCalls {
   async call(app: AppRecord, version: AppVersionRecord, slug: string, toolName: string, input: CallInput, caller: AppAuthority | null): Promise<StoredValue> {
     if (!version.descriptor.integrations.includes(slug)) throw new Error(`This app does not name the integration ${slug}. Add it to \`integrations\` in the app declaration.`)
     const isAppConnection = version.descriptor.appIntegrations.includes(slug)
-    if (!isAppConnection && !caller && version.descriptor.solusApp >= 4) {
+    if (!isAppConnection && !caller) {
       throw new Error(`The integration ${slug} is a user connection, and this call has no person. Name it in \`appIntegrations\` in the app declaration to use the owner's connection.`)
     }
     const authority = isAppConnection ? null : caller

@@ -166,6 +166,7 @@ export type SolusToolPreferences = Partial<Record<ConfigurableSolusToolName, boo
 
 export const CONFIGURABLE_SOLUS_TOOL_NAMES = SOLUS_TOOL_GROUPS.flatMap((group) => [...group.tools])
 
+// Saved transcripts hold calls under these earlier names.
 const SOLUS_TOOL_CALL_ALIASES = new Map<string, ConfigurableSolusToolName>([
   ['read_config', 'solus_config_read'],
   ['update_config', 'solus_config_update'],
@@ -203,10 +204,6 @@ const SOLUS_TOOL_CALL_ALIASES = new Map<string, ConfigurableSolusToolName>([
   ['remove_host', 'solus_host_remove'],
   ['delete_host', 'solus_host_delete'],
 ])
-
-export function solusToolCallName(name: string): string {
-  return SOLUS_TOOL_CALL_ALIASES.get(name) ?? name
-}
 
 const RENAMED_SOLUS_TOOLS = {
   ...Object.fromEntries(SOLUS_TOOL_CALL_ALIASES),
@@ -254,20 +251,6 @@ const RENAMED_SOLUS_TOOLS = {
   pull_request_artifact_publish: 'pull_request_update',
   pull_request_artifact_delete: 'pull_request_update',
 } satisfies Readonly<Record<string, ConfigurableSolusToolName>>
-
-const renamedSwitches = new Map<string, ConfigurableSolusToolName>(Object.entries(RENAMED_SOLUS_TOOLS))
-
-export function withRenamedSolusTools(switches: Readonly<Record<string, boolean>>) {
-  const next: Record<string, boolean> = {}
-  for (const [name, enabled] of Object.entries(switches)) {
-    if (!renamedSwitches.has(name)) next[name] = enabled
-  }
-  for (const [name, enabled] of Object.entries(switches)) {
-    const renamed = renamedSwitches.get(name)
-    if (renamed) next[renamed] = (next[renamed] ?? true) && enabled
-  }
-  return next
-}
 
 // Short forms share their underlying session switches, including managed policies.
 export function sessionToolSwitch(name: string): string {

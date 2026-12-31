@@ -24,7 +24,7 @@ export function hostLockNote(policies: HostPolicies, key: ManagedHostKey): Manag
 
 export function pairingLockNote(policies: HostPolicies): ManagedSettingNote | undefined {
   const lock = policies.hostSettingLock('remoteAccess', 'Pairing')
-  return lock && (lock.value === false || lock.value === 'off') ? { lockedEverywhere: true, lines: [lock.message] } : undefined
+  return lock?.value === 'off' ? { lockedEverywhere: true, lines: [lock.message] } : undefined
 }
 
 export function solusToolsLock(policies: HostPolicies): { message: string; lockedTools: ReadonlySet<string> } | undefined {

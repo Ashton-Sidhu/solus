@@ -136,7 +136,6 @@ export type IssueMoveTarget =
 export const ISSUE_COMMENT_AUDIENCES = ['internal', 'public'] as const
 export type IssueCommentAudience = typeof ISSUE_COMMENT_AUDIENCES[number]
 export type IssueCommentInput =
-  | string
   | { body: string; audience: IssueCommentAudience }
   | { draft: { body: string; audience?: IssueCommentAudience } }
 

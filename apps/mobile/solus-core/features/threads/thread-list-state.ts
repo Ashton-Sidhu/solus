@@ -176,12 +176,11 @@ export class ThreadListState {
     this.changes.notify();
   }
 
-  async loadPins(hostId: string, opening?: Promise<readonly PinnedSession[] | undefined>): Promise<readonly PinnedSession[]> {
+  async loadPins(hostId: string): Promise<readonly PinnedSession[]> {
     const connection = this.requireConnection(hostId);
     const request = (this.pinRequests.get(hostId) ?? 0) + 1;
     this.pinRequests.set(hostId, request);
-    const pins = opening ? await opening : await connection.api.pinnedSessionsList();
-    if (!pins) return [];
+    const pins = await connection.api.pinnedSessionsList();
     if (this.connectionFor(hostId) !== connection || this.pinRequests.get(hostId) !== request) return pins;
     this.restorePins(hostId, pins);
     return pins;

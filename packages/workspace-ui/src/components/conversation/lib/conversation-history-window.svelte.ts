@@ -29,13 +29,12 @@ export class ConversationHistoryWindow {
   }
 
   async jump(session: Session, target: Extract<HistoryFindRequest, { kind: 'jump' }>['target'],
-    read: ReadHistory, wanted: () => boolean): Promise<'loaded' | 'missing' | 'unsupported' | 'stale'> {
+    read: ReadHistory, wanted: () => boolean): Promise<'loaded' | 'missing' | 'stale'> {
     const sequence = ++this.readSequence
     this.loading = null
     this.error = null
     const result = await read({ kind: 'jump', target })
     if (!result || sequence !== this.readSequence || !wanted() || session.historyCursor !== result.before) return 'stale'
-    if (result.page.findWindow === undefined) return 'unsupported'
     if (!result.page.findWindow || !result.transcript || !result.rows) return 'missing'
     this.window = {
       sessionId: session.id, before: result.before, firstRecentMessage: session.messages[0],

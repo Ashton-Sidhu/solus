@@ -55,7 +55,6 @@ export class HostOrganizations {
   private inFlight: Promise<void> | null = null
   private stopped = false
   private readonly listeners = new Set<(standing: HostStanding | null) => void>()
-  private readonly refreshedListeners = new Set<() => void>()
 
   constructor(private readonly deps: HostOrganizationsDeps) {
     this.loadCache()
@@ -83,11 +82,6 @@ export class HostOrganizations {
 
   owner(): HostOwnerIdentity | null {
     return this.standing?.owner ?? null
-  }
-
-  onRefreshed(listener: () => void): () => void {
-    this.refreshedListeners.add(listener)
-    return () => { this.refreshedListeners.delete(listener) }
   }
 
   onChanged(listener: (standing: HostStanding | null) => void): () => void {
@@ -143,7 +137,6 @@ export class HostOrganizations {
     this.setStanding({ ...answer.value, refreshedAt: Date.now() })
     this.saveCache()
     this.nextReadAt = this.now() + FRESH_MS
-    for (const listener of this.refreshedListeners) listener()
   }
 
   private now(): number {

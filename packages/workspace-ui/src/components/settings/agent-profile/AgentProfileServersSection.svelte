@@ -28,7 +28,7 @@
   let { integrations, probeHostId, hostLabel }: Props = $props();
 
   const hostState = $derived(probeHostId ? mcpStore.integrations.states.get(probeHostId) : undefined);
-  const showsStatus = $derived(!!hostState && !hostState.isUnsupported && !hostState.error);
+  const showsStatus = $derived(!!hostState && !hostState.error);
   const isHostOffline = $derived(!!hostState?.isDisconnected);
   let connectRequest = $state<ConnectRequest | null>(null);
   let connectCatalog: McpCatalog | null = null;

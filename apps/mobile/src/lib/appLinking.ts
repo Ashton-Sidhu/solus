@@ -5,13 +5,9 @@ export function shouldHandleAppLink(url: string): boolean {
   return (
     !route.includes("://expo-development-client") &&
     !route.includes("://expo-sharing") &&
-    !/^solus(-dev|-preview)?:\/*$/.test(url) &&
-    !CLOUD_ONLY_LINK_PATH.test(route)
+    !/^solus(-dev|-preview)?:\/*$/.test(url)
   );
 }
-
-const CLOUD_ONLY_LINK_PATH =
-  /^[a-z][\w+.-]*:\/*(?:[^/]*\/--\/)?settings\/(?:auth|waitlist)\/*$/i;
 
 export function restoreDraftLinkState(
   state: PartialState<NavigationState> | undefined,

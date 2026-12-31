@@ -14,9 +14,7 @@ export const declaredNameSchema = z.string().min(1).max(64).regex(/^[A-Za-z][A-Z
 
 export const appSignalNameSchema = z.string().min(1).max(64).regex(/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/)
 
-export const APP_PROTOCOLS = [2, 3, 4] as const
-export type AppProtocol = (typeof APP_PROTOCOLS)[number]
-export const APP_PROTOCOL: AppProtocol = 4
+export const APP_PROTOCOL = 4
 
 export function appSlugOf(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/, '')
@@ -270,7 +268,7 @@ function repeatedName(entries: readonly Named[]): string | null {
 }
 
 export const appDescriptorSchema = z.object({
-  solusApp: z.union([z.literal(2), z.literal(3), z.literal(4)]),
+  solusApp: z.literal(APP_PROTOCOL),
   name: z.string().trim().min(1).max(80),
   description: z.string().max(500).default(''),
   instructions: z.string().max(8000).default(''),
@@ -456,7 +454,6 @@ export interface AppVersionView {
   operationCount: number
   hasUi: boolean
   revision: string
-  protocol: number
   buildMs: number | null
   activations: AppVersionActivation[]
 }

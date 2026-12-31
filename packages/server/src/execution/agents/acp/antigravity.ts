@@ -262,7 +262,6 @@ export const antigravityAgent: AcpAgent = {
     const selected = !base.user && binary === ANTIGRAVITY_COMMAND ? await resolveHostAntigravity() : null
     const run = launchedProcess({ ...base, env }, selected ?? binary, args)
     const connectionKey = createHash('sha256').update(JSON.stringify({ profile, file: run.file, args: run.args, auth: auth.method, key: auth.apiKey ?? null, gcp: [auth.gcpProject, auth.gcpLocation] })).digest('hex')
-    const tempRoot = base.user ? null : join(profile, ANTIGRAVITY_APP_DATA_DIR, 'tmp')
     return {
       file: run.file,
       args: [...run.args, ...directories.flatMap((path) => ['--add-dir', path])],
@@ -270,7 +269,6 @@ export const antigravityAgent: AcpAgent = {
       connectionKey,
       workspaceKey: JSON.stringify([cwd, directories]),
       authMethod: auth.method,
-      tempRoot,
       place: profile,
       waitForMcp: (startedAt, signal) => waitForAntigravityMcp(profile, startedAt, signal),
     }

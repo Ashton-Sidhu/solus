@@ -141,9 +141,6 @@ export function registerBrowserHandlers(
 
   server.register('browserOpen', async (args) => {
     const [request] = args
-    if (request.target.kind === 'device') {
-      throw new Error('Simulators and emulators open in the Devices pane. Use deviceOpen, or device_open for agents.')
-    }
     if (request.target.kind === 'url' && !request.target.url.trim()) {
       throw new Error('browserOpen requires a URL')
     }

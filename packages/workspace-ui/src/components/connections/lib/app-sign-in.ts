@@ -70,7 +70,6 @@ export function appSignInDoneText(appName: string, decision: AppSignInDecision):
 }
 
 export function appSignInErrorText(message: string, phase: 'read' | AppSignInDecision): string {
-  if (/unknown method/i.test(message)) return 'This host cannot approve sign-ins in Solus. Use a pairing code on the sign-in page.'
   if (/expired/i.test(message)) return 'This sign-in expired. Start the sign-in in the app again.'
   if (/already|decided/i.test(message)) return 'This sign-in was already approved or denied.'
   if (/not allowed|forbidden|permission/i.test(message)) return 'You cannot approve app sign-ins on this host.'

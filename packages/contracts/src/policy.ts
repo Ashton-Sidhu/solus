@@ -3,7 +3,7 @@
 
 
 import { z } from 'zod'
-import { CONFIGURABLE_SOLUS_TOOL_NAMES, withRenamedSolusTools } from './agent-tools'
+import { CONFIGURABLE_SOLUS_TOOL_NAMES } from './agent-tools'
 import { serviceIdSchema } from './services'
 import { PERSONAL_SETTING_SCHEMAS, permissionModeSchema } from './settings'
 import { AGENT_LABELS, agentIdSchema, type AgentId, type PermissionMode } from './types'
@@ -62,7 +62,7 @@ export const managedSessionSettingsSchema = z.object({
   reviewAgent: PERSONAL_SETTING_SCHEMAS.reviewAgent,
   reviewModel: PERSONAL_SETTING_SCHEMAS.reviewModel,
   reviewGuideInstructions: PERSONAL_SETTING_SCHEMAS.reviewGuideInstructions,
-} satisfies { [K in ManagedSessionSettingKey]: (typeof PERSONAL_SETTING_SCHEMAS)[K] }).partial().strict().extend({ modelRouting: z.unknown().optional() }).transform(({ modelRouting: _removed, ...settings }) => settings)
+} satisfies { [K in ManagedSessionSettingKey]: (typeof PERSONAL_SETTING_SCHEMAS)[K] }).partial().strict()
 export type ManagedSessionSettings = z.output<typeof managedSessionSettingsSchema>
 
 const httpsUrlSchema = z.string().trim().refine((value) => /^https:\/\/[^\s/]+/.test(value), 'must be an https URL')
@@ -83,7 +83,7 @@ export const managedHostSettingsSchema = z.object({
   sessionRepositoryRetentionDays: z.number().int().min(1).max(3650),
   otel: otelPolicySchema,
   analyticsEnabled: z.boolean(),
-  remoteAccess: z.union([z.enum(['off', 'private', 'any']), z.boolean()]),
+  remoteAccess: z.enum(['off', 'private', 'any']),
   trustLocalNetwork: z.boolean(),
   cloudTunnel: z.boolean(),
   previewTunnelEnabled: z.boolean(),
@@ -177,7 +177,7 @@ function crossKeyIssues(document: z.output<typeof policyDocumentFields>, kind: P
   if (kind === 'organization' && document.host) issues.push({ path: ['host'], message: 'An organization policy cannot hold host settings. Put them in a host policy.' })
   const mode = document.sessions?.settings?.defaultPermissionMode
   if (mode && isPermissionModeAbove(mode, document.sessions?.limits?.maxPermissionMode)) issues.push({ path: ['sessions', 'settings', 'defaultPermissionMode'], message: 'The default mode cannot be above maxPermissionMode.' })
-  if ((document.host?.remoteAccess === false || document.host?.remoteAccess === 'off') && document.host.trustLocalNetwork === true) issues.push({ path: ['host', 'trustLocalNetwork'], message: 'trustLocalNetwork cannot be true when remoteAccess is off.' })
+  if (document.host?.remoteAccess === 'off' && document.host.trustLocalNetwork === true) issues.push({ path: ['host', 'trustLocalNetwork'], message: 'trustLocalNetwork cannot be true when remoteAccess is off.' })
   return [...issues, ...lockedModelIssues(document)]
 }
 
@@ -185,15 +185,10 @@ export type PolicyDocument = z.output<typeof policyDocumentFields>
 
 export type PolicyValidation = { ok: true; document: PolicyDocument } | { ok: false; issues: string[] }
 
-const documentWithToolSwitches = z.looseObject({ host: z.looseObject({ solusTools: z.record(z.string(), z.boolean()) }) })
-
 export function policyDocumentSchema(kind: PolicyKind) {
-  return z.preprocess((sent) => {
-    const { success, data } = documentWithToolSwitches.safeParse(sent)
-    return success ? { ...data, host: { ...data.host, solusTools: withRenamedSolusTools(data.host.solusTools) } } : sent
-  }, policyDocumentFields.superRefine((document, ctx) => {
+  return policyDocumentFields.superRefine((document, ctx) => {
     for (const issue of crossKeyIssues(document, kind)) ctx.addIssue({ code: 'custom', ...issue })
-  }))
+  })
 }
 
 export function policyValidation(parsed: z.ZodSafeParseResult<PolicyDocument>): PolicyValidation {

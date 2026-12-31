@@ -43,7 +43,6 @@ export interface ReviewGuideRequestOptions {
   instructions?: string
   reportSessionLifecycle?: boolean
   target?: ReviewGuideTarget
-  scope?: 'branch'
 }
 
 export type ReviewCommandMode = 'working-tree' | 'session' | 'branch' | 'pr'

@@ -390,10 +390,6 @@ const PERSONAL_SETTINGS: readonly ApplySetting[] = [
   personalSetting('review', 'savedLenses', copyLabel('review.review-lenses'), ['savedLenses']),
 ]
 
-function providerValue(copy: PlaceCopy): ProviderInstancesSnapshot | undefined {
-  return copy.providers?.configurationVersion === 2 ? copy.providers : undefined
-}
-
 function instanceName(copy: PlaceCopy, instanceId: string): string {
   return copy.providers?.instances.find((instance) => instance.id === instanceId)?.displayName ?? instanceId
 }
@@ -412,7 +408,7 @@ const PROVIDER_SETTINGS: readonly ApplySetting[] = [
     page: 'providers',
     label: copyLabel('providers.status-check-interval'),
     parts: ['providers'],
-    read: (copy) => providerValue(copy)?.healthCheckSeconds,
+    read: (copy) => copy.providers?.healthCheckSeconds,
     text: (seconds) => seconds === 0 ? 'Off' : `${seconds} seconds`,
     change: (healthCheckSeconds, change) => { change.providers.push((snapshot) => ({ kind: 'advanced', healthCheckSeconds, idleCompaction: snapshot.idleCompaction })) },
   }),
@@ -421,7 +417,7 @@ const PROVIDER_SETTINGS: readonly ApplySetting[] = [
     page: 'providers',
     label: copyLabel('providers.default-idle-compaction'),
     parts: ['providers'],
-    read: (copy) => providerValue(copy)?.idleCompaction,
+    read: (copy) => copy.providers?.idleCompaction,
     text: (mode) => mode === 'off' ? 'Never' : 'Ask on return',
     change: (idleCompaction, change) => { change.providers.push((snapshot) => ({ kind: 'advanced', healthCheckSeconds: snapshot.healthCheckSeconds, idleCompaction })) },
   }),
@@ -430,7 +426,7 @@ const PROVIDER_SETTINGS: readonly ApplySetting[] = [
     page: 'providers',
     label: `${AGENT_LABELS[provider]} instance for new sessions`,
     parts: ['providers'],
-    read: (copy) => providerValue(copy)?.selected[provider],
+    read: (copy) => copy.providers?.selected[provider],
     text: (instanceId, copy) => instanceName(copy, instanceId),
     issue: (instanceId, _current, to, _place, _guard, from) => hasInstance(to, instanceId) ? null : missingInstance(instanceName(from, instanceId)),
     change: (instanceId, change) => { change.providers.push(() => ({ kind: 'select', instanceId })) },
@@ -469,7 +465,7 @@ function projectProviderSetting<V extends string | boolean>(
     label,
     parts: ['providers'],
     read: (copy, place) => {
-      const snapshot = providerValue(copy)
+      const snapshot = copy.providers
       return snapshot && place.path ? read(providerProjectOverride(snapshot.projects, place.path)) ?? null : undefined
     },
     text: (value, copy) => value === null ? 'Host setting' : text(value, copy),
@@ -482,7 +478,7 @@ function projectProviderSetting<V extends string | boolean>(
 }
 
 function projectProviderSettings(source: PlaceCopy): ApplySetting[] {
-  const snapshot = providerValue(source)
+  const snapshot = source.providers
   if (!snapshot) return []
   return [
     ...INSTANCE_PROVIDERS.filter((provider) => snapshot.instances.some((instance) => instance.provider === provider)).map((provider: InstanceProvider) =>

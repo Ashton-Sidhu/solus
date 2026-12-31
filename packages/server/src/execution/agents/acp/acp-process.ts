@@ -1,7 +1,4 @@
 import { spawn as nodeSpawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { readdirSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
-import { join } from 'node:path'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
 import { launchedProcess, memberUserOfCommand, type ProcessUser } from '../../../cli-env'
@@ -9,7 +6,6 @@ import { endWindowsTreeAfterExit, startOwned } from '../../../platform/process-t
 
 const log = createLogger('AcpBackend', 'acp-process.ts')
 
-const TEMP_PREFIX = 'run-'
 const STOP_GRACE_MS = 2_000
 
 export type SpawnAgent = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => ChildProcess
@@ -21,22 +17,6 @@ export const defaultSpawn: SpawnAgent = (file, args, options) => startOwned(() =
   detached: process.platform !== 'win32',
   windowsHide: true,
 }))
-
-function removeTemp(folder: string): void {
-  void rm(folder, { recursive: true, force: true }).catch((error: Error) => log.warn('acp_temp_remove_failed', { folder, error: error.message }))
-}
-
-export function sweepLeftoverTemp(root: string, sweptRoots: Set<string>): void {
-  if (sweptRoots.has(root)) return
-  sweptRoots.add(root)
-  let entries: string[]
-  try {
-    entries = readdirSync(root)
-  } catch {
-    return
-  }
-  for (const entry of entries) if (entry.startsWith(TEMP_PREFIX)) removeTemp(join(root, entry))
-}
 
 export function stderrSummary(lines: string[]): string {
   const tail = lines.slice(-3).join('\n').trim()

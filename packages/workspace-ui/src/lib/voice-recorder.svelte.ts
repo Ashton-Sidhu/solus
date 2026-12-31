@@ -47,18 +47,6 @@ const devVoiceSessionStats: DevVoiceSessionStats = {
   totalListeningMs: 0,
 }
 
-type LegacyGetUserMedia = (
-  constraints: MediaStreamConstraints,
-  onSuccess: (stream: MediaStream) => void,
-  onError: (error: DOMException) => void,
-) => void
-
-type LegacyNavigator = Navigator & {
-  getUserMedia?: LegacyGetUserMedia
-  webkitGetUserMedia?: LegacyGetUserMedia
-  mozGetUserMedia?: LegacyGetUserMedia
-}
-
 export type VoiceState = 'idle' | 'recording' | 'transcribing'
 export type VoiceErrorKind = 'transient' | 'permission' | 'hardware' | 'unsupported' | null
 
@@ -539,35 +527,13 @@ async function requestMicrophoneStream(): Promise<MediaStream> {
   const unsupportedMessage = microphoneUnsupportedMessage()
   if (unsupportedMessage) throw new MicrophoneUnsupportedError(unsupportedMessage)
 
-  const modernGetUserMedia =
-    navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices)
-  if (modernGetUserMedia) {
-    return modernGetUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    })
-  }
-
-  const legacyNavigator = navigatorWithLegacyMedia()
-  const legacyGetUserMedia =
-    legacyNavigator.getUserMedia ??
-    legacyNavigator.webkitGetUserMedia ??
-    legacyNavigator.mozGetUserMedia
-  if (!legacyGetUserMedia) {
-    throw new Error('Microphone input is not supported in this browser.')
-  }
-
-  return new Promise((resolve, reject) => {
-    legacyGetUserMedia.call(
-      legacyNavigator,
-      { audio: true },
-      resolve,
-      reject,
-    )
+  return navigator.mediaDevices.getUserMedia({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
   })
 }
 
@@ -579,13 +545,7 @@ function microphoneUnsupportedMessage(): string | null {
     return 'Microphone access requires a secure connection. Open Solus over HTTPS or localhost.'
   }
 
-  const legacyNavigator = navigatorWithLegacyMedia()
-  const hasGetUserMedia =
-    !!navigator.mediaDevices?.getUserMedia ||
-    !!legacyNavigator.getUserMedia ||
-    !!legacyNavigator.webkitGetUserMedia ||
-    !!legacyNavigator.mozGetUserMedia
-  if (!hasGetUserMedia) {
+  if (!navigator.mediaDevices?.getUserMedia) {
     return 'Microphone input is not supported in this browser.'
   }
   return null
@@ -593,10 +553,6 @@ function microphoneUnsupportedMessage(): string | null {
 
 function supportsBatchTranscription(): boolean {
   return !!transcriptionHostApi()?.transcribeAudio && 'AudioWorkletNode' in globalThis
-}
-
-function navigatorWithLegacyMedia(): LegacyNavigator {
-  return navigator as LegacyNavigator
 }
 
 class MicrophoneUnsupportedError extends Error {

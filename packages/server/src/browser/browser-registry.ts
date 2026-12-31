@@ -1546,7 +1546,6 @@ function sameViewport(current: BrowserViewport, next: BrowserViewport): boolean 
 }
 
 function labelFor(request: BrowserOpenRequest): string {
-  if (request.target.kind === 'device') return request.target.deviceId
   if (request.target.branch) return request.target.branch
   try {
     const url = new URL(request.target.url)

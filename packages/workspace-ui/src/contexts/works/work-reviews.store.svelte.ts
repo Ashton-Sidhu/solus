@@ -9,10 +9,6 @@ import type {
   WorkReviewStateEntry,
 } from '@solus/contracts/work-review'
 
-function isUnsupported(message: string): boolean {
-  return /Unknown method|Unknown RPC|not registered/i.test(message)
-}
-
 function messageOf(error: Error | string): string {
   return error instanceof Error ? error.message : error
 }
@@ -65,7 +61,7 @@ export class WorkReviewsStore {
       return review
     } catch (error) {
       const message = messageOf(error instanceof Error ? error : String(error))
-      if (this.tokens.get(workId) === token && !isUnsupported(message)) this.errors.set(workId, message)
+      if (this.tokens.get(workId) === token) this.errors.set(workId, message)
       return null
     }
   }
@@ -88,7 +84,7 @@ export class WorkReviewsStore {
       }
     } catch (error) {
       const message = messageOf(error instanceof Error ? error : String(error))
-      if (!isUnsupported(message)) console.warn('[work-reviews] host load failed', serverId, message)
+      console.warn('[work-reviews] host load failed', serverId, message)
     }
   }
 

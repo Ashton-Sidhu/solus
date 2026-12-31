@@ -37,7 +37,7 @@ import { emitSessionTasksChanged } from '../../data/tasks/task-sessions'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import { artifactLayoutStore, versionLayoutId } from '../../data/works/artifact-layout'
 import { replyVisualLayout } from '../../data/works/reply-visuals'
-import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
+import { readHistoryThroughPrompt } from '../../data/sessions/history-through-prompt'
 import { readHistoryFind } from '../../data/sessions/history-find'
 import { projectSessionHistory, serializedBytes, withExchangeProgress } from '../../data/sessions/result-projection'
 import { storePromptImages } from '../../data/assets/transcript-images'
@@ -51,7 +51,7 @@ const MAX_REPLY_VISUAL_BYTES = 2 * 1024 * 1024
 // Matches the page that clients open and the host prewarms, so it is usually cached.
 const NEWEST_PAGE_TURNS = 10
 
-type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'find'>
+type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'openSession' | 'find'>
 
 function projectHostPage(source: ProviderHistoryPage, profile: { promptImagesMs: number; projectionMs: number }): ProviderHistoryPage & { messages: WireSessionLoadMessage[] } {
   const startedAt = performance.now()
@@ -190,7 +190,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   })
 
   const openSessionBesidePage = (request: OpeningRequest, handlerCtx: HandlerCtx) => {
-    if (!request.openSession || request.before || request.throughEntryId || request.find) return null
+    if (!request.openSession || request.before || request.find) return null
     const { sessionId } = request
     const description = server.handle('describeSession', [sessionId], handlerCtx)
     const watchedAt = Date.now()
@@ -250,7 +250,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
       if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
       if (find?.kind === 'window' && find.page.messages.length === 0) return { messages: [], before: null, findWindow: find.window }
-      const source = find?.page ?? await readHistoryThroughEntry(read, cursor.before, request.throughEntryId, request.compactTurns)
+      const source = find?.page ?? await readHistoryThroughPrompt(read, cursor.before, request.compactTurns)
       const until = find?.until ?? cursor.at
       const withRunningTurn = (page: SessionHistoryPage): SessionHistoryPage => runningTurnStartedAt === undefined ? page : { ...page, runningTurnStartedAt }
       const historyReadyAt = performance.now()

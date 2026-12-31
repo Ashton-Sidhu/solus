@@ -83,7 +83,7 @@
       <span class="truncate text-chrome-dense font-medium text-muted-foreground">{hostLabel}</span>
       {#if found.loading && !isOffline}
         <LoaderCircle size={14} class="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden="true" /><span class="sr-only">Reading its config files</span>
-      {:else if !found.error && !found.isUnsupported}
+      {:else if !found.error}
         <span class="shrink-0 text-chrome-dense leading-5 tabular-nums text-muted-foreground">{rows.length} {rows.length === 1 ? "entry" : "entries"}</span>
       {/if}
       <ChevronRight size={16} class="ml-auto shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none {isOpen ? 'rotate-90' : ''}" aria-hidden="true" />
@@ -95,8 +95,6 @@
         <p class="py-5 text-center text-workspace-chrome text-muted-foreground">Its servers show when the connection returns.</p>
       {:else if found.loading}
         <ul aria-busy="true" aria-label="Servers found on {hostLabel}">{@render placeholderRows(2)}</ul>
-      {:else if found.isUnsupported}
-        <p class="py-5 text-center text-workspace-chrome text-muted-foreground">{hostLabel} is older than this view. Update Solus on it to find its MCP servers.</p>
       {:else if found.error}
         <p role="alert" class="py-4 text-workspace-chrome text-(--solus-status-error)">{found.error}</p>
       {:else}

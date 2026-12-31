@@ -1,7 +1,7 @@
-import type { SessionDirectoryPage } from '@solus/contracts/host-api'
 import { isLiveProject } from '@solus/client-core/projects'
 import { usesWindowFilter, visibleInWindow } from '@solus/client-core/organization-filter'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
+import type { Project } from '@solus/contracts/projects'
 import type { PinnedSession, FolderEntry, SessionRecord } from '@solus/contracts/types'
 import { Listeners } from '../../lib/listeners'
 import type { HostRegistry } from '../hosts/host-registry'
@@ -31,8 +31,14 @@ export type HostThreadsState =
   | { kind: 'loaded'; value: HostThreads }
   | { kind: 'error'; message: string; previous: HostThreads | null }
 
+interface OpeningFacts {
+  readonly pins: PinnedSession[]
+  readonly projects: Project[] | null
+  readonly automations: { id: string; name: string }[]
+}
+
 export interface HostThreads {
-  readonly opening?: Pick<SessionDirectoryPage, 'pins' | 'projects' | 'automations'>
+  readonly opening?: OpeningFacts
   readonly revision?: string
   readonly threads: readonly SolusThreadShell[]
   readonly unlisted?: readonly SolusThreadShell[]
@@ -80,7 +86,7 @@ export class ThreadDirectory {
   readonly changes = new Listeners()
   private readonly hosts = new Map<string, HostThreadsState>()
   private readonly openingByHost = new Map<string, {
-    projects: Map<string, NonNullable<SessionDirectoryPage['projects']>[number]>
+    projects: Map<string, Project>
     automations: Map<string, string>
   }>()
 

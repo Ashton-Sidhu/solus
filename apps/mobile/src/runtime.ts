@@ -3,7 +3,6 @@ import { flushComposerDrafts, followComposerDraftScope } from "./features/thread
 import { AppState } from "react-native";
 import { useSyncExternalStore } from "react";
 import type { PresumedHost } from "@solus-mobile/features/threads/thread-directory";
-import { readsSessionShell } from "@solus-mobile/features/threads/session-shell";
 import { SolusApp } from "@solus-mobile/app/solus-app";
 import { holdLaunchSplashForHomeRows } from "./features/home/home-launch-splash";
 import { keepStartTrace, markStart, START_TRACE_KEY } from "@solus-mobile/lib/start-trace";
@@ -36,7 +35,6 @@ export function useSolusShellCachesRead(hostId?: string) {
   );
 }
 let loadError: string | null = null;
-const HOST_NEEDS_UPDATE = "Update Solus on this host to see its sessions.";
 const listeners = new Set<() => void>();
 function changed() {
   for (const listener of [...listeners]) listener();
@@ -123,33 +121,21 @@ export function startSolus(onSettled: (error: string | null) => void) {
       const connection = solus.connections.connection(host.id);
       if (!connection) continue;
       let generation: number | undefined;
-      let disposed = false;
-      let followsShell: boolean | undefined;
-      const startList = (hasShell: boolean) => {
-        nearby.onHostReady();
-        if (followsShell === hasShell) return;
-        followsShell = hasShell;
-        if (hasShell) solus.shells.follow(host.id, solus.connections.nameOf(host.id) ?? host.label);
-        else solus.shells.stop(host.id);
-        if (!hasShell) solus.threads.shellFailed(host.id, HOST_NEEDS_UPDATE);
-      };
+      let followsShell = false;
       const ready = () => {
         const state = solus.connections.state(host.id);
         if (followsShell) solus.shells.sync(host.id);
         if (state?.readiness === "ready" && state.sessionGeneration !== generation) {
           generation = state.sessionGeneration;
           markStart("host_ready");
-          const decided = generation;
-          const hasShell = solus.shells.snapshotOf(host.id) !== null
-            ? true
-            : readsSessionShell(connection.facts);
-          if (!(hasShell instanceof Promise)) startList(hasShell);
-          else void hasShell.then((read) => { if (!disposed && generation === decided) startList(read); });
+          nearby.onHostReady();
+          if (followsShell) return;
+          followsShell = true;
+          solus.shells.follow(host.id, solus.connections.nameOf(host.id) ?? host.label);
         }
       };
       const stopReady = solus.connections.changes.subscribe(ready);
       hosts.set(host.id, () => {
-        disposed = true;
         if (followsShell) solus.shells.stop(host.id);
         solus.historyPrefetch.warmer.cancel(host.id);
         stopReady();

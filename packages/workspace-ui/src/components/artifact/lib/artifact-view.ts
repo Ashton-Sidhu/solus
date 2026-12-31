@@ -11,7 +11,7 @@ const REPORTED_WIDTH_LIMIT = 4;
 type ReportedSize = [width: number, height: number];
 const reportedHeightsSchema = z.array(z.tuple([
   z.string(),
-  z.union([z.array(z.tuple([z.number(), z.number()])).min(1), z.number().transform((height): ReportedSize[] => [[0, height]])]),
+  z.array(z.tuple([z.number(), z.number()])).min(1),
 ]));
 let reportedHeights: Map<string, ReportedSize[]> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;

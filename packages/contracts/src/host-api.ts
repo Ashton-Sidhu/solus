@@ -241,22 +241,9 @@ export interface LocalConnectionInfo {
   hostId: string
 }
 
-export interface SessionDirectoryPage {
-  revision?: string
-  records: SessionRecord[]
-  pinnedRecords: SessionRecord[]
-  nextCursor: string | null
-  indexing: boolean
-  folders: FolderEntry[]
-  projects: Project[] | null
-  pins: PinnedSession[]
-  attention: AttentionEntry[]
-  automations: { id: string; name: string }[]
-}
 
 
 export interface SolusAPI {
-  sessionDirectoryOpen(): Promise<SessionDirectoryPage | { error: { status: number; code: string; message: string; retryAfter?: number } }>
   sessionShellOpen(request: import('./session-shell').SessionShellOpenRequest): Promise<import('./session-shell').SessionShellOpenResult>
   start(): Promise<StartInfo>
   serverGetCapabilities(): Promise<HostCapabilities>
@@ -779,9 +766,9 @@ export interface SolusAPI {
   getReviewContext(ctx: IpcContext): Promise<ReviewContext | null>
   generateGuide(ctx: IpcContext, opts?: ReviewGuideRequestOptions): Promise<{ key: string; guide: ReviewGuide; persisted: boolean; outdated?: boolean } | null>
   requestReviewGuide(ctx: IpcContext, opts?: ReviewGuideRequestOptions): Promise<ReviewGuideStatusEvent | null>
-  reviewGuideStatus(ctx: IpcContext, opts?: Pick<ReviewGuideRequestOptions, 'target' | 'scope'>): Promise<ReviewGuideStatusEvent | null>
+  reviewGuideStatus(ctx: IpcContext, opts?: Pick<ReviewGuideRequestOptions, 'target'>): Promise<ReviewGuideStatusEvent | null>
   prGuideStatuses(ctx: IpcContext, requests: PrGuideStatusRequest[]): Promise<(ReviewGuideStatusEvent | null)[]>
-  cancelGenerateGuide(ctx: IpcContext, opts?: Pick<ReviewGuideRequestOptions, 'target' | 'scope'>): Promise<boolean>
+  cancelGenerateGuide(ctx: IpcContext, opts?: Pick<ReviewGuideRequestOptions, 'target'>): Promise<boolean>
   readGuide(ctx: IpcContext, key: string, target?: ReviewGuideTarget): Promise<ReviewGuide | null>
   readReviewState(ctx: IpcContext, key: string, pullRequest?: import('./review').PrReviewDraftScope): Promise<ReviewState | null>
   writeReviewState(ctx: IpcContext, state: ReviewState, pullRequest?: import('./review').PrReviewDraftScope): Promise<boolean>

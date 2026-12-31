@@ -26,7 +26,7 @@ import { KeptHistory, TurnHistory } from '../kept-history'
 import type { ThreadImportRequest, ThreadImportResult } from '../thread-import'
 import type { ThreadFile } from '../../../sync/sessions/session-archive-writer'
 import { AcpConnection, AcpConnectionClosedError, AcpRequestAbortedError, AcpRequestError, AcpRequestTimeoutError, isLostSession, methodNotFound, type AcpRequestLimits } from './acp-connection'
-import { defaultSpawn, stderrSummary, stopChild, sweepLeftoverTemp, type SpawnAgent } from './acp-process'
+import { defaultSpawn, stderrSummary, stopChild, type SpawnAgent } from './acp-process'
 import { AcpAgentRequests, CANCELLED_PERMISSION } from './acp-agent-requests'
 import {
   elicitationRequestSchema,
@@ -101,7 +101,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private readonly requests: AcpAgentRequests
   private readonly childWork: AcpChildWork
   private readonly turnHold: AcpTurnHold
-  private readonly sweptTempRoots = new Set<string>()
   private readonly reports: AcpAgentReports
   private readonly places: AcpThreadPlaces
   private sessionFolders: Pick<SessionFolderGate, 'grantedFolderOf' | 'checkpointTargets'> | null = null
@@ -639,7 +638,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   private spawnLive(launch: AcpAgentLaunch, cwd: string, report: AcpAgentReport): LiveSession {
-    if (launch.tempRoot) sweepLeftoverTemp(launch.tempRoot, this.sweptTempRoots)
     const startedAt = Date.now()
     const waitForMcp = launch.waitForMcp
     const disconnected = waitForMcp ? new AbortController() : undefined

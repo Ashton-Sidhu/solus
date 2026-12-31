@@ -41,7 +41,6 @@ export function registerReviewHandlers(
   })
 
   const withPrTarget = (ctx: IpcContext, opts: ReviewGuideRequestOptions = {}): ReviewGuideRequestOptions => {
-    if (opts.scope !== undefined && opts.scope !== 'branch') throw new Error('Invalid review guide scope.')
     if (opts.target && !['working-tree', 'branch', 'pr'].includes(opts.target.kind)) throw new Error('Invalid review guide target.')
     const target = prTargetFor(ctx, opts)
     return target ? { ...opts, target } : opts

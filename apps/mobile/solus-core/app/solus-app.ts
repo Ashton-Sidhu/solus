@@ -15,9 +15,7 @@ import { conversationOutboxPrefix, type ConversationTarget } from '../features/c
 import type { AttachmentIo } from '../features/conversation/lib/attachments'
 import { ConversationStore } from '../features/conversation/conversation-store'
 import type { RunSettings } from '../features/conversation/lib/ipc-context'
-import type { SessionDirectoryPage } from '@solus/contracts/host-api'
-import { ApiRequestError } from '@solus/client-core/sdk/solus-api'
-import { HostConnections, type HostConnection, type HostTransport } from '../features/hosts/host-connections'
+import { HostConnections, type HostTransport } from '../features/hosts/host-connections'
 import { HostRegistry } from '../features/hosts/host-registry'
 import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { previewHost, type HostPreview, type PreviewResult } from '../features/hosts/lib/pair-input'
@@ -114,40 +112,6 @@ const lastSessionListSchema = z.object({
 const HOST_READ_WAIT_MS = 4_000
 
 export class SolusApp {
-  private directoryOpens = new WeakMap<HostConnection, {
-    scope: string
-    generation: number
-    reader: 'sessions' | 'projects'
-    page: Promise<SessionDirectoryPage | null>
-  }>()
-
-  openingDirectory(hostId: string, reader: 'sessions' | 'projects'): Promise<SessionDirectoryPage | null> | undefined {
-    const connection = this.connections.connection(hostId)
-    if (!connection || !this.connections.may(hostId, 'host.use')) return
-    const scope = this.sessionCache.scope()
-    const generation = connection.state.sessionGeneration
-    const held = this.directoryOpens.get(connection)
-    if (held?.scope === scope && held.generation === generation && held.reader !== reader) {
-      this.directoryOpens.delete(connection)
-      return held.page
-    }
-    const capabilities = connection.facts.value('capabilities')
-    if (capabilities?.sessionShell || this.shells.follows(hostId) || this.shells.snapshotOf(hostId) !== null) return
-    if (capabilities && !capabilities.sessionDirectoryOpen) return
-    const page = connection.api.sessionDirectoryOpen().then(result => {
-      if ('error' in result) {
-        const { status, code, message, retryAfter } = result.error
-        throw new ApiRequestError(status, code, message, retryAfter)
-      }
-      return result
-    }, error => {
-      if (error instanceof Error && /unknown method|no handler for/i.test(error.message)) return null
-      throw error
-    })
-    this.directoryOpens.set(connection, { scope, generation, reader, page })
-    return page
-  }
-
   readonly registry: HostRegistry
   readonly connections: HostConnections
   readonly account: AccountSession
@@ -390,7 +354,6 @@ export class SolusApp {
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
     this.projects = new Projects({
-      opening: hostId => this.openingDirectory(hostId, 'projects')?.then(page => page?.projects ?? null, () => null),
       scope: () => this.sessionCache.scope(),
       machines: () => this.registry.hosts().map((host) => {
         const state = this.connections.state(host.id)
@@ -858,7 +821,6 @@ export class SolusApp {
   private followAccount(): void {
     const scope = this.sessionCache.scope()
     if (this.sessionCacheScope !== undefined && this.sessionCacheScope !== scope) {
-      this.directoryOpens = new WeakMap()
       for (const store of this.conversations.values()) this.closeConversation(store)
       this.shells.reset()
       this.warmedShells.clear()

@@ -30,7 +30,6 @@ export interface HostCredentialStorage {
 }
 
 export const HOST_CREDENTIALS_KEY = 'solus.hostCredentials'
-const RETIRED_KEYS = ['solus.servers', 'solus.workspaces']
 
 const credentialSchema = z.object({
   hostId: z.string().min(1),
@@ -95,12 +94,7 @@ export function localStorageCredentials(storage: () => CredentialTextStorage | n
     else target.setItem(HOST_CREDENTIALS_KEY, encodeCredentials(credentials))
   }
   return {
-    read: async () => {
-      try {
-        for (const key of RETIRED_KEYS) storage()?.removeItem(key)
-      } catch {}
-      return readAll()
-    },
+    read: async () => readAll(),
     write: async (hostId, credential) => {
       const credentials = readAll()
       credentials.set(hostId, credential)

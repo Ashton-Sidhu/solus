@@ -39,7 +39,7 @@ import type { ShareResource } from '@solus/contracts/sharing'
 import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import { workOrganizationId } from './data/works/works'
 import { publishedDestination } from './sync/mirror/transcript-mirror'
-import { appendDelivery, deliveryBacklog, dropQueuedFor, retryUnsupportedKinds } from './sync/delivery-queue'
+import { appendDelivery, deliveryBacklog, dropQueuedFor } from './sync/delivery-queue'
 import { RemoteUpdateService } from './updates/remote-update-service'
 import { serverArchiveName, type ServerUpdateSupport, type SupervisorMessage } from '@solus/contracts/server-update'
 import { antigravityBinaryOverride, providerUpdateStatusFor } from './updates/antigravity-update-status'
@@ -63,7 +63,6 @@ import { HostUptime } from './host/host-uptime'
 import { createHostSelfTest, probeAddress } from './transport/uplink/self-test'
 import { UplinkLinkError, UplinkLinkManager, type WebhookDrainReason } from './transport/uplink/link'
 import { HostRegistrar, HostRegistrationError, enrollAtBoot, readStoredCloudMachine, readStoredRegistration } from './host/host-registration'
-import { moveHostFilesToSolusDir } from './host/host-files-repair'
 import { createWebhookServices } from './execution/webhooks/webhook-runtime'
 import { RunAdmission } from './execution/service-runs/run-admission'
 import { RunWorkspaces } from './execution/service-runs/run-workspace'
@@ -345,7 +344,6 @@ import { publishPersonHistoryChanges } from './transport/events/person-history-e
 import { publishPersonalDocumentChanges } from './transport/events/personal-document-events'
 import { loadPersonSettings, startPersonSettingsPulls, usePersonSettingsAccount } from './execution/person-settings'
 import { registerLiveActivityHandlers } from './transport/handlers/live-activity-handlers'
-import { registerSessionDirectoryHandler } from './transport/handlers/session-directory-handler'
 import { registerTerminalHandler } from './transport/handlers/terminal-handler'
 import { registerSessionShellHandler, sessionShellReads } from './transport/handlers/session-shell-handler'
 import { SessionShell } from './transport/events/session-shell'
@@ -588,7 +586,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const phaseDone = (phase: 'db_opened' | 'host_handlers_registered' | 'domain_handlers_registered' | 'update_services_ready'): void => {
     log.info('server_boot_phase', { phase, elapsedMs: Math.round(performance.now() - bootStartedAt) })
   }
-  moveHostFilesToSolusDir()
   const enrolledAtBoot = await adoptStartupRegistration(opts.startupEnrollment)
   applyApiMode()
   const apiMode = isApiMode()
@@ -684,7 +681,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     now: Date.now,
   })
   useActingIdentities(identities)
-  rmSync(join(dataDir(), 'git-credentials'), { recursive: true, force: true })
   rmSync(hostSecretFilesFolder(), { recursive: true, force: true })
   removeMemberSecretFiles(seats.seatsRoot, memberUsers?.all() ?? null)
   useMemberFolders(new MemberFolders({ db: getDb(), roots: () => [setupProjectsRoot(), join(seats.seatsRoot, 'claude'), join(seats.seatsRoot, 'codex'), join(seats.seatsRoot, 'home')] }))
@@ -1520,7 +1516,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerObservabilityHandlers(server, { sessionRuntime: opts.sessionRuntime, insightPull: () => insightPull })
   registerProjectConfigHandlers(server)
   const historyPrewarm = new HistoryPrewarm(opts.sessionRuntime)
-  registerSessionDirectoryHandler(server, historyPrewarm)
   const sessionShell = new SessionShell({
     reads: sessionShellReads(server),
     publish: (clientId, changes) => { void events.publish(clientId, 'sessionShell.changed', changes) },
@@ -2261,7 +2256,6 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   }
   const linkNow = uplinkManager?.status()
   if (linkNow?.linked && linkNow.state.observed === 'online') drainWebhooks('server_start')
-  domainEventUnsubscribes.push(hostOrganizations.onRefreshed(() => retryUnsupportedKinds()))
   let pausedWebhooks = new Set<string>()
   hostOrganizations.onChanged(() => {
     const paused = new Set(hostOrganizations.pausedWebhookIds())

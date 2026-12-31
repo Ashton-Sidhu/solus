@@ -254,9 +254,7 @@ export function viewportLabel(viewport: BrowserViewport): string {
   return preset?.label ?? viewport.presetId ?? 'Custom'
 }
 
-export type BrowserTarget =
-  | { kind: 'url'; url: string; worktreePath?: string; branch?: string; projectRoot?: string }
-  | { kind: 'device'; deviceId: string; platform: 'ios' | 'android' }
+export type BrowserTarget = { kind: 'url'; url: string; worktreePath?: string; branch?: string; projectRoot?: string }
 
 export type BrowserHostKind = 'webview' | 'headless' | 'none'
 

@@ -1,10 +1,6 @@
 import { z } from 'zod'
 
-const REMOVED_PR_SORTS = new Set(['ready', 'blocked', 'smallest', 'largest'])
-export const prSortSchema = z.preprocess(
-  (value) => (typeof value === 'string' && REMOVED_PR_SORTS.has(value) ? 'updated' : value),
-  z.enum(['updated', 'created', 'oldest'])
-)
+export const prSortSchema = z.enum(['updated', 'created', 'oldest'])
 export type PrSort = z.infer<typeof prSortSchema>
 export const PR_SORT_OPTIONS: Array<{ value: PrSort; label: string }> = [
   { value: 'updated', label: 'Recently updated' },

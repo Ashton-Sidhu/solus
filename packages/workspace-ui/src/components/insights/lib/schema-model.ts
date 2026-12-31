@@ -126,12 +126,9 @@ export function enumeratedValues(description: string): EnumeratedDescription | n
 export function groupedColumns(columns: MetricsFieldDescriptor[]): SchemaColumnGroup[] {
   const buckets = new Map<MetricsFieldGroup, MetricsFieldDescriptor[]>()
   for (const column of columns) {
-    const group: MetricsFieldGroup = column.group && GROUP_ORDER.includes(column.group)
-      ? column.group
-      : 'detail'
-    const bucket = buckets.get(group)
+    const bucket = buckets.get(column.group)
     if (bucket) bucket.push(column)
-    else buckets.set(group, [column])
+    else buckets.set(column.group, [column])
   }
   if (buckets.size <= 1) return columns.length ? [{ label: '', hint: '', columns }] : []
   return GROUP_ORDER

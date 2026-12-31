@@ -11,7 +11,6 @@ import {
   type McpScope,
 } from "@solus/client-core/mcp-scope";
 import type { McpPlaceServers } from "@solus-mobile/features/settings/host-settings-reads";
-import { isUnsupportedMethodError } from "@solus-mobile/features/settings/integrations";
 
 export function mcpThreadPlace(solusProjectId: string | null | undefined, projectRoot: string | null): IntegrationPlace | null {
   if (projectRoot && isChat(projectRoot)) return null;
@@ -62,7 +61,6 @@ export function mcpProjectMenuState(input: {
 }): McpProjectMenuState {
   const { place, read } = input;
   if (!place || !input.mayUse) return { kind: "hidden" };
-  if (read.error !== undefined && isUnsupportedMethodError(read.error)) return { kind: "hidden" };
   if (!read.data) return { kind: "hidden" };
   const scope = mcpScopeOf(read.data.keys);
   const inScope = mcpServersInScope(read.data.integrations, scope);

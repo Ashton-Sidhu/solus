@@ -89,7 +89,7 @@ export class HostSocket {
 
   hello(handshake: SocketHandshake, resume?: EventResume): void {
     if (this.finished) return
-    const frame: HelloFrame = { t: 'hello', v: HOST_SOCKET_PROTOCOL_VERSION, frameParts: true, ...handshake }
+    const frame: HelloFrame = { t: 'hello', v: HOST_SOCKET_PROTOCOL_VERSION, ...handshake }
     if (resume) frame.resume = resume
     if (this.opened) this.send(frame)
     else this.pendingHello = frame

@@ -751,10 +751,9 @@ export class ConversationController {
   }
 
   async loadOlder(throughEntryId?: string, beforeInsert?: () => void): Promise<void> {
-    const search = throughEntryId ? historySearchTarget(throughEntryId) : undefined
-    if (throughEntryId && await this.readFindHistory({ kind: 'jump', target: search ?? { entryId: throughEntryId } })) return
-    if (!throughEntryId && this.model.historyWindow) return this.loadHistoryGap('older', beforeInsert)
-    await this.readOlder(OLDER_HISTORY_TURNS, { throughEntryId: search ? undefined : throughEntryId, beforeInsert })
+    if (throughEntryId) return this.readFindHistory({ kind: 'jump', target: historySearchTarget(throughEntryId) ?? { entryId: throughEntryId } })
+    if (this.model.historyWindow) return this.loadHistoryGap('older', beforeInsert)
+    await this.readOlder(OLDER_HISTORY_TURNS, beforeInsert)
   }
 
   resolveHistoryJump(messageId: string): string {
@@ -775,10 +774,10 @@ export class ConversationController {
     if (cursor) await this.readFindHistory({ kind: 'gap', cursor }, direction, beforeInsert)
   }
 
-  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer', beforeInsert?: () => void): Promise<boolean> {
+  private async readFindHistory(find: HistoryFindRequest, direction?: 'older' | 'newer', beforeInsert?: () => void): Promise<void> {
     const model = this.model
     const before = model.olderCursor
-    if (!before || model.history.loading) return true
+    if (!before || model.history.loading) return
     const generation = this.loadGeneration
     const current = () => !this.closed && generation === this.loadGeneration && model === this.model && model.olderCursor === before
     model.history = { ...model.history, loading: true, error: null }
@@ -789,22 +788,17 @@ export class ConversationController {
         ...this.historySource, ...sessionFeedHistoryOptions, turnLimit: 1, before, find,
       }))
       beforeInsert?.()
-      if (!current()) return true
-      return this.applyFindPage(model, page, find, direction)
+      if (!current()) return
+      this.applyFindPage(model, page, find, direction)
     } catch (error) {
       if (current()) model.history = { ...model.history, error: error instanceof Error ? error.message : 'Could not load activity.' }
-      return true
     } finally {
       model.history = clearHistoryLoading(before, model.history)
       if (current()) this.flush(true)
     }
   }
 
-  private applyFindPage(model: TranscriptModel, page: SessionHistoryPage, find: HistoryFindRequest, direction?: 'older' | 'newer'): boolean {
-    if (page.findWindow === undefined && !direction) {
-      if (model.historyWindow) throw new Error('The host could not open this message.')
-      return false
-    }
+  private applyFindPage(model: TranscriptModel, page: SessionHistoryPage, find: HistoryFindRequest, direction?: 'older' | 'newer'): void {
     if (!page.findWindow || (find.kind === 'jump' && !page.findAnchorId)) {
       throw new Error('The matching message is no longer available.')
     }
@@ -816,14 +810,9 @@ export class ConversationController {
     if (find.kind === 'jump' && !('entryId' in find.target) && page.findAnchorId) {
       model.historySearchAnchor = { key: historySearchMessageId(find.target), id: page.findAnchorId }
     }
-    return true
   }
 
-  private async readOlder(turnLimit: number, options: {
-    throughEntryId?: string
-    beforeInsert?: () => void
-  }): Promise<void> {
-    const { throughEntryId, beforeInsert } = options
+  private async readOlder(turnLimit: number, beforeInsert?: () => void): Promise<void> {
     const cursor = this.model.olderCursor
     const isCloudRead = this.deps.cloudHistory?.isCopy(this.model) === true
     if (!cursor || this.model.history.loading || (this.phase.kind !== 'ready' && !isCloudRead && !this.model.historyRevision)) return
@@ -837,17 +826,15 @@ export class ConversationController {
     this.flush(true)
     try {
       if (isCloudRead) {
-        await this.deps.cloudHistory?.readOlder(model, throughEntryId, beforeInsert, reading)
+        await this.deps.cloudHistory?.readOlder(model, beforeInsert, reading)
         return
       }
       const read = (before: string) => this.deps.connection.api.loadSessionPage({
-        ...this.historySource, turnLimit, ...sessionFeedHistoryOptions, compactTurns: !throughEntryId, before,
-        ...(throughEntryId && { throughEntryId }),
+        ...this.historySource, turnLimit, ...sessionFeedHistoryOptions, compactTurns: true, before,
       })
       const load = () => readThroughPrompt(cursor, read, reading)
       const cache = this.deps.sessionCache
-      const page = throughEntryId ? await read(cursor)
-        : await (cache?.olderPage(this.run.sessionId, model.historyRevision, cursor, load, reading) ?? load())
+      const page = await (cache?.olderPage(this.run.sessionId, model.historyRevision, cursor, load, reading) ?? load())
       if (!page || !reading()) return
       beforeInsert?.()
       if (page.before === cursor) throw new Error('The host repeated a history cursor.')

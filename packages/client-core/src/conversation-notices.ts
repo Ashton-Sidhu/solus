@@ -33,7 +33,6 @@ export function dividerPredicate(activity: Activity): string | null {
 
 export function showsActivity(activity: Activity, self: UserId | null): boolean {
   if (activity.kind === 'mcp_app' || activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') return true
-  if (activity.kind === 'seat_needed') return false
   if (activity.kind === 'stopped' || dividesThread(activity)) return true
   if (activity.by.kind !== 'user') return true
   return self !== null && !sameUser(activity.by.user.id, self)

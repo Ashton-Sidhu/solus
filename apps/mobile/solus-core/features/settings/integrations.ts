@@ -15,12 +15,6 @@ import { commandLineText } from '@solus/contracts/integrations/command-server'
 
 
 
-export const UNSUPPORTED_NOTE = 'This host does not support MCP servers. Update Solus on it.'
-
-export function isUnsupportedMethodError(message: string): boolean {
-  return /unknown method|no handler for|not registered|not a function/i.test(message)
-}
-
 export function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
@@ -78,7 +72,6 @@ export type ConnectionListState =
   | { kind: 'loading' }
   | { kind: 'loaded'; byIntegration: ReadonlyMap<string, IntegrationConnection> }
   | { kind: 'error'; message: string }
-  | { kind: 'unsupported' }
 
 export function connectionMap(connections: readonly IntegrationConnection[]): ReadonlyMap<string, IntegrationConnection> {
   return new Map(connections.map((connection) => [connection.integrationId, connection]))

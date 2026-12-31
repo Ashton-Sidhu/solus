@@ -96,12 +96,7 @@ export const notificationSettingsSchema = z.object({
     sound: z.boolean().default(true),
     system: z.boolean().default(true),
   }).prefault({}),
-  levels: z.preprocess((levels) => {
-    if (z.util.isPlainObject(levels) && 'runs' in levels && !('failures' in levels)) {
-      return { ...levels, failures: levels.runs }
-    }
-    return levels
-  }, z.object({
+  levels: z.object({
     questions: notificationAlertSchema.default('quiet'),
     completions: notificationAlertSchema.default('none'),
     failures: notificationAlertSchema.default('quiet'),
@@ -112,7 +107,7 @@ export const notificationSettingsSchema = z.object({
     results: notificationAlertSchema.default('quiet'),
     shares: notificationAlertSchema.default('quiet'),
     apps: notificationAlertSchema.default('quiet'),
-  } satisfies Record<NotificationGroup, z.ZodType>)).prefault({}),
+  } satisfies Record<NotificationGroup, z.ZodType>).prefault({}),
   muted: z.array(z.string().min(1).max(1000)).max(NOTIFICATION_MUTED_MAX).default([]),
 })
 export type NotificationSettings = z.output<typeof notificationSettingsSchema>

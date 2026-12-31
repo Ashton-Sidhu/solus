@@ -34,7 +34,6 @@ export const helloFrameSchema = socketHandshakeSchema.extend({
   t: z.literal('hello'),
   v: z.number().int(),
   resume: eventResumeSchema.optional(),
-  frameParts: z.literal(true).optional(),
 })
 export type HelloFrame = z.infer<typeof helloFrameSchema>
 

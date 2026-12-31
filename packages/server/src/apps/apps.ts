@@ -313,7 +313,6 @@ export class Apps {
       operationCount: version.descriptor.operations.length,
       hasUi: version.hasUi,
       revision: version.sourceCommit,
-      protocol: version.descriptor.solusApp,
       buildMs: version.buildMs,
       activations: version.activations,
     }))
@@ -720,7 +719,7 @@ export class Apps {
     const written = new Map<string, AppPreviewValue>()
     const backend = build.backend
     const run: AppRun | null = backend === null ? null : {
-      appId: previewId, signature: 'preview', code: backend, protocol: build.descriptor.solusApp, permissions: build.descriptor.permissions, ...scratch,
+      appId: previewId, signature: 'preview', code: backend, permissions: build.descriptor.permissions, ...scratch,
       secrets: {}, config: resolveAppConfig(build.descriptor.config, {}), migrations: build.migrations, operations: operationKinds(build.descriptor), workflows: build.descriptor.workflows.map((workflow) => workflow.name),
     }
     const refuse = (what: string) => Promise.reject(new Error(`A preview does not ${what}.`))
@@ -882,7 +881,6 @@ export class Apps {
       version: version.number,
       signature: `${version.number}:${createHash('sha256').update(JSON.stringify([declared, config])).digest('hex').slice(0, 16)}`,
       code: build.backend,
-      protocol: version.descriptor.solusApp,
       permissions: version.descriptor.permissions,
       ...(await this.deps.storage.folders(app.id)),
       secrets: declared,

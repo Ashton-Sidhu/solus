@@ -49,15 +49,7 @@ export class ProviderInstancesClient {
     const generation = ++this.generation
     this.publish({ saving: true, error: '' })
     try {
-      let command = request
-      if (this.view.snapshot?.configurationVersion !== 2) {
-        if (request.change.kind === 'project') throw new Error('Update this host to use project provider overrides.')
-        if (request.change.kind === 'save') {
-          const { defaultModel: _legacyModel, ...instance } = request.change.instance
-          command = { ...request, change: { kind: 'save', instance } }
-        }
-      }
-      const snapshot = providerInstancesSnapshotSchema.parse(await this.api().providerInstancesWrite(command))
+      const snapshot = providerInstancesSnapshotSchema.parse(await this.api().providerInstancesWrite(request))
       if (generation !== this.generation) return null
       this.publish({ snapshot, saving: false })
       if (this.reloadAfterWrite) { this.reloadAfterWrite = false; void this.load() }

@@ -8,7 +8,7 @@ import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent
 import { createLogger } from '../logger'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { IntegrationCatalog } from './catalog'
-import { GOOGLE_WORKSPACE_CATALOG, retiredGoogleConnectorMessage } from './google-workspace'
+import { GOOGLE_WORKSPACE_CATALOG } from './google-workspace'
 import { IntegrationProbeRefusedError } from './integration-create'
 import { integrationGateway } from './integration-tools'
 
@@ -57,7 +57,7 @@ async function connectIntegration(service: string, sessionId: string | undefined
   const google = GOOGLE_WORKSPACE_CATALOG.find((entry) => isExactEntry(entry, service))
   const named = google
     ? installed.find((integration) => integration.url === google.url)
-    : installed.find((integration) => !retiredGoogleConnectorMessage(integration.url) && isInstalledService(integration, service))
+    : installed.find((integration) => isInstalledService(integration, service))
   if (named) return reportIntegrationConnection(named, sessionId)
 
   const entries = google ? [google] : (await deps.catalog.list({ query: service })).entries

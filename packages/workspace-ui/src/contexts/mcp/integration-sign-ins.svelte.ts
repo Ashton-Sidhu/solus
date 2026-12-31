@@ -26,7 +26,7 @@ export interface CloudSignInPort {
 export const CLOUD_SIGN_IN_POLL_MS = 3_000
 export const CLOUD_SIGN_IN_TIMEOUT_MS = 10 * 60_000
 
-export type ConnectionsStatus = 'loading' | 'loaded' | 'unsupported' | 'error'
+export type ConnectionsStatus = 'loading' | 'loaded' | 'error'
 export interface IntegrationsState {
   integrations: Integration[] | null
   tools: SvelteMap<string, IntegrationToolSummary[]>
@@ -36,18 +36,12 @@ export interface IntegrationsState {
   error: string
   saving: boolean
   writeError: string
-  isUnsupported: boolean
   isDisconnected: boolean
   revision: number
   connections: SvelteMap<string, IntegrationConnection>
   connectionsStatus: ConnectionsStatus
   connectFlows: SvelteMap<string, IntegrationConnectFlow>
   processes: CommandProcesses
-}
-
-export function isUnsupportedHostError(cause: unknown): boolean {
-  const message = cause instanceof Error ? cause.message : String(cause)
-  return /no handler for|unknown method|unknown rpc|not registered|not a function/i.test(message)
 }
 
 export function errorText(cause: unknown, fallback: string): string {

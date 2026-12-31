@@ -54,7 +54,6 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import SettingsSection from "./SettingsSection.svelte";
-  import SettingsHostUnsupported from "./SettingsHostUnsupported.svelte";
   import McpConnectDialog from "./McpConnectDialog.svelte";
   import McpServerIcon from "./McpServerIcon.svelte";
   import McpBulkList from "./McpBulkList.svelte";
@@ -820,10 +819,8 @@
   </section>
 {/snippet}
 
-{#if !hostState || (hostState.loading && hostState.integrations === null && !hostState.isUnsupported)}
+{#if !hostState || (hostState.loading && hostState.integrations === null)}
   {@render statusLine("Loading MCP servers…")}
-{:else if hostState.isUnsupported}
-  <SettingsHostUnsupported feature="MCP servers" {hostLabel} />
 {:else}
   <div bind:this={rootEl} class="@container/mcp flex flex-col gap-6">
     <div class="flex flex-col gap-2">

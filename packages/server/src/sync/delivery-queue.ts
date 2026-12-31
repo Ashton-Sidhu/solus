@@ -170,22 +170,3 @@ export function deliveryBacklog(): Array<{ organizationId: string; pending: numb
   `).all())
   return rows.map((row) => ({ organizationId: row.organization_id, pending: row.pending, failed: row.failed }))
 }
-
-const unsupportedKinds = new Map<string, Set<DeliveryKind>>()
-
-export function markKindUnsupported(organizationId: string, kind: DeliveryKind): number {
-  const kinds = unsupportedKinds.get(organizationId) ?? new Set<DeliveryKind>()
-  kinds.add(kind)
-  unsupportedKinds.set(organizationId, kinds)
-  const dropped = Number(getDb().prepare('DELETE FROM delivery_queue WHERE organization_id = ? AND kind = ?').run(organizationId, kind).changes)
-  log.warn('delivery_kind_unsupported', { organizationId, kind, dropped })
-  return dropped
-}
-
-export function kindSupported(organizationId: string, kind: DeliveryKind): boolean {
-  return !unsupportedKinds.get(organizationId)?.has(kind)
-}
-
-export function retryUnsupportedKinds(): void {
-  unsupportedKinds.clear()
-}

@@ -221,7 +221,7 @@ const PERMISSION_OF_METHOD = {
   logVoiceTranscription: HOST_USE, codeIntelSymbolAt: HOST_USE, codeIntelReferences: HOST_USE,
   codeIntelDocs: HOST_USE, codeIntelStatus: HOST_USE, codeIntelReindex: HOST_USE,
   generateSessionMetadata: HOST_USE, trackRecentProject: HOST_USE,
-  sessionDirectoryOpen: HOST_USE, sessionShellOpen: HOST_USE, projectList: HOST_USE, projectSave: HOST_USE, projectMemberFolders: HOST_USE,
+  sessionShellOpen: HOST_USE, projectList: HOST_USE, projectSave: HOST_USE, projectMemberFolders: HOST_USE,
   sharedProjectDirectory: HOST_USE, sharedProjectCreate: HOST_USE, sharedProjectUpdate: HOST_USE, sharedProjectDelete: HOST_USE, projectSetUp: HOST_USE,
   projectKeepFolder: HOST_USE, projectPublishFolder: HOST_USE,
   listPlans: HOST_USE, detectEditors: HOST_USE, getPluginCommands: HOST_USE,

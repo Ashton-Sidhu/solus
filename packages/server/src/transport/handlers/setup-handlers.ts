@@ -28,12 +28,11 @@ import { GITHUB_REPOSITORY_PATTERN } from '@solus/contracts/github-media'
 import { githubClonePreview } from '../../providers/github/clone-preview'
 import { buildClient } from '../../providers/github/octokit'
 import { hasGithubCliScopes, parseGithubScopes } from '@solus/contracts/github-auth'
-import { hasInstalledVoiceModel } from '../../model-downloader'
 import { setProjectsBaseDirectory } from '../../host/settings'
 import { memberFoldersFor, projectsBaseDirectoryFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
 import { isInsideRoot } from '../../paths'
 import { pathScopeOf } from '../../data/sessions/guest-path-scope'
-import { listFolders, memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
+import { memberProjectPaths, recordProject } from '../../project-config/projects-manifest'
 import { formContainerProjects } from '../../execution/sessions/session-project-formation'
 import { resolveProjectKey } from '../../project-config/project-config'
 import { expandHome } from '../../files/host-path'
@@ -151,7 +150,7 @@ const SETUP_AGENTS = {
 } as const satisfies Record<SetupAgent, { provider: SeatProvider; installStep: SetupStreamStep }>
 
 export type ProbedHostCapabilities = Required<Pick<HostCapabilities,
-  'headless' | 'desktopHandlers' | 'agents' | 'dictation' | 'platform' | 'version' | 'projectCount' | 'agentAuth' | 'gitAuth'>>
+  'headless' | 'desktopHandlers' | 'agents' | 'platform' | 'version' | 'gitAuth'>>
   & Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet' | 'fileManager' | 'memberFolders'>
 
 export interface CapabilityProbeOptions {
@@ -162,27 +161,21 @@ export interface CapabilityProbeOptions {
 }
 
 export async function probeHostCapabilities(opts: CapabilityProbeOptions): Promise<ProbedHostCapabilities> {
-  const [folders, claude, codex, agy, fileManager, claudeAuth, githubAuth] = await Promise.all([
-    listFolders().catch(() => []),
+  const [claude, codex, agy, fileManager, githubAuth] = await Promise.all([
     whichAgentBinary('claude-code'),
     whichAgentBinary('codex'),
     whichAgentBinary('antigravity'),
     hostFileManager(),
-    hasClaudeAuth(),
     hasGithubAuth(),
   ])
-  const projects = projectsVisibleTo(opts.principal, folders)
   const memberFolders = memberFoldersFor(opts.principal)
   return {
     headless: opts.headless,
     desktopHandlers: opts.desktopHandlers,
     agents: { claude: !!claude, codex: !!codex, agy: !!agy },
-    dictation: hasInstalledVoiceModel(),
     platform: process.platform,
     fileManager,
     version: opts.version,
-    projectCount: projects.length,
-    agentAuth: { claude: claudeAuth },
     gitAuth: { github: githubAuth },
     ...ensureProjectsBaseDirectoryFor(opts.principal),
     ...(memberFolders.length > 0 && { memberFolders }),

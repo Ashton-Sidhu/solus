@@ -164,7 +164,7 @@ export const PERSONAL_SETTING_SCHEMAS = {
   activeAgent: agentIdSchema.describe('The agent that new sessions start on. It does not change the agent of a conversation that has one.'),
   defaultPermissionMode: permissionModeSchema,
   notifications: notificationSettingsSchema.describe('How Solus alerts the person. channels: toast, sound, and system alert, on or off. levels: the alert level of each group of notifications: loud (toast, sound, system alert), quiet (toast only), none. muted: the keys of the subjects that give no alert, for example session:<id>.'),
-  defaultModels: z.record(z.string().max(MAX_MODEL_ID), z.string().max(MAX_MODEL_ID)).refine((value) => Object.keys(value).length <= 50).transform(models => Object.fromEntries(Object.entries(models).filter(([, model]) => model !== 'auto'))).describe('The model that a new session starts on, by agent id.'),
+  defaultModels: z.record(z.string().max(MAX_MODEL_ID), z.string().max(MAX_MODEL_ID)).refine((value) => Object.keys(value).length <= 50).describe('The model that a new session starts on, by agent id.'),
   modelOptionsByProvider: z.partialRecord(agentIdSchema, z.record(z.string().max(MAX_MODEL_ID), z.object({
     reasoningEffort: reasoningEffortSchema,
     contextWindow: z.number().int().positive().nullable(),
@@ -258,20 +258,13 @@ export type PersonalSettingKey = keyof PersonalSettings
 export const PERSONAL_SETTING_KEYS = keysIn(PERSONAL_SETTING_SCHEMAS)
 export const personalSettingKeySchema = z.enum(PERSONAL_SETTING_KEYS)
 
-export const personalSettingsDocumentSchema = personalSettingsSchema.partial().strict().extend({ modelRouting: z.unknown().optional() }).transform(({ modelRouting: _removed, ...settings }) => settings)
+export const personalSettingsDocumentSchema = personalSettingsSchema.partial().strict()
 export type PersonalSettingsDocument = z.output<typeof personalSettingsDocumentSchema>
 
 export const SHOW_ME_LENS: SavedLens = {
   id: 'show-me',
   name: 'Show me',
   prompt: 'Read the show-me skill at https://raw.githubusercontent.com/humanlayer/skills/refs/heads/main/plugins/show-me/skills/show-me/SKILL.md and follow it to help me understand this change visually. Put every view in this lens: draw Mermaid-style diagrams as inline SVG, and do not open a file.',
-}
-
-export function addShowMeLens(document: PersonalSettingsDocument): PersonalSettingsDocument {
-  const lenses = document.savedLenses
-  if (!lenses || lenses.length >= 100) return document
-  if (lenses.some((lens) => lens.id === SHOW_ME_LENS.id || lens.name === SHOW_ME_LENS.name || lens.prompt === SHOW_ME_LENS.prompt)) return document
-  return { ...document, savedLenses: [...lenses, structuredClone(SHOW_ME_LENS)] }
 }
 
 export const REVIEW_TEMPLATES: SavedReview[] = [

@@ -149,8 +149,8 @@ const storedKeySchema = z.object({
 })
 export type StoredHostKey = z.infer<typeof storedKeySchema>
 
-export function loadHostKey(dir: string = solusDir()): StoredHostKey | null {
-  return secretStore().loadJson(SECRET_KEY, electronPath(dir), storedKeySchema)
+export function loadHostKey(): StoredHostKey | null {
+  return secretStore().loadJson(SECRET_KEY, electronPath(), storedKeySchema)
 }
 
 export function saveHostKey(key: Omit<StoredHostKey, 'version'>): void {
@@ -161,6 +161,6 @@ export function forgetHostKey(): void {
   secretStore().remove(SECRET_KEY, electronPath())
 }
 
-function electronPath(dir: string = solusDir()): string {
-  return join(dir, HOST_KEY_FILE)
+function electronPath(): string {
+  return join(solusDir(), HOST_KEY_FILE)
 }

@@ -925,7 +925,6 @@ export type PersonalSettings = {
    * @description How Solus names a project that it forms from separate folders. generated: a short name from a small model call. folders: a name from the folder names. The .solus/config.json of a project can override it.
    */
   codebaseNaming?: ProjectNamingKey;
-  modelRouting?: unknown;
 }
 
 export type AccountSettings = {
@@ -1391,13 +1390,13 @@ export type CreateHostDelegationToken = {
   resource: string;
 }
 
-export const policyDocumentHostRemoteAccess = {
+export const policyDocumentHostRemoteAccessEnum = {
   off: 'off',
   private: 'private',
   any: 'any',
 } as const;
 
-export type PolicyDocumentHostRemoteAccessKey = (typeof policyDocumentHostRemoteAccess)[keyof typeof policyDocumentHostRemoteAccess]
+export type PolicyDocumentHostRemoteAccessEnumKey = (typeof policyDocumentHostRemoteAccessEnum)[keyof typeof policyDocumentHostRemoteAccessEnum]
 
 export const policyDocumentHostUpdatesModeEnum = {
   auto: 'auto',
@@ -1466,7 +1465,7 @@ export type PolicyDocument = {
       exportTraces?: boolean;
     };
     analyticsEnabled?: boolean;
-    remoteAccess?: PolicyDocumentHostRemoteAccessKey | boolean;
+    remoteAccess?: PolicyDocumentHostRemoteAccessEnumKey;
     trustLocalNetwork?: boolean;
     cloudTunnel?: boolean;
     previewTunnelEnabled?: boolean;
@@ -1534,7 +1533,6 @@ export type PolicyDocument = {
        * @maxLength 20000
        */
       reviewGuideInstructions?: string;
-      modelRouting?: unknown;
     };
     limits?: {
       sessionCloudSync?: boolean;

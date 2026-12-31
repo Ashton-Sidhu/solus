@@ -3,7 +3,6 @@ import { removablePlaces } from '@solus/contracts/integrations/found-server-labe
 import { randomId } from '@solus/client-core/random-id'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteMap } from 'svelte/reactivity'
-import { isUnsupportedHostError } from './integration-sign-ins.svelte'
 
 export type FoundTest = { kind: 'running' } | { kind: 'tools'; tools: IntegrationToolSummary[] } | { kind: 'failed'; message: string }
 
@@ -19,7 +18,6 @@ export class McpFound {
   mayChange = $state(false)
   loading = $state(true)
   error = $state('')
-  isUnsupported = $state(false)
   adding = $state<string | null>(null)
   changing = $state<string | null>(null)
   batch = $state<{ action: FoundBatch['action']; current: number; total: number; stopping: boolean } | null>(null)
@@ -60,13 +58,12 @@ export class McpFound {
 
   apply(result: DiscoveredHostResult): void {
     this.loading = false
-    this.isUnsupported = result.kind === 'unsupported'
     this.error = result.kind === 'failed' ? result.message : ''
     if (result.kind !== 'loaded') return
     this.servers = this.isMemberProject ? result.list.servers.filter((server) => server.projectOnly) : result.list.servers
     this.files = this.isMemberProject ? result.list.files.filter((file) => file.scope === 'project') : result.list.files
     this.portScan = result.list.portScan
-    this.mayChange = result.list.mayChange === true
+    this.mayChange = result.list.mayChange
   }
 
   private get target(): { hostId?: string; projectPath?: string } {
@@ -86,7 +83,7 @@ export class McpFound {
     this.batch = { action, current: 0, total: servers.length, stopping: false }
     try {
       for (const server of servers) {
-        if (this.batch.stopping || !canContinue() || this.error || this.isUnsupported) break
+        if (this.batch.stopping || !canContinue() || this.error) break
         this.batch.current++
         const { foundId } = server
         this.batchErrors.delete(foundId)
@@ -253,8 +250,7 @@ export class McpDiscovery {
       this.hosts = [this.self, ...this.members, ...others]
     } catch (cause) {
       if (discoveryId !== this.discoveryId) return
-      if (isUnsupportedHostError(cause)) await this.discoverSelfOnly(api, refresh, discoveryId)
-      else this.self.apply({ kind: 'failed', message: messageOf(cause) })
+      this.self.apply({ kind: 'failed', message: messageOf(cause) })
     }
     if (discoveryId === this.discoveryId) this.refreshing = false
   }
@@ -263,19 +259,10 @@ export class McpDiscovery {
     await Promise.all(this.members.map(async (member) => {
       const result = await api.integrationFoundList({ projectPath: member.projectFolder ?? undefined, refresh: refresh || undefined }).then(
         (list): DiscoveredHostResult => ({ kind: 'loaded', list }),
-        (cause: unknown): DiscoveredHostResult => (isUnsupportedHostError(cause) ? { kind: 'unsupported' } : { kind: 'failed', message: messageOf(cause) }),
+        (cause: unknown): DiscoveredHostResult => ({ kind: 'failed', message: messageOf(cause) }),
       )
       if (discoveryId === this.discoveryId) member.apply(result)
     }))
-  }
-
-  private async discoverSelfOnly(api: ReturnType<typeof serverConnections.apiFor>, refresh: boolean, discoveryId: string): Promise<void> {
-    this.hosts = [this.self]
-    const result = await api.integrationFoundList({ projectPath: this.projectPath ?? undefined, refresh: refresh || undefined }).then(
-      (list): DiscoveredHostResult => ({ kind: 'loaded', list }),
-      (cause: unknown): DiscoveredHostResult => (isUnsupportedHostError(cause) ? { kind: 'unsupported' } : { kind: 'failed', message: messageOf(cause) }),
-    )
-    if (discoveryId === this.discoveryId) this.self.apply(result)
   }
 
   private groupFor(host: DiscoveredHost): McpFound {

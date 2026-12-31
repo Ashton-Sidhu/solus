@@ -6,14 +6,13 @@ const MAX_PAGES_PER_JUMP = 4
 
 type HistoryRows<T> = { messages: T[]; before: string | null }
 
-export async function readHistoryThroughEntry<T extends SessionLoadMessage>(
+export async function readHistoryThroughPrompt<T extends SessionLoadMessage>(
   read: (before?: string) => Promise<HistoryRows<T>>,
   before: string | undefined,
-  throughEntryId: string | undefined,
   compactTurns = false,
 ): Promise<HistoryRows<T>> {
   const first = await read(before)
-  if (!throughEntryId && !compactTurns) return first
+  if (!compactTurns) return first
   const pages = [first.messages]
   const seen = new Set([before])
   let current = first
@@ -21,8 +20,7 @@ export async function readHistoryThroughEntry<T extends SessionLoadMessage>(
   let bytes = 0
   while (current.before !== null) {
     if (seen.has(current.before)) throw new Error('Session history did not advance.')
-    if (throughEntryId ? current.messages.some(row => row.messageId === throughEntryId)
-      : current.messages.some(row => startsHistoryTurn(row) && !row.activity && !row.questionAnswer && !row.compaction &&
+    if (current.messages.some(row => startsHistoryTurn(row) && !row.activity && !row.questionAnswer && !row.compaction &&
           !isAgentNotice(row.content) && !parseOrchestrationItems(row.content))) break
     if (pages.length >= MAX_PAGES_PER_JUMP || rows >= HISTORY_PAGE_ROWS) break
     if (pages.length === 1) bytes = Buffer.byteLength(JSON.stringify(first.messages))

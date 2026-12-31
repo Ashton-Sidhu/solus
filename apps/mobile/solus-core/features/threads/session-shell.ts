@@ -2,7 +2,6 @@ import { z } from 'zod'
 import { keepEqual, sameItems } from '@solus/client-core/keep-equal'
 import type { HostApi } from '@solus/client-core/host-api'
 import type { HostEventSubscriber } from '@solus/client-core/host-event-subscriber'
-import type { HostFacts } from '@solus/client-core/host-facts'
 import type {
   SessionShellChange,
   SessionShellChanges,
@@ -59,12 +58,6 @@ function isBeforeCompletedWindow({ record, pinnedAt }: SessionShellRow, settledA
 export function withinCompletedWindow(snapshot: SessionShellSnapshot, settledAfter: number): SessionShellSnapshot {
   if (!snapshot.rows.some(row => isBeforeCompletedWindow(row, settledAfter))) return snapshot
   return { ...snapshot, rows: snapshot.rows.filter(row => !isBeforeCompletedWindow(row, settledAfter)) }
-}
-
-export function readsSessionShell(facts: Pick<HostFacts, 'value' | 'when'>): boolean | Promise<boolean> {
-  const capabilities = facts.value('capabilities')
-  if (capabilities) return capabilities.sessionShell === true
-  return facts.when('capabilities').then(read => read.sessionShell === true, () => false)
 }
 
 const newestFirst = (a: SessionShellRow, b: SessionShellRow) => b.record.lastActivityAt - a.record.lastActivityAt

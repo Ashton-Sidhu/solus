@@ -118,8 +118,7 @@ function hostRules(host: ManagedHostSettings | undefined): PolicyRule[] {
 }
 
 function remoteAccessText(value: NonNullable<ManagedHostSettings['remoteAccess']>): string {
-  if (value === true) return 'On'
-  if (value === false || value === 'off') return 'Off'
+  if (value === 'off') return 'Off'
   return value === 'private' ? 'Private networks only' : 'Any network'
 }
 

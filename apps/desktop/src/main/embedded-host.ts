@@ -1,4 +1,3 @@
-import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AccountCipher } from './account/account-store'
 import { LocalOwnerToken } from './local-owner-token'
@@ -26,7 +25,6 @@ export function embeddedHostConnection(
   auth: typeof import('@solus/server/admission/auth'),
   deviceLabel: string,
 ) {
-  rmSync(join(userData, 'local-session-token.json'), { force: true })
   const session = new LocalOwnerToken({
     file: join(userData, 'local-session-token.bin'),
     cipher,

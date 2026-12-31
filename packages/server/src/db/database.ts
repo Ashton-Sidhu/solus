@@ -9,7 +9,6 @@ import { closeDbForShutdown, getDb, withAsyncTx } from '.'
 import { resolveEngine, type DatabaseEngine } from './engine'
 import { migrationsFolder } from './migration-files'
 import { assertTestDatabase } from './test-safety'
-import { rebuildMirroredSearch } from './session-search-rebuild'
 
 export interface Db {
   readonly engine: DatabaseEngine['kind']
@@ -292,7 +291,6 @@ async function migrateWithoutLimits(
   const client = createPostgres(url, { max: 1, onnotice: () => {} })
   try {
     await migratePostgres(drizzlePostgres(client), { migrationsFolder: migrationsFolder('postgres') })
-    await rebuildMirroredSearch(new PostgresTransaction(drizzlePostgres(client)))
   } finally {
     await client.end()
   }

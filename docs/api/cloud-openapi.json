@@ -10745,7 +10745,6 @@
             "description": "How Solus alerts the person. channels: toast, sound, and system alert, on or off. levels: the alert level of each group of notifications: loud (toast, sound, system alert), quiet (toast only), none. muted: the keys of the subjects that give no alert, for example session:<id>."
           },
           "defaultModels": {
-            "description": "The model that a new session starts on, by agent id.",
             "type": "object",
             "propertyNames": {
               "type": "string",
@@ -10754,7 +10753,8 @@
             "additionalProperties": {
               "type": "string",
               "maxLength": 200
-            }
+            },
+            "description": "The model that a new session starts on, by agent id."
           },
           "modelOptionsByProvider": {
             "type": "object",
@@ -11565,8 +11565,7 @@
           },
           "codebaseNaming": {
             "$ref": "#/components/schemas/ProjectNaming"
-          },
-          "modelRouting": {}
+          }
         },
         "additionalProperties": false
       },
@@ -11770,18 +11769,11 @@
                 "type": "boolean"
               },
               "remoteAccess": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": [
-                      "off",
-                      "private",
-                      "any"
-                    ]
-                  },
-                  {
-                    "type": "boolean"
-                  }
+                "type": "string",
+                "enum": [
+                  "off",
+                  "private",
+                  "any"
                 ]
               },
               "trustLocalNetwork": {
@@ -11904,8 +11896,7 @@
                   "reviewGuideInstructions": {
                     "type": "string",
                     "maxLength": 20000
-                  },
-                  "modelRouting": {}
+                  }
                 },
                 "additionalProperties": false
               },

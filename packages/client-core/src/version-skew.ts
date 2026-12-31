@@ -34,8 +34,6 @@ const FEATURE_WORDING = {
   automations: 'automations',
   automationTargets: 'automation target sessions',
   codeIntel: 'code intelligence',
-  githubProvider: 'GitHub',
-  atlassianProvider: 'Atlassian',
   hostUpdates: 'update checks',
   modelProfiles: 'new models',
   gitCancelAction: 'push cancel',

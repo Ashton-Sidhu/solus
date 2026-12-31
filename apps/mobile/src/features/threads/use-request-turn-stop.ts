@@ -9,16 +9,12 @@ type StopController = Pick<ConversationController, "hostId" | "mayDrive" | "stop
   readonly run: Pick<ConversationController["run"], "sessionId" | "title">;
 };
 
-export function useRequestTurnStop(controller: StopController, supportsTarget: boolean): () => void {
+export function useRequestTurnStop(controller: StopController): () => void {
   const gt = useGT();
   const pending = useRef(false);
   const confirmedTurn = useRef<{ scope: string; sessionId: string; turnId: string } | null>(null);
   return () => {
     if (!controller.mayDrive || pending.current) return;
-    if (!supportsTarget) {
-      void controller.stop();
-      return;
-    }
     const { hostId, run: { sessionId } } = controller;
     const scope = hostReadScope(hostId);
     const stillOnPage = watchShownPage();

@@ -1,6 +1,6 @@
 
 import { z } from 'zod'
-import { APP_MODEL_OPERATIONS, APP_PROTOCOLS, appCallerRoleSchema, appCallerSchema, appCallerUserSchema, appDescriptorSchema } from './apps'
+import { APP_MODEL_OPERATIONS, APP_PROTOCOL, appCallerRoleSchema, appCallerSchema, appCallerUserSchema, appDescriptorSchema } from './apps'
 import { shareNamedSubjectSchema } from './sharing'
 
 
@@ -85,7 +85,7 @@ export const appDeploymentStatusSchema = z.object({
   access: appAccessModeSchema.nullable(),
 })
 export type AppDeploymentStatus = z.infer<typeof appDeploymentStatusSchema>
-export const APP_RUNTIME_PROTOCOLS: readonly number[] = APP_PROTOCOLS
+export const APP_RUNTIME_PROTOCOLS: readonly number[] = [APP_PROTOCOL]
 
 export const appUiIdentitySchema = z.object({ user: appCallerUserSchema.optional(), role: appCallerRoleSchema.optional() })
 export type AppUiIdentity = z.infer<typeof appUiIdentitySchema>

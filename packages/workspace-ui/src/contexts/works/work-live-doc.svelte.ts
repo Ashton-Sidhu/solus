@@ -206,12 +206,8 @@ export class WorkLiveDoc {
       this.retryDelay = RETRY_BASE_MS
       this.sendAwareness()
       await this.pump()
-    } catch (error) {
+    } catch {
       if (this.destroyed) return
-      if (/Unknown method|Unknown RPC|not registered/i.test(error instanceof Error ? error.message : String(error))) {
-        this.connection = 'unsupported'
-        return
-      }
       this.goOffline()
       this.retryLater()
     }

@@ -55,9 +55,7 @@
 
 
 {#if !setup}
-  {#if hostSetup?.status === "unsupported"}
-    {@render callout("error", "This host cannot run the Atlassian CLI yet. Update Solus on the host, then try again.")}
-  {:else if hostSetup?.status === "error"}
+  {#if hostSetup?.status === "error"}
     {@render callout("error", "Solus could not read the setup from this host.")}
     <div><AtlassianCliAction kind="main" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.reload(serverId)}>Try again</AtlassianCliAction></div>
   {:else}

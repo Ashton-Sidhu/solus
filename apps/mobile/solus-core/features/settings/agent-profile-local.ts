@@ -6,7 +6,6 @@ import {
   type AgentProfile,
   type AgentProfileEntry,
   type AgentProfileKey,
-  withoutRetiredEntries,
 } from '@solus/contracts/agent-profile'
 import {
   syncAccountKey,
@@ -72,7 +71,7 @@ export class AgentProfileLocalStore {
 
   adoptHostCopy(entries: AgentProfile): void {
     if (this.isSignedIn) return
-    this.stored = withoutRetiredEntries(structuredClone(entries))
+    this.stored = structuredClone(entries)
     this.save()
     this.changes.notify()
   }
@@ -106,7 +105,7 @@ export class AgentProfileLocalStore {
   }
 
   applyRemote(change: AgentProfileChange): void {
-    const next = { ...this.stored, ...withoutRetiredEntries(structuredClone(change.set)) }
+    const next = { ...this.stored, ...structuredClone(change.set) }
     for (const key of change.reset) delete next[key]
     this.stored = next
     this.save()
@@ -118,7 +117,7 @@ export class AgentProfileLocalStore {
     const raw = this.storage.getItem(profileKey(accountKey))
     if (!raw) return null
     const parsed = storedJsonSchema.safeParse(raw)
-    return parsed.success ? withoutRetiredEntries(parsed.data.entries) : {}
+    return parsed.success ? parsed.data.entries : {}
   }
 
   private save(): void {

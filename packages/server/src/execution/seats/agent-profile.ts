@@ -19,8 +19,6 @@ import {
   type AgentProfileSkillEntry,
   type AgentProfileSkip,
   type AgentProfileStatus,
-  retiredAgentProfileKeys,
-  withoutRetiredEntries,
   PROFILE_PROVIDERS,
 } from '@solus/contracts/agent-profile'
 import type { Integration } from '@solus/contracts/integration-types'
@@ -129,7 +127,7 @@ function byKind(profile: AgentProfile) {
   const files: AgentProfileFileEntry[] = []
   const skills: AgentProfileSkillEntry[] = []
   const integrations: AgentProfileIntegrationEntry[] = []
-  for (const entry of Object.values(withoutRetiredEntries(profile))) {
+  for (const entry of Object.values(profile)) {
     if (entry.kind === 'file') files.push(entry)
     else if (entry.kind === 'skill') skills.push(entry)
     else integrations.push(entry)
@@ -251,11 +249,8 @@ export class AgentProfileManager {
     const { connections } = read
     const held = this.manifestFor(target)
     const adopted = this.unnamedRecords(target, read.profile?.entries ?? {}, held?.integrations ?? [])
-    const retired = retiredAgentProfileKeys(read.profile?.entries ?? {})
-    const changed = adopted.length > 0 || retired.length > 0
-    const profile = changed ? await this.writeEntries(target, agentProfileFrom(adopted), retired) ?? read.profile : read.profile
+    const profile = adopted.length > 0 ? await this.writeEntries(target, agentProfileFrom(adopted), []) ?? read.profile : read.profile
     if (adopted.length > 0) log.info('agent_profile_adopted_integrations', { target: target.kind, count: adopted.length })
-    if (retired.length > 0) log.info('agent_profile_removed_retired_entries', { target: target.kind, count: retired.length })
     let status: AgentProfileStatus
     if (!profile || profile.updatedAt === null) status = this.status(target)
     else if (held?.source === 'account' && held.revision === profile.version) status = this.status(target)

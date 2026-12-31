@@ -61,14 +61,8 @@ export type FileManagerKind = 'finder' | 'file-explorer' | 'files'
 
 export interface HostCapabilities {
   environmentName?: string | null
-  checkoutStatus?: boolean
   version?: string
   name?: string
-  sessionDirectoryOpen?: boolean
-  sessionShell?: boolean
-  sessionListSettledAfter?: boolean
-  stopSessionTurn?: boolean
-  gitBranchPage?: boolean
   gitCancelAction?: boolean
   linkedSessions?: boolean
   sessionWorkspace?: boolean
@@ -90,22 +84,16 @@ export interface HostCapabilities {
   automations?: boolean
   automationTargets?: boolean
   codeIntel?: boolean
-  githubProvider?: boolean
-  browser?: boolean
   browserRecording?: boolean
   attachStreamUpload?: boolean
   directFileUploadBytes?: number
-  atlassianProvider?: boolean
   hostUpdates?: boolean
   modelProfiles?: boolean
   headless?: boolean
   desktopHandlers?: boolean
   agents?: { claude: boolean; codex: boolean; agy: boolean }
-  dictation?: boolean
   platform?: string
   fileManager?: FileManagerKind
-  projectCount?: number
-  agentAuth?: { claude: boolean }
   gitAuth?: { github: boolean }
   projectsBaseDirectory?: string
   projectsBaseDirectoryIsSet?: boolean

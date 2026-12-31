@@ -94,11 +94,11 @@ export function sessionCloudReadView(input: SessionCloudReadViewInput): SessionC
 
 export type SessionCloudPageRequest = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'provider' | 'before' | 'throughEntryId' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'compactTurns' | 'workKeys'
+  'sessionId' | 'provider' | 'before' | 'find' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'compactTurns' | 'workKeys'
 > & { turnLimit?: number }
 
 export function cloudHistoryPageRequest(request: SessionCloudPageRequest): SessionHistoryPageRequest {
-  const isFirstPage = !request.before && !request.throughEntryId && !request.find
+  const isFirstPage = !request.before && !request.find
   const fullRequest: SessionHistoryPageRequest = {
     ...request,
     turnLimit: request.turnLimit ?? INITIAL_HISTORY_TURNS,
@@ -116,7 +116,7 @@ export async function readSessionCloudPage(
 ): Promise<SessionHistoryPage> {
   try {
     const fullRequest = cloudHistoryPageRequest(request)
-    if (cached && !request.before && !request.throughEntryId && !request.find) {
+    if (cached && !request.before && !request.find) {
       return cached.reader.consumeOrLoad
         ? await cached.reader.consumeOrLoad(api, cached.serverId, fullRequest)
         : await cached.reader.open(api, cached.serverId, fullRequest)

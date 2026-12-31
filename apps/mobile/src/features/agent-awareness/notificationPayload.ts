@@ -9,7 +9,7 @@ const notificationResponseSchema = z.object({
       content: z
         .object({
           data: z
-            .object({ deepLink: optionalText, environmentId: optionalText, threadId: optionalText })
+            .object({ deepLink: optionalText })
             .optional()
             .catch(undefined),
         })
@@ -69,17 +69,7 @@ export function threadDeepLinkOnScreen(pathname: string): string | null {
 export function extractAgentNotificationDeepLink(response: unknown): string | null {
   const data = notificationResponseSchema.safeParse(response).data?.notification.request.content
     ?.data;
-  if (data?.deepLink !== undefined) {
-    const normalizedDeepLink = normalizeThreadDeepLink(data.deepLink);
-    if (normalizedDeepLink) {
-      return normalizedDeepLink;
-    }
-  }
-
-  if (data?.environmentId !== undefined && data.threadId !== undefined) {
-    return encodeThreadDeepLink({ environmentId: data.environmentId, threadId: data.threadId });
-  }
-  return null;
+  return data?.deepLink === undefined ? null : normalizeThreadDeepLink(data.deepLink);
 }
 
 export function routeAgentNotificationResponseOnce(input: {

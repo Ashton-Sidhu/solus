@@ -1,4 +1,4 @@
-import { agentProfileSchema, isRetiredAgentProfileEntry, withoutRetiredEntries, type AgentProfile } from '@solus/contracts/agent-profile'
+import { agentProfileSchema, type AgentProfile } from '@solus/contracts/agent-profile'
 import type { AgentProfileChange } from '@solus/client-core/agent-profile-sync'
 
 
@@ -13,7 +13,7 @@ export function readStoredEntries(storage: Storage, accountKey: string): AgentPr
   if (stored === null) return null
   try {
     const parsed = agentProfileSchema.safeParse(JSON.parse(stored))
-    return parsed.success ? withoutRetiredEntries(parsed.data) : {}
+    return parsed.success ? parsed.data : {}
   } catch {
     return {}
   }
@@ -34,7 +34,6 @@ export function removeStoredEntries(storage: Storage, accountKey: string): void 
 export function applyChange(entries: AgentProfile, change: AgentProfileChange): AgentProfileChange {
   const applied: AgentProfileChange = { set: {}, reset: [] }
   for (const [key, entry] of Object.entries(change.set)) {
-    if (isRetiredAgentProfileEntry(entry)) continue
     if (JSON.stringify(entries[key]) === JSON.stringify(entry)) continue
     entries[key] = structuredClone(entry)
     applied.set[key] = structuredClone(entry)

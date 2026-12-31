@@ -44,9 +44,6 @@ function publish(card: AgentActivityCard, staleDate: Date): boolean {
     activity_phase: hero?.phase ?? "",
     activity_active_count: String(card.activeCount),
     activity_attention_count: String(attention.length),
-    activity_body: hero
-      ? `${hero.status}: ${hero.threadTitle} · ${hero.projectTitle}`
-      : "",
     activity_path: hero?.deepLink ?? "/",
     activity_expires_at: String(
       active ? staleDate.getTime() : updatedAt + AGENT_ACTIVITY_IDLE_AFTER_MS,

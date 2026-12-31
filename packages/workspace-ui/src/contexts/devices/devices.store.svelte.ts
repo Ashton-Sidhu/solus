@@ -36,12 +36,7 @@ const deviceKey = (serverId: string, target: DeviceTargetRef) => `${serverId}\u0
 
 export function deviceErrorMessage(cause: unknown): string {
   const message = cause instanceof Error ? cause.message : String(cause)
-  const parsed = parseDeviceError(message)
-  if (parsed) return parsed.message
-  if (/not (registered|found|a function)|unknown method|deviceState/i.test(message)) {
-    return 'This host does not support device previews. Update Solus on it.'
-  }
-  return message
+  return parseDeviceError(message)?.message ?? message
 }
 
 export class DevicesStore {

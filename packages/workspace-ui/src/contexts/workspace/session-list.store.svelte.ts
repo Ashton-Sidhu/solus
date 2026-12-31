@@ -222,11 +222,9 @@ export class SessionListStore {
     return () => { this.openSessionIds = () => [] }
   }
 
-  private async settledAfterFor(serverId: string): Promise<number | undefined> {
+  private settledAfterFor(serverId: string): number | undefined {
     const days = this.completedWindowDays
-    if (days === null || isSolusApiId(serverId)) return undefined
-    const capabilities = await serverConnections.capabilitiesFor(serverId).catch(() => null)
-    return capabilities?.sessionListSettledAfter ? completedWindowStart(days, Date.now()) : undefined
+    return days === null || isSolusApiId(serverId) ? undefined : completedWindowStart(days, Date.now())
   }
 
   private async readOpenOutOfList(api: ReturnType<typeof serverConnections.apiFor>, serverId: string, records: readonly SessionRecord[], settledAfter: number | undefined): Promise<SessionRecord[]> {
@@ -373,7 +371,7 @@ export class SessionListStore {
           sessionPullRequestsStore.adopt(serverId, records)
         }
       : undefined
-    const settledAfter = isSource ? await this.settledAfterFor(serverId) : undefined
+    const settledAfter = isSource ? this.settledAfterFor(serverId) : undefined
     if (!isCurrent()) return
     const answer = isSource
       ? await api.sessionRecordList(listFilter(knownRevision, settledAfter), onFirstPage).catch(() => null)

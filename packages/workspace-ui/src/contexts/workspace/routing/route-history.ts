@@ -89,7 +89,6 @@ interface BrowserHistoryLike {
 }
 
 interface BrowserLocationLike {
-  hash: string
   pathname: string
   search: string
 }
@@ -103,8 +102,8 @@ interface BrowserWindowLike {
   location: BrowserLocationLike
   history: BrowserHistoryLike
   navigation?: BrowserNavigationLike
-  addEventListener(type: 'popstate' | 'hashchange', listener: () => void): void
-  removeEventListener(type: 'popstate' | 'hashchange', listener: () => void): void
+  addEventListener(type: 'popstate', listener: () => void): void
+  removeEventListener(type: 'popstate', listener: () => void): void
 }
 
 export class BrowserRouteHistory implements RouteHistory {
@@ -122,16 +121,14 @@ export class BrowserRouteHistory implements RouteHistory {
   }
 
   current(): string {
-    const { hash, pathname, search } = this.browserWindow.location
-    if (hash.startsWith('#/')) return hash.slice(1)
+    const { pathname, search } = this.browserWindow.location
     const accountTab = this.accountOrigin && accountSettingsDestination(pathname)
     return accountTab ? `/settings/${accountTab}${search}` : `${pathname}${search}`
   }
 
   private address(location: string): string {
-    const path = location.replace(/^#/, '')
-    if (!this.accountOrigin) return path
-    return path.replace(/^\/settings\/(appearance|agent-profile)(?=\?|$)/, (_, tab: 'appearance' | 'agent-profile') => ACCOUNT_SETTINGS_PATHS[tab])
+    if (!this.accountOrigin) return location
+    return location.replace(/^\/settings\/(appearance|agent-profile)(?=\?|$)/, (_, tab: 'appearance' | 'agent-profile') => ACCOUNT_SETTINGS_PATHS[tab])
   }
 
   push(location: string): void {
@@ -158,14 +155,12 @@ export class BrowserRouteHistory implements RouteHistory {
   subscribe(listener: RouteListener): () => void {
     if (this.listeners.size === 0) {
       this.browserWindow.addEventListener('popstate', this.onBrowserNavigation)
-      this.browserWindow.addEventListener('hashchange', this.onBrowserNavigation)
     }
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
       if (this.listeners.size === 0) {
         this.browserWindow.removeEventListener('popstate', this.onBrowserNavigation)
-        this.browserWindow.removeEventListener('hashchange', this.onBrowserNavigation)
       }
     }
   }

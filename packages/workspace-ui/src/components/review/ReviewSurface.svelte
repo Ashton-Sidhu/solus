@@ -263,7 +263,7 @@
     try {
       await reviewGuideStore.generate(getApi(), getServerId(), getCtx(), identity, {
         ...resolveReviewAgent(settings),
-        ...(target ? { target } : { scope: "branch" }),
+        ...(target && { target }),
       });
     } catch (error) {
       toasts.error("Couldn't generate the review guide", {

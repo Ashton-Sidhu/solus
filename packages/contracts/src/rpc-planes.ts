@@ -97,7 +97,6 @@ export const RPC_PLANES = {
   codeIntelInstall: 'execution',
   codeIntelReindex: 'execution',
 
-  sessionDirectoryOpen: 'collaboration',
   sessionShellOpen: 'collaboration',
   projectList: 'collaboration',
   projectSave: 'collaboration',

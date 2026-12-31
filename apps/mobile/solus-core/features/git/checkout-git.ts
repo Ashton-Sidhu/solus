@@ -1,5 +1,5 @@
 import type { HostApi } from '@solus/client-core/host-api'
-import { checkoutStatus, type BranchRef, type ChangedFileStat, type DiffRequest, type GitAction, type GitActionResult, type GitBranchPage, type GitBranchPageInput, type GitRepositoryStatus } from '@solus/contracts/git-types'
+import type { checkoutStatus, BranchRef, ChangedFileStat, DiffRequest, GitAction, GitActionResult, GitBranchPage, GitBranchPageInput, GitRepositoryStatus } from '@solus/contracts/git-types'
 import { hostPathKey, sameHostPath } from '@solus/contracts/host-path'
 import type { Permission } from '@solus/contracts/permissions'
 import type { ProjectMemberFolder, TaskFolder } from '@solus/contracts/projects'
@@ -7,10 +7,9 @@ import type { SessionWorkspaceRequest, SessionWorkspaceState } from '@solus/cont
 import type { IpcContext } from '@solus/contracts/types'
 import { HostQuery, shownValue } from '../../lib/host-query'
 import { Listeners } from '../../lib/listeners'
-import { projectContext } from '../conversation/lib/ipc-context'
 import type { HostConnection } from '../hosts/host-connections'
 import { resolveAutoFeatureBranchName } from './lib/branch-names'
-import { appendBranchPage, BRANCH_PAGE_SIZE, pageOfBranches } from './lib/branch-pages'
+import { appendBranchPage, BRANCH_PAGE_SIZE } from './lib/branch-pages'
 
 export type CheckoutStatus = ReturnType<typeof checkoutStatus>
 
@@ -294,15 +293,9 @@ export class CheckoutGit {
   private async readCheckout(connection: HostConnection, input: CheckoutInput): Promise<RepositoryCheckout> {
     if (!this.deps.may(connection.hostId, 'host.git.read')) throw new Error('This connection cannot read Git status.')
     const { api } = connection
-    if (connection.facts.value('capabilities')?.checkoutStatus === true) {
-      const repository = await api.gitRepositoryStatus(input.cwd, { checkout: input.detail })
-      if (!repository.checkout) throw new Error("The host did not return this checkout's status.")
-      return { ...repository, checkout: repository.checkout }
-    }
-    let repository = await api.gitRepositoryStatus(input.cwd)
-    const state = await api.gitRefreshState(input.cwd, { includeDetails: input.detail === 'full' })
-    if (state && state.branch !== repository.branch) repository = await api.gitRepositoryStatus(input.cwd)
-    return { ...repository, checkout: checkoutStatus(repository, state) }
+    const repository = await api.gitRepositoryStatus(input.cwd, { checkout: input.detail })
+    if (!repository.checkout) throw new Error("The host did not return this checkout's status.")
+    return { ...repository, checkout: repository.checkout }
   }
 
   private async readBranchPage(connection: HostConnection, input: BranchListInput, cursor?: number): Promise<GitBranchPage> {
@@ -311,17 +304,7 @@ export class CheckoutGit {
     const page: GitBranchPageInput = { cwd: input.cwd, limit: BRANCH_PAGE_SIZE }
     if (input.query) page.query = input.query
     if (cursor !== undefined) page.cursor = cursor
-    if (connection.facts.value('capabilities')?.gitBranchPage === true) return api.gitBranchPage(page)
-    const [listed, repository] = await Promise.all([
-      api.worktreeBranches(projectContext(input.cwd, this.deps.organizationId()), { skipFetch: true }),
-      api.gitRepositoryStatus(input.cwd),
-    ])
-    return pageOfBranches({
-      listed,
-      currentBranch: repository.branch,
-      isRepository: repository.isRepository,
-      hasPrimaryRemote: !!repository.primaryRemoteName,
-    }, page)
+    return api.gitBranchPage(page)
   }
 
   private async checkOut(api: HostApi, target: CheckoutTarget, branch: Pick<BranchRef, 'name' | 'remoteOnly'>, create: boolean): Promise<string> {

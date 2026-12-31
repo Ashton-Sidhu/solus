@@ -1,4 +1,4 @@
-import { readHistoryThroughEntry } from '../../data/sessions/history-through-entry'
+import { readHistoryThroughPrompt } from '../../data/sessions/history-through-prompt'
 import { permissionsFor, RpcAccessError } from '../../admission/access-policy'
 import type { RpcMethod } from '@solus/contracts/rpc'
 import { wirePrincipalKind } from '../../admission/principal'
@@ -58,8 +58,8 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   registerWorkLiveHandlers(server, { live: deps.workLive, shares: deps.shares })
   registerAuthHandlers(server)
   registerPersonHistoryHandlers(server, (principal) => principal.kind === 'org-member' ? personMirrorScope(principal.userId) : null)
-  registerCapabilityHandlers(server, async () => ({ headless: true, desktopHandlers: false, agents: { claude: false, codex: false, agy: false }, dictation: false,
-    platform: process.platform, version: appVersion(), projectCount: 0, agentAuth: { claude: false }, gitAuth: { github: false } }))
+  registerCapabilityHandlers(server, async () => ({ headless: true, desktopHandlers: false, agents: { claude: false, codex: false, agy: false },
+    platform: process.platform, version: appVersion(), gitAuth: { github: false } }))
   server.register('start', async () => ({ projectPath: '', homePath: '', version: appVersion(), agents: [] }))
   server.register('connectionsGetServerInfo', async (_args, { principal }): Promise<ConnectionsServerInfo> => {
     const info: ConnectionsServerInfo = { host: deps.host, port: deps.port(), allowLan: false,
@@ -113,8 +113,8 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     const find = request.find && await findTranscriptHistory(scope, request.sessionId, request.find, cursor.before)
     if (find?.kind === 'hits') return { messages: [], before: null, findHits: find.hits }
     if (find?.kind === 'missing') return { messages: [], before: null, findWindow: null }
-    const page = find?.page ?? await readHistoryThroughEntry(
-      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.throughEntryId, request.compactTurns,
+    const page = find?.page ?? await readHistoryThroughPrompt(
+      before => readTranscriptPage(scope, request.sessionId, request.turnLimit, before), cursor.before, request.compactTurns,
     )
     const until = find?.until ?? cursor.at
     const [turnDiffs, activity] = await Promise.all([

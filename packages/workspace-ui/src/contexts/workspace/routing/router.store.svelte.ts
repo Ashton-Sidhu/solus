@@ -457,7 +457,7 @@ export class RouterStore {
     const browserHistory = new BrowserRouteHistory(window, accountOrigin)
     this.attachHistory(browserHistory)
 
-    if (window.location.hash.startsWith('#/') || window.location.pathname !== '/') {
+    if (window.location.pathname !== '/') {
       this.applyHistoryLocation(browserHistory.current())
     }
     browserHistory.replace(serializeLocation(this.location))

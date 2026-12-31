@@ -12,7 +12,7 @@ import { cliSkipLog } from './cli-skips'
 import { COMMAND_CHANGE_REFUSAL, HOST_REFERENCE_REFUSAL, mayRunCommands } from './command-admission'
 import type { IntegrationConnections } from './connections'
 import type { IntegrationGateway } from './gateway'
-import { googleWorkspaceAuth, retiredGoogleConnectorMessage } from './google-workspace'
+import { googleWorkspaceAuth } from './google-workspace'
 import type { IntegrationCreateInput, IntegrationPatch, IntegrationPlaceColumns, IntegrationStore } from './integration-store'
 import type { IntegrationOAuth } from './oauth'
 import { probeMcpServer } from './probe'
@@ -125,8 +125,6 @@ export class IntegrationWrites {
 
   async addServer(principal: Principal, owner: string, request: IntegrationUrlCreateRequest, place?: NewRecordPlace, hostReferences?: HostCredentialReference[]): Promise<Integration> {
     if (hostReferences?.length && !mayRunCommands(principal)) throw new Error(HOST_REFERENCE_REFUSAL)
-    const retired = retiredGoogleConnectorMessage(request.url)
-    if (retired) throw new Error(retired)
     const choice = request.auth ?? { kind: 'automatic' }
     const auth = await chosenAuth(request.url, choice, this.deps.oauth)
     const oauthChoice = choice.kind === 'automatic' || choice.kind === 'oauth' ? choice : null

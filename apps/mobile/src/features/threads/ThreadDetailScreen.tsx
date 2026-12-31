@@ -34,7 +34,7 @@ import { isSessionWorktreeSetup, worktreeSetupCardId } from "@solus/contracts/se
 import { useHistoryControls, useHostConnectionView } from "./session-screen-answers";
 import { sessionWorktreeSetup } from "./session-worktree-setup";
 import { useRequestTurnStop } from "./use-request-turn-stop";
-import { useHostCapability, useSessionComposer } from "./use-session-composer";
+import { useSessionComposer } from "./use-session-composer";
 import { useThreadComposerError } from "./composer-errors";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useRef, useState, useMemo, useSyncExternalStore } from "react";
@@ -153,8 +153,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const canOperate = controller.mayDrive && !props.operationLocked;
   const canStopTurn = useConversationMeta(store, selectCanStopTurn);
   const canStop = !isDraftMode && canStopTurn && controller.mayDrive;
-  const stopsTurnTarget = useHostCapability(hostId, (capabilities) => capabilities.stopSessionTurn === true);
-  const requestStop = useRequestTurnStop(controller, stopsTurnTarget);
+  const requestStop = useRequestTurnStop(controller);
   const worktreeItem = useTranscriptItem(store, "setup:" + worktreeSetupCardId(sessionId));
   const worktreeCard = worktreeItem?.kind === "setup" && isSessionWorktreeSetup(worktreeItem.card, sessionId)
     ? worktreeItem.card

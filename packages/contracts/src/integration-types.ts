@@ -445,7 +445,7 @@ export interface FoundFile {
 export interface FoundServerList {
   servers: FoundServer[]
   files: FoundFile[]
-  mayChange?: boolean
+  mayChange: boolean
   portScan?: FoundPortScan
 }
 
@@ -474,7 +474,6 @@ export interface IntegrationDiscovery {
 export type DiscoveredHostResult =
   | { kind: 'loaded'; list: FoundServerList }
   | { kind: 'failed'; message: string }
-  | { kind: 'unsupported' }
 
 export interface IntegrationDiscoveredEvent {
   discoveryId: string

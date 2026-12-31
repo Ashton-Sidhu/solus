@@ -6,9 +6,7 @@ import type { HostAppEndpoint } from './host-access'
 const CLOUD_APP_SOURCES: readonly AppAddressSource[] = ['solus', 'tailscale-funnel', 'custom']
 
 export function appAddressesOf(endpoint: HostAppEndpoint): AppAddress[] {
-  const listed = endpoint.addresses as AppAddress[] | undefined
-  if (listed) return listed
-  return endpoint.publicUrl ? [{ source: 'solus', url: endpoint.publicUrl, reach: 'internet' }] : []
+  return endpoint.addresses
 }
 
 export function cloudAppAddress(addresses: readonly AppAddress[]): AppAddress | null {

@@ -15,8 +15,7 @@ const bindingSchema = z.union([
   z.object({ value: z.string() }).strict(),
   z.object({ item: z.string(), field: z.string() }).strict(),
 ])
-// A plain string is a value from before bindings.
-const storedSecretsSchema = z.record(z.string(), z.union([z.string().transform((value) => ({ value })), bindingSchema]))
+const storedSecretsSchema = z.record(z.string(), bindingSchema)
 
 function keyOf(appId: string): string {
   return `app-${appId}`

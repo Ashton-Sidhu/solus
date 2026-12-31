@@ -79,7 +79,6 @@ function deriveCodeFontSize(baseFontSize: number): number {
 
 interface StoredAppearancePreferences {
   readonly baseFontSize?: number | null | undefined;
-  readonly markdownFontSize?: number | null | undefined;
   readonly codeFontSize?: number | null | undefined;
   readonly codeWordBreak?: boolean | null | undefined;
 }
@@ -88,7 +87,7 @@ export function resolveAppearancePreferences(
   stored: StoredAppearancePreferences | null | undefined,
 ): AppearancePreferences {
   return {
-    baseFontSize: normalizeBaseFontSize(stored?.baseFontSize ?? stored?.markdownFontSize),
+    baseFontSize: normalizeBaseFontSize(stored?.baseFontSize),
     codeFontSize:
       typeof stored?.codeFontSize === "number" && Number.isFinite(stored.codeFontSize)
         ? normalizeCodeFontSize(stored.codeFontSize)

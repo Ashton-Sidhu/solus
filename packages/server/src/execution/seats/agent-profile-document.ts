@@ -4,7 +4,6 @@ import {
   agentProfileEntrySchema,
   agentProfileKeyOf,
   agentProfileKeySchema,
-  isRetiredAgentProfileEntry,
   type AgentProfile,
   type AgentProfileDocumentPatch,
   type HostAgentProfileDocument,
@@ -35,7 +34,7 @@ function knownEntries(sent: AgentProfile): KnownEntries {
   const ignored: string[] = []
   for (const [key, value] of Object.entries(sent)) {
     const entry = agentProfileEntrySchema.safeParse(value)
-    if (agentProfileKeySchema.safeParse(key).success && entry.success && agentProfileKeyOf(entry.data) === key && !isRetiredAgentProfileEntry(entry.data)) entries[key] = entry.data
+    if (agentProfileKeySchema.safeParse(key).success && entry.success && agentProfileKeyOf(entry.data) === key) entries[key] = entry.data
     else ignored.push(key)
   }
   return { entries, ignored }

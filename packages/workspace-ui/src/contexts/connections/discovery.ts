@@ -28,7 +28,6 @@ export function filterUnsavedDiscoveredServers(input: DiscoveryFilterInput): Dis
   const out: DiscoveredServer[] = []
   const seen = new Set<string>()
   for (const server of input.discovered) {
-    if (!server.hostId) continue
     if (server.hostId === input.selfHostId) continue
     if (registered.has(server.hostId)) continue
     if (seen.has(server.hostId)) continue

@@ -43,20 +43,12 @@ function normalizeMobileThemeId(value: unknown): MobileThemeId {
 }
 
 export function resolveMobileThemeIds(preferences: {
-  readonly themeId?: unknown;
   readonly lightThemeId?: unknown;
   readonly darkThemeId?: unknown;
 }): MobileThemeIds {
-  const legacyThemeId = normalizeMobileThemeId(preferences.themeId);
   return {
-    light:
-      preferences.lightThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.lightThemeId),
-    dark:
-      preferences.darkThemeId === undefined
-        ? legacyThemeId
-        : normalizeMobileThemeId(preferences.darkThemeId),
+    light: normalizeMobileThemeId(preferences.lightThemeId),
+    dark: normalizeMobileThemeId(preferences.darkThemeId),
   };
 }
 

@@ -4,7 +4,7 @@ import type { WebhookAdminDeliverySummary, WebhookAdminMirrorPayload, WebhookAdm
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { cloudAccountOf } from '../../host/host-user'
 import { createLogger } from '../../logger'
-import { appendDelivery, deliveryActorOf, kindSupported } from '../delivery-queue'
+import { appendDelivery, deliveryActorOf } from '../delivery-queue'
 
 const log = createLogger('webhooks', 'webhook-mirror.ts')
 
@@ -23,7 +23,6 @@ export interface MirroredWebhook {
 
 function queue(webhook: MirroredWebhook, key: string, payload: WebhookAdminMirrorPayload, registered: boolean): void {
   if (!registered || webhook.organizationId === LOCAL_ORGANIZATION_ID) return
-  if (!kindSupported(webhook.organizationId, 'webhooks')) return
   appendDelivery({ organizationId: webhook.organizationId, actorUserId: deliveryActorOf(webhook.ownerKey) }, 'webhooks', [{ key, payload }])
 }
 

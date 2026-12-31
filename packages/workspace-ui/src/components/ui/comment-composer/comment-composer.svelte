@@ -20,7 +20,6 @@
     submitLabel?: string;
     submitOn?: FieldSubmitKey;
     surface?: CommentComposerSurface;
-    framed?: boolean;
     autoFocus?: boolean;
     disabled?: boolean;
     maxHeight?: number;
@@ -43,7 +42,6 @@
     submitLabel = "Comment",
     submitOn = "mod-enter",
     surface,
-    framed,
     autoFocus = true,
     disabled = false,
     maxHeight = 120,
@@ -80,7 +78,7 @@
 
   const canSave = $derived(hasContent && !uploadingImage && !disabled);
   const hint = $derived(submitOn === "enter" ? "↵ to save" : `${formatComboText({ mod: true, code: "Enter" })} to save`);
-  const resolvedSurface = $derived(surface ?? (framed === false ? "embedded" : "floating"));
+  const resolvedSurface = $derived(surface ?? "floating");
 
   function handleSave() {
     const comment = inputEl?.getMarkdown().trim() ?? value.trim();

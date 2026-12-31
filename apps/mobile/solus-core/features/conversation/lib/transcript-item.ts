@@ -66,7 +66,6 @@ export function activityItem(activity: Activity): TranscriptItem | null {
     case 'browser_recorded': return { kind: 'browser_recording', id, recording: activity.recording, timestamp: activity.at }
     case 'forked': return { kind: 'fork', id, activity }
     case 'agent_switched': return { kind: 'handoff', id, activity }
-    case 'seat_needed':
     case 'prompt_sent':
     case 'worktree_offered':
     case 'worktree_offer_decided': return null

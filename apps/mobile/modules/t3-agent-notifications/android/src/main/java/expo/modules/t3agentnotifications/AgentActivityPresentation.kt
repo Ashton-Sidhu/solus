@@ -87,9 +87,6 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
   val threadCount =
     activeCount + rows.count { ActivityPhase.forStatus(it.status)?.finished == true }
   private val singleProject = rows.map { it.project }.distinct().size == 1
-  private val legacyBody = (0..4).mapNotNull { data["activity_line_$it"]?.take(300) }
-    .takeIf { it.isNotEmpty() }?.joinToString("\n")
-    ?: data["activity_body"].orEmpty().take(240)
 
   val summary = when {
     hero == null -> data["activity_title"]?.takeIf { it.isNotBlank() }?.take(120)
@@ -134,7 +131,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
   }
 
   private fun body(context: Context): CharSequence = when {
-    hero == null -> legacyBody
+    hero == null -> ""
     rows.size == 1 -> statusLine(context, hero.copy(title = hero.project), "")
     else -> SpannableStringBuilder().apply {
       rows.forEachIndexed { index, row ->

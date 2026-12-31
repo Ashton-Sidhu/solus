@@ -16,7 +16,6 @@ export interface AcpAgentLaunch {
   connectionKey: string
   workspaceKey?: string
   authMethod: string | null
-  tempRoot: string | null
   place?: string
   waitForMcp?(startedAt: number, signal: AbortSignal): Promise<void>
 }

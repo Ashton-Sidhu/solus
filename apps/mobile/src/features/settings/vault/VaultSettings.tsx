@@ -1,6 +1,6 @@
 import type { HostApi } from "@solus/client-core/host-api";
 import type { VaultItem, VaultState } from "@solus/contracts/vault-items";
-import { errorMessage, isUnsupportedMethodError } from "@solus-mobile/features/settings/integrations";
+import { errorMessage } from "@solus-mobile/features/settings/integrations";
 import { useState } from "react";
 import * as Dialog from "../../../components/ui/Dialog";
 import { useSettingsEnvironmentMenu } from "../components/SettingsEnvironmentFilterHeader";
@@ -53,8 +53,6 @@ function HostVault({ id, label }: { id: string; label: string }) {
           <Note>Reading the vault…</Note>
         ) : isVaultRefusal(error) ? (
           <Note>Only the owner of this machine can use its vault.</Note>
-        ) : isUnsupportedMethodError(error) ? (
-          <Note>This host has no vault. Update Solus on it.</Note>
         ) : (
           <>
             <Note>{error}</Note>

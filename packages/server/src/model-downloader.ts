@@ -65,7 +65,7 @@ function partialPathsFor(entry: VoiceModelManifestEntry) {
 }
 
 function downloadUrlsFor(entry: VoiceModelManifestEntry): string[] {
-  const override = process.env.SOLUS_VOICE_MODEL_BASE_URL ?? process.env.SOLUS_PARAKEET_MODEL_BASE_URL
+  const override = process.env.SOLUS_VOICE_MODEL_BASE_URL
   if (override) {
     return [`${override.replace(/\/+$/, '')}/${entry.file}`]
   }

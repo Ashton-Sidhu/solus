@@ -548,14 +548,7 @@ export function createViewSql(view: ViewRegistration): string {
   return `CREATE VIEW ${view.view} AS\nSELECT ${selects}\nFROM spans WHERE ${slice}`
 }
 
-const LEGACY_VIEW_NAMES = [
-  'setups', 'thinking_spans', 'response_streams', 'tool_calls', 'permission_waits',
-  'queue_waits', 'rate_limit_waits', 'background_tasks', 'agent_runs',
-  'internal_rpc', 'internal_indexer_sweeps', 'internal_worktree_ops',
-]
-
 export function createMetricsViews(db: { exec(sql: string): void }): void {
-  for (const name of LEGACY_VIEW_NAMES) db.exec(`DROP VIEW IF EXISTS ${name}`)
   for (const view of viewRegistrations()) {
     db.exec(`DROP VIEW IF EXISTS ${view.view}`)
     db.exec(createViewSql(view))

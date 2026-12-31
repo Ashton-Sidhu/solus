@@ -46,7 +46,6 @@ export interface ProjectMachine {
 }
 
 export interface ProjectsDeps {
-  opening?(hostId: string): Promise<Project[] | null> | undefined
   scope(): string
   machines(): ProjectMachine[]
   knowsAllHosts?(): boolean
@@ -232,12 +231,12 @@ export class Projects {
     })
   }
 
-  async load(hostId: string, opening?: Promise<Project[] | null>): Promise<void> {
+  async load(hostId: string): Promise<void> {
     this.followScope()
     const connection = this.connectionOf(hostId)
     if (!connection) return
     if (!this.hostStatus.has(hostId)) this.setStatus(hostId, 'loading')
-    const read = Promise.resolve(opening).then(copies => copies ?? connection.api.projectList({ includeDeleted: true }))
+    const read = connection.api.projectList({ includeDeleted: true })
     this.listReads.set(hostId, read)
     try {
       const copies = await read
@@ -401,7 +400,7 @@ export class Projects {
           if (this.hostStatus.has(hostId)) void this.load(hostId)
         }),
       })
-      void this.load(hostId, this.deps.opening?.(hostId))
+      void this.load(hostId)
     }
   }
 

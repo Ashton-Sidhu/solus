@@ -21,7 +21,7 @@ export async function discoverMcpServers(input: {
       (cause: unknown): DiscoveredHostResult => {
         const message = cause instanceof Error && cause.message.trim() ? cause.message.trim() : 'The host did not answer.'
         if (host.hostId) log.info('discovery_host_failed', { hostId: host.hostId, error: message })
-        return /no handler for/i.test(message) ? { kind: 'unsupported' } : { kind: 'failed', message }
+        return { kind: 'failed', message }
       },
     ).then((result) => publish({ discoveryId, host, result }))
   }

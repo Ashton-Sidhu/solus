@@ -101,13 +101,9 @@
 
   function runSaved(query: SavedMetricsQuery): void {
     onRun();
-    if (query.form === "sql" && query.sql) {
-      store.form = "sql";
-      store.setUserSql(query.sql);
-      void store.runSql(query.sql);
-    } else if (query.spec) {
-      void store.runSpec(query.spec);
-    }
+    store.form = "sql";
+    store.setUserSql(query.sql);
+    void store.runSql(query.sql);
   }
 
   function runAgain(record: QueryRunRecord): void {

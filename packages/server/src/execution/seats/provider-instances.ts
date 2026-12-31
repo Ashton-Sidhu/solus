@@ -74,7 +74,7 @@ export class ProviderInstances {
         }
       }
     }
-    return { ...snapshot, configurationVersion: 2 }
+    return snapshot
   }
 
   allowsCodexTool(personKey: string, approval: CodexToolApproval): boolean {

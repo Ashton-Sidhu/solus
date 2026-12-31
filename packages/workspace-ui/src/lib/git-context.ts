@@ -19,12 +19,6 @@ function capitalizeFirst(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
-function removeSolusWorktreeSuffix(value: string): string {
-  return value
-    .replace(/-[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, '')
-    .replace(/-[a-z0-9]{5}$/i, '')
-}
-
 function formatFriendlyBranchName(branch: string): string {
   const words = branch
     .replace(/[^a-z0-9]+/gi, ' ')
@@ -41,7 +35,7 @@ export function worktreeDisplayName(branch: string): string {
 }
 
 export function formatWorktreeDisplayName(branch: string): string {
-  return formatFriendlyBranchName(removeSolusWorktreeSuffix(worktreeDisplayName(branch)))
+  return formatFriendlyBranchName(worktreeDisplayName(branch))
 }
 
 export function pickerBranches(branches: readonly BranchRef[], shownApart: ReadonlySet<string>): BranchRef[] {

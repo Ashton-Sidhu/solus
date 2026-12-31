@@ -10,7 +10,7 @@ import { hostCatalog } from '@solus/client-core/host-catalog'
 import { INTEGRATION_OAUTH_LOOPBACK_URL } from '@solus/contracts/integrations/oauth-callback'
 import { IntegrationSignIn } from '@solus/contracts/integrations/integration-sign-in'
 import type { SetupHandoff } from '@solus/contracts/integrations/setup-handoff'
-import { errorText, IntegrationSignIns, isUnsupportedHostError, type IntegrationsState } from './integration-sign-ins.svelte'
+import { errorText, IntegrationSignIns, type IntegrationsState } from './integration-sign-ins.svelte'
 
 export type ProbeAttempt = { result: IntegrationProbeResult } | { error: string }
 
@@ -98,17 +98,16 @@ export class IntegrationsStore extends IntegrationSignIns {
       const integrations = await serverConnections.apiFor(serverId).integrationList()
       const current = this.states.get(serverId)
       if (current?.revision !== revision) return
-      this.states.set(serverId, { ...current, integrations, loading: false, error: '', isUnsupported: false, isDisconnected: false })
+      this.states.set(serverId, { ...current, integrations, loading: false, error: '', isDisconnected: false })
       for (const id of current.tools.keys()) {
         if (!integrations.some((integration) => integration.id === id)) { current.tools.delete(id); current.processes.forget(id) }
       }
       for (const integration of integrations) if (showsFactsOnRow(integration)) void current.processes.load(integration.id)
-    } catch (cause) {
+    } catch {
       const current = this.states.get(serverId)
       if (current?.revision !== revision) return
-      const isUnsupported = isUnsupportedHostError(cause)
       const isDisconnected = serverConnections.readinessFor(serverId).readiness !== 'ready'
-      this.states.set(serverId, { ...current, loading: false, isUnsupported, isDisconnected, error: isUnsupported ? '' : 'Could not load integrations.' })
+      this.states.set(serverId, { ...current, loading: false, isDisconnected, error: 'Could not load integrations.' })
     }
   }
 
@@ -137,7 +136,7 @@ export class IntegrationsStore extends IntegrationSignIns {
       onStarted: (integrationId) => { void this.loadTools(serverId, integrationId) },
     })
     return {
-      integrations: null, tools: new SvelteMap(), facts, toolErrors, loading: false, error: '', saving: false, writeError: '', isUnsupported: false, isDisconnected: false, revision: 0,
+      integrations: null, tools: new SvelteMap(), facts, toolErrors, loading: false, error: '', saving: false, writeError: '', isDisconnected: false, revision: 0,
       connections: new SvelteMap(), connectionsStatus: 'loading', connectFlows: new SvelteMap(), processes,
     }
   }
@@ -220,10 +219,10 @@ export class IntegrationsStore extends IntegrationSignIns {
         if (!changed.has(connection.integrationId)) current.connections.set(connection.integrationId, connection)
       }
       this.states.set(serverId, { ...current, connectionsStatus: 'loaded' })
-    } catch (cause) {
+    } catch {
       const current = this.states.get(serverId)
       if (!current || this.connectionRevisions.get(serverId) !== revision) return
-      this.states.set(serverId, { ...current, connectionsStatus: isUnsupportedHostError(cause) ? 'unsupported' : 'error' })
+      this.states.set(serverId, { ...current, connectionsStatus: 'error' })
     } finally {
       if (this.connectionEventsDuringLoad.get(serverId) === changed) this.connectionEventsDuringLoad.delete(serverId)
     }

@@ -591,5 +591,5 @@ export class NotificationHubClient {
 }
 
 function isUnsupported(error: Error): boolean {
-  return error.message.startsWith('Unknown method') || rpcErrorCode(error) === 'PLANE_DISABLED'
+  return rpcErrorCode(error) === 'PLANE_DISABLED'
 }

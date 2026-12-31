@@ -15,7 +15,6 @@ import type { KeyValueStore, SecretStore } from '../../platform/ports'
 
 
 const CREDENTIALS_KEY = 'solus.mobile.hostCredentials'
-const RETIRED_HOSTS_KEY = 'solus.mobile.hosts.v1'
 const CATALOG_CACHE_KEY = 'solus.mobile.hostCatalogCache.v1'
 const tokenKey = (hostId: string) => `solus.mobile.hostToken.${hostId}`
 
@@ -49,7 +48,6 @@ export function keychainCredentials(storage: KeyValueStore, secrets: SecretStore
   }
   return {
     read: async () => {
-      storage.removeItem(RETIRED_HOSTS_KEY)
       const credentials = readRecords()
       await Promise.all([...credentials].map(async ([hostId, credential]) => {
         credential.token = (await secrets.get(tokenKey(hostId))) ?? ''

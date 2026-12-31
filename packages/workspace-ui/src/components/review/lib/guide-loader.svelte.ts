@@ -23,7 +23,7 @@ function guideRequestOptions(opts: GuideLoaderOptions): ReviewGuideRequestOption
   const target = opts.getTarget?.();
   return {
     ...opts.getAgent(),
-    ...(target ? { target } : { scope: "branch" }),
+    ...(target && { target }),
   };
 }
 

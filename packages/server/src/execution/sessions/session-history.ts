@@ -125,7 +125,7 @@ export class SessionHistory {
     const segments = historySegments(lineage, provider, sessionId, projectPath)
     const lineageAt = performance.now()
     const scope = JSON.stringify(lineage ? [lineage.sessionId] : [provider, sessionId])
-    const compact = !!request.compactTurns && !request.find && !request.throughEntryId
+    const compact = !!request.compactTurns && !request.find
     const readHistory = (cachePage: boolean) => loadHistoryPage(
       scope, segments, request.turnLimit, request.before,
       async (segment, turnLimit, before) => {

@@ -142,7 +142,6 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
     const [id, raw] = args
     const audience = z.enum(ISSUE_COMMENT_AUDIENCES)
     const input = z.union([
-      z.string().transform((body) => ({ body })),
       z.object({ body: z.string(), audience }),
       z.object({ draft: z.object({ body: z.string(), audience: audience.optional() }) }),
     ]).parse(raw)

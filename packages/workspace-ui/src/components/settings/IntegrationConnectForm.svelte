@@ -132,8 +132,6 @@
     <div class="min-w-0 flex-1">
       {#if !hostState || hostState.connectionsStatus === "loading"}
         {@render pending("Checking your connection…")}
-      {:else if hostState.connectionsStatus === "unsupported"}
-        <p class="text-workspace-chrome text-muted-foreground">Update this host to sign in to {integrationName}.</p>
       {:else if hostState.connectionsStatus === "error" && compact}
         <p role="alert" class="text-workspace-chrome text-(--solus-status-error)">Could not read your connection.</p>
       {:else if hostState.connectionsStatus === "error"}

@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import {
   EXECUTION_PREFERENCE_KEYS,
-  addShowMeLens,
   PERSONAL_SETTING_KEYS,
   PERSONAL_SETTING_SCHEMAS,
   personalSettingsWithDefaults,
@@ -154,23 +153,9 @@ export class PersonalSettingsStore {
 
 
   private load(accountKey: string): Profile | null {
-    const migrationKey = `${profileKey(accountKey)}:show-me.v1`
     const raw = this.storage.getItem(profileKey(accountKey))
-    if (!raw) {
-      this.storage.setItem(migrationKey, 'done')
-      return null
-    }
-    const parsed = profileJsonSchema.safeParse(raw)
-    if (!parsed.success) return null
-    const profile = parsed.data
-    if (this.storage.getItem(migrationKey) === 'done') return profile
-    const settings = addShowMeLens(profile.settings)
-    if (settings !== profile.settings) {
-      profile.settings = settings
-      this.storage.setItem(profileKey(accountKey), JSON.stringify(profile))
-    }
-    this.storage.setItem(migrationKey, 'done')
-    return profile
+    if (!raw) return null
+    return profileJsonSchema.safeParse(raw).data ?? null
   }
 
   private save(): void {

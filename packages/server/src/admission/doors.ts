@@ -93,7 +93,7 @@ export async function guestPrincipalFor(
 }
 
 export function pairedPrincipalFor(sessionToken: string): Admission {
-  if (hostPolicies().hostSetting('remoteAccess')?.value === false) return { ok: false, reason: 'pairing-refused' }
+  if (hostPolicies().hostSetting('remoteAccess')?.value === 'off') return { ok: false, reason: 'pairing-refused' }
   const paired = verifySessionToken(sessionToken)
   if (!paired) return { ok: false, reason: 'pairing-refused' }
   return { ok: true, principal: { kind: 'owner', via: 'local', deviceId: paired.deviceId, deviceLabel: paired.deviceLabel, expiresAt: null } }

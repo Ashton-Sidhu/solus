@@ -753,7 +753,6 @@ export class InsightsStore {
     const query: SavedMetricsQuery = {
       id: `sq_${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       name,
-      form: 'sql',
       sql: this.form === 'sql' ? this.sqlText : this.compiledSql || this.sqlText,
       createdAt: now,
       updatedAt: now,

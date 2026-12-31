@@ -115,7 +115,7 @@ export class CloudHistory {
     return this.cloud.connection === connection && generation === connection.state.sessionGeneration ? page : null
   }
 
-  async readOlder(model: TranscriptModel, throughEntryId?: string, beforeInsert?: () => void, active = () => true): Promise<void> {
+  async readOlder(model: TranscriptModel, beforeInsert?: () => void, active = () => true): Promise<void> {
     const copy = this.copies.get(model)
     const cursor = model.olderCursor
     if (!copy || !cursor) return
@@ -124,12 +124,11 @@ export class CloudHistory {
     const generation = connection.state.sessionGeneration
     const current = () => active() && this.cloud.connection === connection && generation === connection.state.sessionGeneration && model.olderCursor === cursor
     const read = (before: string) => readSessionCloudPage(connection.api, {
-      ...compactFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before, throughEntryId,
+      ...compactFeedHistoryOptions, sessionId: copy.sessionId, provider: copy.provider, before,
     })
     const load = () => readThroughPrompt(cursor, read, current)
     const cache = this.sessionCache?.forHost(connection.hostId)
-    const page = throughEntryId ? await read(cursor)
-      : await (cache?.olderPage(copy.sessionId, model.historyRevision, cursor, load, current) ?? load())
+    const page = await (cache?.olderPage(copy.sessionId, model.historyRevision, cursor, load, current) ?? load())
     if (!page) return
     beforeInsert?.()
     if (current()) this.applyPage(model, copy, page)

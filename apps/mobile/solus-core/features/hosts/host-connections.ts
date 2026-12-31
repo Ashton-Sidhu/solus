@@ -201,7 +201,7 @@ export class HostConnections {
           connection.notifyAccepted()
           if (this.inForeground) {
             this.ensureActivityLease()
-            void connection.api.activityLease?.(true)?.catch(() => {})
+            void connection.api.activityLease(true).catch(() => {})
           }
           this.introducer.run()
           connection.pairings?.refresh()
@@ -418,7 +418,7 @@ export class HostConnections {
   private sendActivityLeases(foreground: boolean): void {
     for (const connection of this.connections.values()) {
       if (connection.link.readiness !== 'ready') continue
-      void connection.api.activityLease?.(foreground)?.catch(() => {})
+      void connection.api.activityLease(foreground).catch(() => {})
     }
   }
 

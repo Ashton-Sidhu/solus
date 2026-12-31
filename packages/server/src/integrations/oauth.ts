@@ -17,7 +17,6 @@ import type { IntegrationClients, IntegrationConnectionStore } from './connectio
 import type { IntegrationStore } from './integration-store'
 import { readServerIdentity, ServerCredentialRefusedError } from './server-identity'
 import { solusServerFor } from './solus-servers'
-import { retiredGoogleConnectorMessage } from './google-workspace'
 import { googleAccountEmail, googleWorkspaceSignIn } from '@solus/contracts/integrations/google-workspace'
 import { firstPartyFor, firstPartyOAuthClient } from './first-party'
 import { PublishedClientMetadata } from './client-metadata'
@@ -174,8 +173,6 @@ export class IntegrationOAuth {
   }
 
   async start(integration: Integration, options: IntegrationOAuthStartOptions): Promise<IntegrationConnectStartResult> {
-    const retired = retiredGoogleConnectorMessage(integration.url)
-    if (retired) throw new Error(retired)
     if (integration.auth.kind !== 'oauth') throw new Error('This integration does not sign in with OAuth.')
     const personKey = requirePersonKey()
     this.dropExpired()

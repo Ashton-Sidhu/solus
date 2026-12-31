@@ -10,7 +10,6 @@ import { installWorkStorage, workStorageProviderSchema } from '../../data/works/
 import { GitWorkStorage } from '../../data/works/git-work-storage'
 import { GitWorkTransport } from './git-work-transport'
 import { LocalGitRepositoryProvider } from '../git-storage/local-git-repository-provider'
-import { migrateLocalWorkHistory } from './local-work-migration'
 import { WorkArchiveWriter } from './work-archive-writer'
 
 export interface WorkStorageEnvironment {
@@ -98,10 +97,6 @@ export async function startWorkStorage(input: {
     pendingAt = null
     running = withUserScope(null, async () => {
       let nextAt: number | null = null
-      if (!input.cloud && localGit) {
-        const migrated = await migrateLocalWorkHistory(input.database, localGit)
-        if (migrated >= 5) nextAt = now()
-      }
       for (const writer of writers) {
         const writerNext = await writer.runDue()
         if (writerNext !== null) nextAt = nextAt === null ? writerNext : Math.min(nextAt, writerNext)

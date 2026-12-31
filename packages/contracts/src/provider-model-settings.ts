@@ -19,7 +19,7 @@ export function availableSessionProvider(preferred: AgentId, agents: readonly Pi
 }
 
 export function providerDefaultModel(provider: AgentId, savedModel?: string, defaultModel?: string): string | null {
-  if (savedModel && savedModel !== 'auto') return savedModel
+  if (savedModel) return savedModel
   return (defaultModel ?? builtInModelFor(provider)) || null
 }
 

@@ -534,7 +534,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsThreads: createNativeStackScreen({
     screen: LazySolusSessionSettings,
-    linking: { path: "settings/thread-preferences", alias: ["settings/provider-accounts"] },
+    linking: "settings/thread-preferences",
     options: settingsPage(),
   }),
   SettingsAbout: createNativeStackScreen({
@@ -589,7 +589,7 @@ const SETTINGS_SCREENS = {
   }),
   SettingsVoice: createNativeStackScreen({
     screen: LazySolusVoice,
-    linking: { path: "settings/voice", alias: ["settings/microphone"] },
+    linking: "settings/voice",
     options: settingsPage(),
   }),
   SettingsVoiceModels: createNativeStackScreen({
@@ -853,7 +853,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     NewTaskProject: createNativeStackScreen({
       screen: LazyNewTaskRouteScreen,
-      linking: { path: "new", alias: ["new/project"] },
+      linking: "new",
       options: pageRoute(),
     }),
     NewTaskEnvironment: createNativeStackScreen({

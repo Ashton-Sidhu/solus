@@ -7,8 +7,6 @@ import {
   deliveryDestinations,
   dropQueuedFor,
   listDelivery,
-  kindSupported,
-  markKindUnsupported,
   onDeliveryQueued,
   queueSessionReports,
   type DeliveryDestination,
@@ -23,10 +21,8 @@ import { LOCAL_ORGANIZATION_ID } from '../admission/principal'
 import type { FetchLike } from '../admission/access-tokens'
 import { DelegationError } from './delegations'
 import { personOfMirrorScope } from '../data/sessions/mirror-scope'
-import { RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, RUNNER_REQUEST_INVALID, runnerDeliverRefusalSchema, runnerDeliverResponseSchema, unknownKindError, type RunnerDeliverRequest } from '@solus/contracts/runner-delivery'
-import { RUNNER_BATCH_BYTES, type DeliveryKind } from './runner-protocol'
-
-const ROLLOUT_KINDS: ReadonlySet<DeliveryKind> = new Set(['webhooks', 'turn-diff', 'personal-session'])
+import { RUNNER_BATCH_LIMIT, RUNNER_DELIVER_PATH, runnerDeliverRefusalSchema, runnerDeliverResponseSchema, type RunnerDeliverRequest } from '@solus/contracts/runner-delivery'
+import { RUNNER_BATCH_BYTES } from './runner-protocol'
 
 const log = createLogger('main', 'runner-delivery')
 
@@ -180,8 +176,7 @@ export class RunnerDelivery {
 
   private async reportPersonalBatch(ids: string[]): Promise<void> {
     try {
-      const reports = await readPersonalSessions(ids)
-      const items = reports.filter(item => kindSupported(item.destination.organizationId, 'personal-session'))
+      const items = await readPersonalSessions(ids)
       queueSessionReports({ kind: 'personal-session', items })
     } catch (error) {
       if (ids.length > 1) {
@@ -291,12 +286,6 @@ export class RunnerDelivery {
       if (items.length === 0) return 'ok'
       const body: RunnerDeliverRequest = { hostId, items }
       const answered = await this.post(apiUrl, token, destination.organizationId, body)
-      if (answered.kind === 'refused' && answered.status === 400 && answered.error === RUNNER_REQUEST_INVALID) {
-        const newer = [...new Set(items.map((item) => item.kind))].filter((kind) => ROLLOUT_KINDS.has(kind))
-        if (!newer.length) return 'failed'
-        for (const kind of newer) markKindUnsupported(destination.organizationId, kind)
-        continue
-      }
       if (answered.kind === 'unauthorized' || (answered.kind === 'refused' && answered.status === 403)) {
         const actor = destination.actorUserId || this.deps.owner()
         if (actor) this.deps.onRefused?.(actor)
@@ -309,9 +298,6 @@ export class RunnerDelivery {
       }
       const { lastSeq, failed } = parsed.data
       const acked = ackDelivery(destination, lastSeq, failed)
-      for (const kind of new Set(failed.flatMap((entry) => items.find((item) => item.seq === entry.seq && entry.error === unknownKindError(item.kind))?.kind ?? []))) {
-        markKindUnsupported(destination.organizationId, kind)
-      }
       log.info('runner_delivered', { hostId, organizationId: destination.organizationId, sent: items.length, acked, lastSeq, failed: failed.length })
       if (lastSeq < items[items.length - 1].seq) {
         this.fail('runner_delivery_deferred', new Error(`The Solus API deferred item ${items.find((item) => item.seq > lastSeq)?.seq ?? lastSeq + 1}`))

@@ -1,7 +1,7 @@
 import type { AtlassianCliSetup, AtlassianCliSetupRequest, AtlassianCliSite } from '@solus/contracts/atlassian-cli'
 import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { errorText, isUnsupportedHostError } from './integration-sign-ins.svelte'
+import { errorText } from './integration-sign-ins.svelte'
 
 export type CliSetupAction = AtlassianCliSetupRequest['action']
 
@@ -16,7 +16,7 @@ export interface CliApiTokenInput {
 export interface CliSetupState {
   integrationId: string
   setup: AtlassianCliSetup | null
-  status: 'loading' | 'loaded' | 'unsupported' | 'error'
+  status: 'loading' | 'loaded' | 'error'
   pending: CliSetupAction | null
   error: string
   openedCode: string | null
@@ -140,10 +140,10 @@ export class CliSetupsStore {
     try {
       const setup = await serverConnections.apiFor(serverId).integrationCliSetup({ id: state.integrationId, action: 'read' })
       if (this.readSequence.get(serverId) === sequence) this.apply(serverId, setup)
-    } catch (cause) {
+    } catch {
       const current = this.states.get(serverId)
       if (!current || this.readSequence.get(serverId) !== sequence) return
-      this.states.set(serverId, { ...current, status: isUnsupportedHostError(cause) ? 'unsupported' : 'error' })
+      this.states.set(serverId, { ...current, status: 'error' })
     }
   }
 

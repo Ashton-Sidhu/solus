@@ -40,7 +40,6 @@ export type ActivityKind =
   | { kind: 'question_answered'; questionId: string }
   | { kind: 'rate_limit_decided'; action: RateLimitDecisionAction }
   | { kind: 'queued_prompt_changed'; queueId: string; change: 'removed' | 'edited'; author?: User }
-  | { kind: 'seat_needed'; provider: AgentId }
   | { kind: 'prompt_sent'; promptHash: string; suggestedBy?: User; shown?: string }
   | { kind: 'renamed'; title: string }
   | { kind: 'shared'; with: 'organization' | 'user'; userId?: UserId }
@@ -121,7 +120,6 @@ export const activityKindSchema: z.ZodType<ActivityKind> = z.discriminatedUnion(
   z.object({ kind: z.literal('question_answered'), questionId: z.string() }),
   z.object({ kind: z.literal('rate_limit_decided'), action: z.enum(['send_now', 'stop', 'wait']) }),
   z.object({ kind: z.literal('queued_prompt_changed'), queueId: z.string(), change: z.enum(['removed', 'edited']), author: userSchema.optional() }),
-  z.object({ kind: z.literal('seat_needed'), provider: agentIdSchema }),
   z.object({ kind: z.literal('prompt_sent'), promptHash: z.string(), suggestedBy: userSchema.optional(), shown: z.string().optional() }),
   z.object({ kind: z.literal('renamed'), title: z.string() }),
   z.object({ kind: z.literal('shared'), with: z.enum(['organization', 'user']), userId: userIdSchema.optional() }),

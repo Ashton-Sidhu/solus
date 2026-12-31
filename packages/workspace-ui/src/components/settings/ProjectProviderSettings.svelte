@@ -23,8 +23,7 @@
   <p class="px-4 pb-3 text-sm text-muted-foreground">Your private choices on this host. Inherit uses your host settings. These choices apply to all worktrees of this project.</p>
   {#if view.loading}<p role="status" class="px-4 text-sm text-muted-foreground">Loading provider settings…</p>{/if}
   {#if view.error}<p role="alert" class="px-4 text-sm text-destructive">{view.error}</p>{/if}
-  {#if view.snapshot && view.snapshot.configurationVersion !== 2}<p role="status" class="px-4 text-sm text-muted-foreground">Update this host to use project provider overrides. Existing host settings still apply.</p>{/if}
-  {#if view.snapshot?.configurationVersion === 2}
+  {#if view.snapshot}
     {#each PROVIDERS as provider (provider.id)}
       <SettingsRow label="{provider.label} instance" description="For new sessions only.">
         {#snippet control()}<SettingsSelect disabled={view.saving} options={[{ value: "", label: "Inherit host choice" }, ...view.snapshot!.instances.filter((instance) => instance.provider === provider.id).map((instance) => ({ value: instance.id, label: instance.displayName }))]} value={override?.selected[provider.id] ?? ""} onSelect={(value) => save({ kind: "selected", provider: provider.id, instanceId: value || null })} ariaLabel="Project {provider.label} instance" />{/snippet}

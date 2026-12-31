@@ -10,7 +10,6 @@ export interface AndroidActivityData {
   readonly activity_phase: string;
   readonly activity_active_count: string;
   readonly activity_attention_count: string;
-  readonly activity_body: string;
   readonly activity_path: string;
   readonly activity_expires_at: string;
   readonly activity_line_0?: string;

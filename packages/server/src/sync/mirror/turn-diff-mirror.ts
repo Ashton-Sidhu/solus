@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
 import { writeTurnDiffPatch } from '../../git/session-code-bundle'
 import { createLogger } from '../../logger'
-import { appendDelivery, kindSupported } from '../delivery-queue'
+import { appendDelivery } from '../delivery-queue'
 import { TURN_DIFF_PATCH_BYTES, type TurnDiffMirrorPayload } from '../runner-protocol'
 import { turnDiffDestination } from './transcript-mirror'
 
@@ -23,7 +23,7 @@ export async function mirrorTurnDiff(turn: EndedTurn): Promise<void> {
   const last = turn.snapshots.at(-1)
   if (!first || !last || first.fromTreeSha === last.toTreeSha) return
   const destination = await turnDiffDestination(turn.sessionId)
-  if (!destination || !kindSupported(destination.organizationId, 'turn-diff')) return
+  if (!destination) return
   const scratch = await mkdtemp(join(tmpdir(), 'solus-turn-diff-'))
   try {
     const patchFile = join(scratch, 'turn.patch')

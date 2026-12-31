@@ -104,7 +104,6 @@ export function codexToolApprovalKey(approval: CodexToolApproval): string {
 
 export const providerInstancesSnapshotSchema = z.object({
   codexToolApprovals: z.array(codexToolApprovalSchema).max(1000).optional(),
-  configurationVersion: z.literal(2).optional(),
   projects: z.array(providerProjectOverrideSchema).max(1000).default([]),
   revision: z.number().int().nonnegative(),
   instances: z.array(providerInstanceSchema).max(50),

@@ -13,7 +13,7 @@ const HTML_FENCE_REGEX = /(?:`{3,}|~{3,})[ \t]*html\b/i
 
 export type HistoryPagePrepareOptions = Pick<
   SessionHistoryPageRequest,
-  'sessionId' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks' | 'compactTurns' | 'before' | 'workKeys' | 'turnLimit' | 'find' | 'throughEntryId'
+  'sessionId' | 'deferArtifactHtml' | 'deferArtifactUpdates' | 'replyLayout' | 'promptFiles' | 'turnItems' | 'knownHistoryBlocks' | 'compactTurns' | 'before' | 'workKeys' | 'turnLimit' | 'find'
 >
 
 export interface HistoryPagePrepareTimings {
@@ -61,7 +61,7 @@ export async function prepareHistoryPageResponse(input: {
   const readsLocalImages = !!request.replyLayout && !!localImages
   const startedAt = performance.now()
   const layoutRevision = artifactLayoutStore.layoutRevision
-  const compact = request.compactTurns && !request.find && !request.throughEntryId
+  const compact = request.compactTurns && !request.find
   const known = request.knownHistoryBlocks ?? (compact ? [] : undefined)
   const key = known
     ? manifests.sourceKey(manifestNamespace(providerKey, request, readsLocalImages), request.sessionId, !!request.deferArtifactHtml, cursorAt, source, activity)

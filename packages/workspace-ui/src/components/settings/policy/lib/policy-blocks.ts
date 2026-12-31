@@ -194,10 +194,7 @@ export const POLICY_BLOCKS: readonly PolicyBlock[] = [
     group: 'Host settings',
     choices: [{ value: 'off', label: 'Off' }, { value: 'private', label: 'Private networks only' }, { value: 'any', label: 'Any network' }],
     initial: 'private',
-    read: (document) => {
-      const value = document.host?.remoteAccess
-      return value === true ? 'any' : value === false ? 'off' : value
-    },
+    read: (document) => document.host?.remoteAccess,
     write: (document, value) => withHost(document, { remoteAccess: oneOf(REMOTE_ACCESS_MODES, value) }),
   },
   hostSwitch('trustLocalNetwork', 'Trust the local network', 'Devices on the local network connect without pairing.', 'off'),

@@ -89,22 +89,6 @@ export function agentProfileFrom(entries: Iterable<AgentProfileEntry>): AgentPro
   return profile
 }
 
-export function isRetiredAgentProfileEntry(entry: AgentProfileEntry): boolean {
-  return entry.kind === 'file' && (entry.path === 'CLAUDE.md' || entry.path === 'AGENTS.md')
-}
-
-export function retiredAgentProfileKeys(profile: AgentProfile): AgentProfileKey[] {
-  return Object.values(profile).flatMap((entry) => (isRetiredAgentProfileEntry(entry) ? [agentProfileKeyOf(entry)] : []))
-}
-
-export function withoutRetiredEntries(profile: AgentProfile): AgentProfile {
-  const retired = retiredAgentProfileKeys(profile)
-  if (retired.length === 0) return profile
-  const kept = { ...profile }
-  for (const key of retired) delete kept[key]
-  return kept
-}
-
 export function agentProfileByteLength(profile: AgentProfile): number {
   return new TextEncoder().encode(JSON.stringify(profile)).byteLength
 }
