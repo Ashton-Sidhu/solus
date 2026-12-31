@@ -26,7 +26,7 @@ import type { ThreadContentPresentation } from "./threadContentPresentation";
 import { useHasSessionAgents } from "./ThreadAgentsSheet";
 import { useSessionResult } from "./use-session-result";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { useChildSessionRequests, type ChildSessionRequest } from "./session-requests";
+import type { ChildSessionRequest } from "./session-requests";
 import { useHostConnectionView, useSessionSettled } from "./session-screen-answers";
 
 function childRequestsTitle(children: readonly ChildSessionRequest[], resolve: MessageResolver): string {
@@ -54,6 +54,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   readonly isDraft: boolean;
   readonly contentPresentationKind: ThreadContentPresentation["kind"];
   readonly requestShown: boolean;
+  readonly childRequests: readonly ChildSessionRequest[];
   readonly colorScheme: "light" | "dark";
   readonly lift: SharedValue<number>;
   readonly canReadResult: boolean;
@@ -63,7 +64,7 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   readonly onOpenBrowser: () => void;
   readonly onShownChange: (shown: boolean) => void;
 }) {
-  const { store, hostId, sessionId } = props;
+  const { store, hostId, sessionId, childRequests } = props;
   const gt = useGT();
   const messages = useMessages();
   const navigation = useNavigation();
@@ -74,7 +75,6 @@ export const SessionFloatingControl = memo(function SessionFloatingControl(props
   const busy = useConversationMeta(store, selectIsBusy);
   const goal = useConversationMeta(store, selectGoal);
   const queuedCount = useConversationMeta(store, selectQueueLength);
-  const childRequests = useChildSessionRequests(hostId, sessionId);
   const hasAgents = useHasSessionAgents(props.isDraft ? null : store);
   const deviceCount = useListened(solus.devices.changes, () =>
     threadDevicePreviews(solus.devices.stateOf(hostId), sessionId).length,

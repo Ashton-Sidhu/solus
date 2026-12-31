@@ -91,7 +91,7 @@ function TurnCard({
     case "end":
       return <TurnEndCard row={row} color={workEnv.iconSubtleColor} />;
     case "works":
-      return <WorkCards ids={row.itemIds} workIds={row.workIds} env={messageEnv} />;
+      return <WorkCards ids={row.itemIds} linkedWorks={row.linkedWorks} env={messageEnv} />;
     case "outputs":
       return <ToolOutputs ids={row.itemIds} />;
     case "gallery":

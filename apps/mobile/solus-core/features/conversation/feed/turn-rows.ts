@@ -2,7 +2,7 @@ import { turnsWithChangesInView } from '@solus/client-core/background-updates'
 import { snapshotInWindow } from '@solus/client-core/turn-snapshot'
 import { turnArtifacts } from '@solus/client-core/session-artifact-chips'
 import type { TurnSnapshot } from '@solus/contracts/git-types'
-import type { SessionArtifact } from '@solus/contracts/session-artifacts'
+import type { SessionArtifact, WorkArtifact } from '@solus/contracts/session-artifacts'
 import { foldedStop, hasFoldedWork, itemKey, needsLiveRow, opensByDefault, turnDurationMs, visibleTurnBody, type GroupedItem, type Turn, type TurnEnd } from '@solus/client-core/conversation-turns'
 import { turnStopper } from '@solus/client-core/turn-end'
 import type { UserId } from '@solus/contracts/user'
@@ -105,7 +105,12 @@ function appendTurn(rows: FeedRow[], turns: FeedTurn[], index: number, context: 
         const itemIds = item.messages.map(message => message.id)
         if (item.kind === 'artifact-group' && itemIds.length === 1) {
           rows.push({ kind: 'artifact', key: `html-render:local:${context.sessionId}:${itemIds[0]}`, itemId: itemIds[0]! })
-        } else rows.push({ kind: 'works', key: id, itemIds, workIds: item.messages.map(message => message.workRef?.workId ?? '') })
+        } else {
+          const linkedWorks = item.kind === 'document' ? item.messages.map(message =>
+            artifacts.find((link): link is WorkArtifact => link.kind === 'work' && link.workId === message.workRef?.workId),
+          ) : []
+          rows.push({ kind: 'works', key: id, itemIds, linkedWorks })
+        }
         return
       }
       case 'browser-snapshot': return

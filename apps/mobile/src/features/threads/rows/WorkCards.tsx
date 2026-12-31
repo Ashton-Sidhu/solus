@@ -3,6 +3,7 @@ import { useHostQuery } from "@solus-mobile/app/use-host-query";
 import { useFeedOpen } from "@solus-mobile/features/conversation/feed/use-feed";
 import type { TranscriptItem } from "@solus-mobile/features/conversation/lib/transcript-item";
 import { useTranscriptItems } from "@solus-mobile/features/threads/use-transcript-items";
+import type { WorkArtifact } from "@solus/contracts/session-artifacts";
 import { useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../../components/ui/AppText";
@@ -57,7 +58,7 @@ export function DocumentCard({ item, env }: { item: DocumentItem; env: MessageRo
       {expanded && (
         <View className="gap-2 px-3 pb-3">
           {markdown && type === "artifact" ? (
-            <InlineHtmlRender title={item.title} html={markdown} />
+            <InlineHtmlRender title={title} html={markdown} />
           ) : markdown ? (
             <SelectableMarkdownText
               markdown={markdown}
@@ -82,11 +83,11 @@ export function DocumentCard({ item, env }: { item: DocumentItem; env: MessageRo
 
 export function WorkCards({
   ids,
-  workIds,
+  linkedWorks,
   env,
 }: {
   ids: readonly string[];
-  workIds: readonly string[];
+  linkedWorks: readonly (WorkArtifact | undefined)[];
   env: MessageRowEnvironment;
 }) {
   const scope = useFeedRowScope();
@@ -127,8 +128,10 @@ export function WorkCards({
     <View className="my-1 overflow-hidden rounded-xl border border-border bg-card">
       {items.map((item, index) => {
         if (item.kind !== "document") return null;
-        const workId = workIds[index];
-        const document = workId && workId !== item.id && !item.workId ? { ...item, workId } : item;
+        const work = linkedWorks[ids[index] === item.id ? index : ids.indexOf(item.id)];
+        const document = work
+          ? { ...item, workId: work.workId, title: work.title || item.title, workType: work.workType }
+          : item;
         return <DocumentCard key={item.id} item={document} env={env} />;
       })}
     </View>

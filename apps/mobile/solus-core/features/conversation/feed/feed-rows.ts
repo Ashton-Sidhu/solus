@@ -1,4 +1,4 @@
-import type { SessionArtifact } from '@solus/contracts/session-artifacts'
+import type { SessionArtifact, WorkArtifact } from '@solus/contracts/session-artifacts'
 
 export const LIVE_ACTIVITY_ROW_KEY = 'live-activity-row'
 
@@ -139,7 +139,7 @@ export type FeedRow =
   | ChangesRow
   | { readonly kind: 'links'; readonly key: string; readonly artifacts: readonly TurnLink[] }
   | TurnEndRow
-  | { readonly kind: 'works'; readonly key: string; readonly itemIds: readonly string[]; readonly workIds: readonly string[] }
+  | { readonly kind: 'works'; readonly key: string; readonly itemIds: readonly string[]; readonly linkedWorks: readonly (WorkArtifact | undefined)[] }
   | { readonly kind: 'gallery' | 'outputs'; readonly key: string; readonly itemIds: readonly string[] }
   | UserRow
   | AssistantRow
@@ -184,7 +184,7 @@ export function rowItemIds(row: FeedRow): readonly string[] {
 
 const NO_IDS: readonly string[] = []
 
-type RowField = string | number | boolean | null | undefined | readonly string[] | readonly TurnLink[]
+type RowField = string | number | boolean | null | undefined | readonly string[] | readonly (TurnLink | undefined)[]
 
 function fieldsOf(row: FeedRow): readonly RowField[] {
   switch (row.kind) {
@@ -196,7 +196,7 @@ function fieldsOf(row: FeedRow): readonly RowField[] {
     case 'tool': return [row.groupId, row.itemId, row.isLive, row.continuesWorkLog]
     case 'tool-group': return [row.groupId, row.itemIds, row.isExpanded, row.liveItemId, row.hasFailure, row.isShimmering, row.continuesWorkLog]
     case 'tool-group-details': return [row.groupId, row.itemIds, row.liveItemId, row.continuesWorkLog]
-    case 'works': return [row.itemIds, row.workIds]
+    case 'works': return [row.itemIds, row.linkedWorks]
     case 'viewed-images':
     case 'outputs':
     case 'gallery':

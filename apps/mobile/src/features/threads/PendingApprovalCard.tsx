@@ -7,9 +7,10 @@ import { isHostAvailable } from "@solus/client-core/host-readiness";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import { AGENT_LABELS, requestExpiryText } from "@solus/contracts/types";
 import type { User } from "@solus/contracts/user";
-import { T, useGT } from "gt-react-native";
+import { T, Var, useGT } from "gt-react-native";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -29,13 +30,16 @@ export function useIsHostOnline(hostId: string): boolean {
 export function PendingApprovalCard({
   store,
   permission,
+  childTitle,
 }: {
   store: ConversationStore;
   permission: PendingPermission;
+  childTitle?: string;
 }) {
   const gt = useGT();
   const { controller } = store;
   const { themeAppearance } = useAppearancePreferences();
+  const keyboardVisible = useKeyboardState((state) => state.height > 0);
   const { provider, workingDirectory } = controller.run;
   const agent = AGENT_LABELS[provider];
   const folder = hostPathBaseName(workingDirectory);
@@ -51,9 +55,15 @@ export function PendingApprovalCard({
       <View className="flex-row items-center gap-2">
         <ProviderIcon provider={t3DriverFor(provider)} size={18} />
         <Text className="flex-1 font-t3-medium text-sm text-foreground-secondary">
-          {permission.subagent
-            ? gt("Agent “{name}” asks for permission", { name: permission.subagent })
-            : gt("{agent} asks for permission", { agent })}
+          {childTitle ? (
+            <T>
+              Approval from <Var>{childTitle}</Var>
+            </T>
+          ) : permission.subagent ? (
+            gt("Agent “{name}” asks for permission", { name: permission.subagent })
+          ) : (
+            gt("{agent} asks for permission", { agent })
+          )}
         </Text>
       </View>
       <Text className="font-t3-bold text-lg text-foreground">
@@ -67,7 +77,7 @@ export function PendingApprovalCard({
       {permission.code ? (
         <ScrollView
           nestedScrollEnabled
-          className="max-h-60 rounded-xl border border-border bg-card"
+          className={`${keyboardVisible ? "max-h-16" : "max-h-60"} rounded-xl border border-border bg-card`}
           contentContainerClassName="px-3 py-2.5"
         >
           <WorkCommandText command={permission.code.code} theme={themeAppearance} />

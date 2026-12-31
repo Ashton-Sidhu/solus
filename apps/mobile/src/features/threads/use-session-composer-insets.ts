@@ -130,6 +130,7 @@ export function useSessionComposerInsets(
       bottom: contentInsetEndAdjustment.value + composerControlBottomInset - composerKeyboardTranslation.value,
     };
   });
+  const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const pendingUserInputMaxHeight = useDerivedValue(() =>
     derivePendingUserInputMaxHeight({
       windowHeight: screenAreaHeight,
@@ -137,7 +138,7 @@ export function useSessionComposerInsets(
       navigationHeaderHeight,
       composerOverlapHeight:
         composerBottomInset +
-        (questionInFlow && showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0),
+        (questionInFlow ? floatingCoverageTarget : 0),
     }),
   );
   const questionBottomInset = activeUserInputRequestId !== null ? composerBottomInset : 0;
@@ -148,9 +149,9 @@ export function useSessionComposerInsets(
   const approvalHeightStyle = useAnimatedStyle(() => ({
     maxHeight: derivePendingUserInputMaxHeight({
       windowHeight: screenAreaHeight,
-      keyboardHeight: keyboardStickyEnabled ? -keyboardTranslation.value : 0,
+      keyboardHeight: -composerKeyboardTranslation.value,
       navigationHeaderHeight,
-      composerOverlapHeight: composerOverlapHeight.value,
+      composerOverlapHeight: composerOverlapHeight.value + floatingCoverageTarget,
     }),
     flexGrow: 0,
   }));
@@ -199,7 +200,6 @@ export function useSessionComposerInsets(
   const userInputCardTop = useSharedValue(0);
   const composerPopoverHeight = useSharedValue(0);
   const reduceMotion = useReducedMotion();
-  const floatingCoverageTarget = showFloatingStatus ? FLOATING_WORKING_CONTROL_COVERAGE : 0;
   const floatingControlCoverage = useDerivedValue(
     () => withTiming(floatingCoverageTarget, { duration: 180, reduceMotion: ReduceMotion.System }),
     [floatingCoverageTarget],

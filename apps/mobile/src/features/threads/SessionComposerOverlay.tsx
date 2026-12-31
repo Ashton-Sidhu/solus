@@ -1,7 +1,7 @@
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
-import { permissionTakesFeedback, useShownPermission, useShownQuestion, type ChildQuestion } from "./session-requests";
+import { permissionTakesFeedback, useChildSessionRequests, useShownPermission, useShownQuestion, type ChildQuestion } from "./session-requests";
 import { AppText } from "../../components/ui/AppText";
 import { RequestCards, RequestPanels } from "./RequestCards";
 import {
@@ -112,6 +112,11 @@ export function SessionComposerOverlay(
     redirectsApproval, gt, onSendMessageStable, showUsageLimits, handleComposerHeightChange,
     store,
   } = props;
+  const childRequests = useChildSessionRequests(hostId, sessionId);
+  const childApprovals = isDraftMode || (shownQuestion && !userInputCollapsed)
+    ? []
+    : childRequests.filter((request) => request.hasPermission);
+  const showApprovals = hasRequestPanels || shownPermission !== null || childApprovals.length > 0;
   return (
     <KeyboardStickyView
       enabled={keyboardStickyEnabled}
@@ -176,6 +181,7 @@ export function SessionComposerOverlay(
                 sessionId={sessionId}
                 isDraft={Boolean(props.draftMode)}
                 contentPresentationKind={contentPresentationKind}
+                childRequests={childRequests}
                 requestShown={hasRequestPanels || shownPermission !== null || shownQuestion !== null}
                 colorScheme={isDarkMode ? "dark" : "light"}
                 lift={floatingControlLift}
@@ -211,13 +217,6 @@ export function SessionComposerOverlay(
                   <ContinueOnHostNotice store={store} />
                 )}
                 <UsageLimitRecoveryCard store={store} />
-                {props.draftMode ? null : (
-                <ChildThreadApprovals
-                  hostId={hostId}
-                  sessionId={sessionId}
-                  maxHeight={pendingUserInputMaxHeight}
-                />
-                )}
                 {canOperate ? (
                   <ManagedRuntimeModeNotice store={store} />
                 ) : null}
@@ -251,7 +250,7 @@ export function SessionComposerOverlay(
                 ) : null}
                 <RequestCards store={store} draft={isDraftMode} />
                 {props.composerCards}
-                {hasRequestPanels || shownPermission || shownQuestion ? (
+                {showApprovals || shownQuestion ? (
                   <Animated.View
                     className="shrink-0 gap-3 px-4 pb-3"
                     style={
@@ -267,24 +266,19 @@ export function SessionComposerOverlay(
                     entering={FadeInDown.duration(220)}
                     exiting={FadeOut.duration(140)}
                   >
-                    {hasRequestPanels ? (
+                    {showApprovals ? (
                       <Animated.ScrollView
+                        key={shownPermission?.questionId ?? childApprovals[0]?.sessionId}
                         style={approvalHeightStyle}
                         keyboardShouldPersistTaps="handled"
                         nestedScrollEnabled
-                        contentContainerClassName="gap-2"
+                        contentContainerClassName="gap-2 pt-1.5"
                       >
-                        <RequestPanels store={store} />
-                      </Animated.ScrollView>
-                    ) : null}
-                    {shownPermission ? (
-                      <Animated.ScrollView
-                        key={shownPermission.questionId}
-                        style={approvalHeightStyle}
-                        keyboardShouldPersistTaps="handled"
-                        nestedScrollEnabled
-                      >
-                        <PendingApprovalCard store={store} permission={shownPermission} />
+                        {hasRequestPanels ? <RequestPanels store={store} /> : null}
+                        {shownPermission ? (
+                          <PendingApprovalCard store={store} permission={shownPermission} />
+                        ) : null}
+                        <ChildThreadApprovals requests={childApprovals} />
                       </Animated.ScrollView>
                     ) : null}
                     {shownQuestion && askingChild ? (
