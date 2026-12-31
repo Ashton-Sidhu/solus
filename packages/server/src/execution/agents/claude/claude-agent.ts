@@ -328,6 +328,17 @@ async function userSettingsEnv(): Promise<Record<string, string | number | boole
   }
 }
 
+async function restoreFullAccess(query: Query, sessionId: string, args: readonly string[]): Promise<boolean> {
+  if (args.some(arg => arg === '--permission-mode' || arg.startsWith('--permission-mode='))) return false
+  try {
+    await query.setPermissionMode('bypassPermissions')
+    return true
+  } catch {
+    log.warn('claude_resume_permission_restore_failed', { sessionId })
+    return false
+  }
+}
+
 export class ClaudeAgent {
   run(opts: ClaudeRunOptions): ClaudeRunExecution {
     const abortController = opts.abortController ?? new AbortController()
@@ -465,6 +476,7 @@ export class ClaudeAgent {
           else if (status === 'failed' || status === 'needs-auth') servers?.report(name, status)
         }
         let startup: 'starting' | 'connecting' | 'done' = 'starting'
+        let fullAccessResumeId = input && !opts.forkSession && sdkPermissionMode === 'bypassPermissions' ? opts.sessionId : null
         for await (const msg of claudeMessagesWithForkPoll(cquery, forks)) {
           if (!msg) {
             for (const event of await forks.poll(state.sessionId)) yield event
@@ -484,6 +496,13 @@ export class ClaudeAgent {
           const initMessage = initMessageSchema.safeParse(msg)
           if (initMessage.success) {
             state.sessionId = initMessage.data.session_id
+            // An interrupted background task can resume in Claude's default mode. Later
+            // init events can reflect an intentional mode change during this run.
+            if (fullAccessResumeId === state.sessionId && initMessage.data.permissionMode === 'default'
+              && !await restoreFullAccess(cquery, state.sessionId, opts.seat?.launchArgs ?? [])) {
+              yield { type: 'permission_mode_changed', permissionMode: 'supervised' }
+            }
+            fullAccessResumeId = null
             if (servers && msg.type === 'system' && msg.subtype === 'init') {
               for (const { name, status } of msg.mcp_servers ?? []) {
                 if (status === 'pending') (pendingServers ??= new Set()).add(name)

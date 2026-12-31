@@ -8,14 +8,21 @@ const askReasonSchema = z.object({ decisionReasonType: z.literal('safetyCheck'),
 const commandSchema = z.object({ command: z.string() })
 
 const UNCLEAR_TARGET = /possibly-empty variable path|statically-unresolvable target|not ruled out|known only when it runs/
+const DELETION = /\b(?:rm|rmdir|unlink|trash|rmtree|remove)\b|-delete\b/i
 const REMOVAL = /(?<![\w.-])rm(?:dir)?\s+([^\n;&|]*)/g
 const ARGUMENT = /(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g
 
 export function isUnclearRemovalCheck(toolName: string, input: Parameters<CanUseTool>[1], options: Parameters<CanUseTool>[2], folders: readonly string[]): boolean {
-  if (toolName !== 'Bash' || options.matchedAskRule) return false
+  if (toolName !== 'Bash' || options.matchedAskRule || options.blockedPath) return false
   const ask = askReasonSchema.safeParse(options)
   const call = commandSchema.safeParse(input)
-  if (!ask.success || !call.success || !UNCLEAR_TARGET.test(ask.data.decisionReason)) return false
+  if (!ask.success || !call.success) return false
+  // Claude can flag zsh line splitting as a removal even in a command with no deletion.
+  if (ask.data.decisionReason.includes("can't rule out a dangerous removal")) {
+    const command = call.data.command
+    return command.includes('${(f)') && !DELETION.test(command.replace(/["'\\]/g, ''))
+  }
+  if (!UNCLEAR_TARGET.test(ask.data.decisionReason)) return false
   return !removesProtectedFolder(call.data.command, folders)
 }
 
