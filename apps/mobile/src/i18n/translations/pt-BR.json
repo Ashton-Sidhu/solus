@@ -2663,5 +2663,13 @@
   "c732096600da3d6f": "Crie um código de pareamento em {environment}, em Configurações → Compartilhamento e acesso ou com `solus pair`, e insira-o aqui.",
   "19ed295bdbbd37e9": "Política de Privacidade",
   "f3c979f1e51251d0": "Termos de Serviço",
-  "c752acb0b7088295": "Conectado"
+  "c752acb0b7088295": "Conectado",
+  "718391f0c9e56fb4": "Remover {folder} dos projetos?",
+  "bc82c36c47a7c9d9": "Pastas não encontradas em {host}",
+  "839aee03c6440720": "O Solus voltará a mostrar esses projetos quando as pastas estiverem disponíveis, por exemplo, quando você conectar a unidade.",
+  "8e8ac208326b97db": "Remover {folder}",
+  "8446aa9267b161a2": "Quioto",
+  "0a9747374286c41d": "Pull requests monitorados",
+  "f879911bee8e6154": "Monitorando o pull request nº {number}",
+  "c25dc6955308dc05": "Monitorando {count} pull requests"
 }

@@ -2663,5 +2663,13 @@
   "c732096600da3d6f": "Créez un code d’appairage sur {environment}, dans ses Paramètres → Partage et accès ou avec `solus pair`, puis saisissez-le ici.",
   "19ed295bdbbd37e9": "Politique de confidentialité",
   "f3c979f1e51251d0": "Conditions d’utilisation",
-  "c752acb0b7088295": "Connecté"
+  "c752acb0b7088295": "Connecté",
+  "718391f0c9e56fb4": "Retirer {folder} des projets ?",
+  "bc82c36c47a7c9d9": "Dossiers introuvables sur {host}",
+  "839aee03c6440720": "Solus affichera à nouveau ces projets quand leurs dossiers seront disponibles, par exemple lorsque vous reconnecterez le disque.",
+  "8e8ac208326b97db": "Retirer {folder}",
+  "8446aa9267b161a2": "Kyoto",
+  "0a9747374286c41d": "Pull requests suivies",
+  "f879911bee8e6154": "Suivi de la pull request nº {number}",
+  "c25dc6955308dc05": "Suivi de {count} pull requests"
 }

@@ -9,8 +9,6 @@ export type PeriodDrag =
 
 export const DRAG_THRESHOLD_PX = 4
 
-const MIN_PERIOD_SHARE = 0.005
-
 export function clampInstant(at: number, domain: TimeSelection): number {
   return Math.min(domain.to, Math.max(domain.from, at))
 }
@@ -26,15 +24,11 @@ export function positionOf(at: number, domain: TimeSelection): number {
 }
 
 export function minimumPeriod(domain: TimeSelection): number {
-  return (domain.to - domain.from) * MIN_PERIOD_SHARE
+  return Math.min(1, domain.to - domain.from)
 }
 
-export function widenedPeriod(period: TimeSelection, shortestMs: number, domain: TimeSelection): TimeSelection {
-  const length = Math.min(shortestMs, domain.to - domain.from)
-  if (period.to - period.from >= length) return period
-  const middle = (period.from + period.to) / 2
-  const from = Math.min(Math.max(middle - length / 2, domain.from), domain.to - length)
-  return { from, to: from + length }
+export function millisecondPeriod(period: TimeSelection): TimeSelection {
+  return { from: Math.floor(period.from), to: Math.ceil(period.to) }
 }
 
 export function moveEdge(period: TimeSelection, edge: PeriodEdge, at: number, domain: TimeSelection): TimeSelection {

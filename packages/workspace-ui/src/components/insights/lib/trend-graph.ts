@@ -1,7 +1,7 @@
 import { DAY, HOUR } from '../../../lib/duration'
 import type { Trend, TrendLine, TrendPoint } from './chart-shape'
 import { formatDay, formatMeasure } from './format'
-import { TICK_SPACING_PX, formatOffset, instantTicks, offsetStep, type OffsetTick } from './time-ticks'
+import { formatOffset, instantTickCount, instantTicks, offsetStep, type OffsetTick } from './time-ticks'
 import type { TimeSelection } from './volume'
 
 export interface TrendView extends TimeSelection {
@@ -79,7 +79,7 @@ export function snappedPeriod(period: TimeSelection, instants: number[], before:
 }
 
 export function trendTicks(period: TimeSelection, instants: number[], bucketMs: number, width: number): OffsetTick[] {
-  const room = Math.max(2, Math.floor(width / TICK_SPACING_PX))
+  const room = instantTickCount(period.to - period.from, width)
   if (!countsDays(bucketMs)) {
     const buckets = Math.ceil((period.to - period.from) / bucketMs)
     return instantTicks(period.from, period.to, buckets > 0 ? Math.min(room, buckets) : room)

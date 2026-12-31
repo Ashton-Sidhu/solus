@@ -26,6 +26,6 @@
   focusable="false"
 >
   {#each operatingSystemLogos.linux.parts as part (part.d)}
-    <path d={part.d} fill={part.fill} stroke={part.outline ? "currentColor" : undefined} stroke-opacity={part.outline ? 0.45 : undefined} stroke-width={part.outline ? 0.8 : undefined} />
+    <path d={part.d} fill={part.fill} />
   {/each}
 </svg>

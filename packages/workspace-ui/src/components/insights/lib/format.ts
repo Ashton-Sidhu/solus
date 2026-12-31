@@ -1,5 +1,4 @@
-
-
+import { MINUTE } from '../../../lib/duration'
 
 export function formatDuration(ms: number | null | undefined): string {
   if (ms == null || !Number.isFinite(ms)) return '—'
@@ -44,16 +43,24 @@ export function formatTokens(count: number | null | undefined): string {
   return `${(count / 1_000_000).toFixed(1)}M`
 }
 
-export function formatClock(epochMs: number | null | undefined): string {
+export function formatClock(epochMs: number | null | undefined, stepMs = MINUTE): string {
   if (epochMs == null || !Number.isFinite(epochMs)) return '—'
   const at = new Date(epochMs)
-  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  const clock = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+  if (stepMs >= MINUTE) return clock
+  const seconds = `${clock}:${String(at.getSeconds()).padStart(2, '0')}`
+  return stepMs >= 1000 ? seconds : `${seconds}.${String(at.getMilliseconds()).padStart(3, '0')}`
 }
 
-export function formatDayClock(epochMs: number | null | undefined): string {
+export function graphClock(spanMs: number, includeDay: boolean) {
+  const format = includeDay ? formatDayClock : formatClock
+  return (at: number) => format(at, spanMs / 10)
+}
+
+export function formatDayClock(epochMs: number | null | undefined, stepMs = MINUTE): string {
   if (epochMs == null || !Number.isFinite(epochMs)) return '—'
   const at = new Date(epochMs)
-  return `${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${formatClock(epochMs)}`
+  return `${at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${formatClock(epochMs, stepMs)}`
 }
 
 export function formatDay(epochMs: number | null | undefined): string {
@@ -68,7 +75,8 @@ function isMidnight(epochMs: number): boolean {
 export function formatPeriod(from: number, to: number): string {
   if (isMidnight(from) && isMidnight(to)) return `${formatDay(from)} – ${formatDay(to)}`
   const isOneDay = new Date(from).toDateString() === new Date(to).toDateString()
-  return `${formatDayClock(from)} – ${isOneDay ? formatClock(to) : formatDayClock(to)}`
+  const span = to - from
+  return `${graphClock(span, true)(from)} – ${graphClock(span, !isOneDay)(to)}`
 }
 
 export function spansMultipleDays(instants: number[]): boolean {

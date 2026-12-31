@@ -14,12 +14,7 @@ function logo(mark: OperatingSystemLogo) {
     return (
       <Svg ref={ref} width={size} height={size} viewBox={mark.viewBox} {...props}>
         {mark.parts.map((part) => (
-          <Path
-            key={part.d}
-            d={part.d}
-            fill={part.fill === "currentColor" ? color : part.fill}
-            {...(part.outline ? { stroke: color, strokeOpacity: 0.45, strokeWidth: 0.8 } : {})}
-          />
+          <Path key={part.d} d={part.d} fill={part.fill === "currentColor" ? color : part.fill} />
         ))}
       </Svg>
     );

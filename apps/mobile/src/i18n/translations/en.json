@@ -2706,5 +2706,10 @@
   "52a89d62db9bb067": "Redirect URL",
   "a58db2d1cdf590a6": "Copy the redirect URL",
   "48933b7d73f36e60": "Client ID",
-  "4ab0e88b22a0cb53": "Client secret (optional)"
+  "4ab0e88b22a0cb53": "Client secret (optional)",
+  "718391f0c9e56fb4": "Remove {folder} from projects?",
+  "bc82c36c47a7c9d9": "Folders not found on {host}",
+  "839aee03c6440720": "Solus shows these projects again when their folders are back, for example when you connect their drive.",
+  "8e8ac208326b97db": "Remove {folder}",
+  "8446aa9267b161a2": "Kyoto"
 }

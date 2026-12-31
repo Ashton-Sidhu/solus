@@ -2665,5 +2665,13 @@
   "c732096600da3d6f": "Erstelle auf {environment} einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `solus pair`, und gib ihn hier ein.",
   "19ed295bdbbd37e9": "Datenschutzerklärung",
   "f3c979f1e51251d0": "Nutzungsbedingungen",
-  "c752acb0b7088295": "Verbunden"
+  "c752acb0b7088295": "Verbunden",
+  "718391f0c9e56fb4": "{folder} aus den Projekten entfernen?",
+  "bc82c36c47a7c9d9": "Nicht gefundene Ordner auf {host}",
+  "839aee03c6440720": "Solus zeigt diese Projekte wieder an, sobald die Ordner wieder verfügbar sind, etwa wenn du das Laufwerk anschließt.",
+  "8e8ac208326b97db": "{folder} entfernen",
+  "8446aa9267b161a2": "Kyoto",
+  "0a9747374286c41d": "Beobachtete Pull Requests",
+  "f879911bee8e6154": "Pull Request #{number} wird beobachtet",
+  "c25dc6955308dc05": "{count} Pull Requests werden beobachtet"
 }

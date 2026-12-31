@@ -1,9 +1,9 @@
 <script lang="ts">
   import { cubicOut } from "svelte/easing";
   import { Tween, prefersReducedMotion } from "svelte/motion";
-  import { formatClock, formatDayClock } from "./lib/format";
-  import { widenedPeriod } from "./lib/period-selection";
-  import { TICK_SPACING_PX, instantTicks } from "./lib/time-ticks";
+  import { graphClock } from "./lib/format";
+  import { millisecondPeriod } from "./lib/period-selection";
+  import { instantTickCount, instantTicks } from "./lib/time-ticks";
   import {
     POINT_TONES,
     bucketBars,
@@ -66,7 +66,6 @@
   const OVERVIEW_DOT_WIDTH_PX = 2.5;
   const ZOOM_MS = 260;
   const DAY_MS = 86_400_000;
-  const SHORTEST_PERIOD_MS = 600_000;
 
   let width = $state(0);
   let height = $state(0);
@@ -88,9 +87,9 @@
   const bars = $derived(points ? null : bucketBars(drawn.buckets, view.current, width, height));
   const slowest = $derived(points ? slowestShareStart(points, measure, period) : null);
   const pointed = $derived(hovered ?? (pointedKey ? (placed.find((entry) => entry.point.key === pointedKey) ?? null) : null));
-  const instantLabel = $derived(domain.to - domain.from > DAY_MS ? formatDayClock : formatClock);
+  const instantLabel = $derived(graphClock(target.to - target.from, domain.to - domain.from > DAY_MS));
   const ticks = $derived(
-    instantTicks(target.from, target.to, Math.max(2, Math.floor(width / TICK_SPACING_PX)))
+    instantTicks(target.from, target.to, instantTickCount(target.to - target.from, width))
       .filter((tick) => tick.at >= view.current.from && tick.at <= view.current.to)
       .map((tick) => ({ ...tick, strong: false })),
   );
@@ -116,7 +115,7 @@
 
   function zoom(next: TimeSelection | null): void {
     leave();
-    onSelectionChange(next && widenedPeriod(next, SHORTEST_PERIOD_MS, domain));
+    onSelectionChange(next && millisecondPeriod(next));
   }
 </script>
 

@@ -17,7 +17,7 @@
     aria-label={`${pinned ? "Unpin" : "Pin"} ${label}`}
     closeOnSelect={false}
     onSelect={() => hostDisplay.toggle("pinned", hostId)}
-    class="transition-opacity duration-[var(--duration-quick)] {pinned && !current ? '' : 'opacity-0 group-hover/host-row:opacity-100 group-has-[[data-highlighted]]/host-row:opacity-100'}"
+    class="transition-opacity duration-[var(--duration-quick)] opacity-0 group-hover/host-row:opacity-100 group-has-[[data-highlighted]]/host-row:opacity-100"
   >
     <Pin size={14} class={pinned ? "fill-current text-primary" : "text-muted-foreground"} />
   </DropdownMenu.Item>

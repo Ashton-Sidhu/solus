@@ -2,8 +2,8 @@
   import { cubicOut } from "svelte/easing";
   import { Tween, prefersReducedMotion } from "svelte/motion";
   import type { Trend } from "./lib/chart-shape";
-  import { formatClock, formatDay, formatDayClock, formatMeasure } from "./lib/format";
-  import { widenedPeriod } from "./lib/period-selection";
+  import { formatDay, formatMeasure, graphClock } from "./lib/format";
+  import { millisecondPeriod } from "./lib/period-selection";
   import { colorForSeries } from "./lib/span-palette";
   import {
     bucketLength,
@@ -41,7 +41,6 @@
   const TOOLTIP_WIDTH_PX = 224;
   const ZOOM_MS = 260;
   const DAY_MS = 86_400_000;
-  const SHORTEST_PERIOD_MS = 600_000;
   const plotId = $props.id();
 
   let width = $state(0);
@@ -70,7 +69,7 @@
       .filter((tick) => tick.at >= view.current.from && tick.at <= view.current.to)
       .map((tick) => ({ ...tick, strong: false })),
   );
-  const instantLabel = $derived(countsDays(bucketMs) ? formatDay : domain.to - domain.from > DAY_MS ? formatDayClock : formatClock);
+  const instantLabel = $derived(countsDays(bucketMs) ? formatDay : graphClock(target.to - target.from, domain.to - domain.from > DAY_MS));
   const tooltipOnLeft = $derived(pointed.length > 0 && pointed[0].x + TOOLTIP_WIDTH_PX + 16 > width);
 
   const colorOf = (lineIndex: number): string => (isSplit ? colorForSeries(lineIndex) : "var(--solus-art-5)");
@@ -91,7 +90,7 @@
   function change(next: TimeSelection | null, before: TimeSelection | null): void {
     leave();
     if (!next) onSelectionChange(null);
-    else onSelectionChange(isLine ? snappedPeriod(next, instants, before) : widenedPeriod(next, SHORTEST_PERIOD_MS, domain));
+    else onSelectionChange(isLine ? snappedPeriod(next, instants, before) : millisecondPeriod(next));
   }
 </script>
 

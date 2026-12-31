@@ -46,10 +46,20 @@ export function offsetTicks(from: number, to: number, maxTicks: number): OffsetT
 
 export const TICK_SPACING_PX = 80
 
+export function instantTickCount(spanMs: number, width: number): number {
+  const room = Math.max(2, Math.floor(width / TICK_SPACING_PX))
+  const step = spanMs / room
+  if (step >= MINUTE) return room
+  // Edge labels sit fully inside the axis, so allow an extra half label.
+  const spacing = step < SECOND ? 136 : 96
+  return Math.max(1, Math.floor(width / spacing))
+}
+
 const DAY_STEPS = [1, 2, 3, 7, 14, 30, 90]
 
 export function instantTicks(from: number, to: number, maxTicks: number): OffsetTick[] {
-  const step = offsetStep(to - from, maxTicks)
+  const span = to - from
+  const step = [1, 2, 5, 10, 20, 50].find((ms) => ms * maxTicks >= span) ?? offsetStep(span, maxTicks)
   const cursor = new Date(from)
   cursor.setHours(0, 0, 0, 0)
   const ticks: OffsetTick[] = []
@@ -64,8 +74,8 @@ export function instantTicks(from: number, to: number, maxTicks: number): Offset
   }
   const midnight = cursor.getTime()
   for (let at = midnight + Math.ceil((from - midnight) / step) * step; at <= to; at += step) {
-    const isMidnight = new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0
-    ticks.push({ at, label: isMidnight ? formatDay(at) : formatClock(at) })
+    const isMidnight = step >= MINUTE && new Date(at).getHours() === 0 && new Date(at).getMinutes() === 0
+    ticks.push({ at, label: isMidnight ? formatDay(at) : formatClock(at, step) })
   }
   return ticks
 }
