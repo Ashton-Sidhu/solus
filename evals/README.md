@@ -19,7 +19,7 @@ In a Solus chat for this repo, ask “Run the visual artifacts eval” or “Run
 3. Change the product and run the same command with `--baseline runs/before/results.ndjson --out runs/after`. Use the same model, reasoning effort and cases.
 4. Inspect the summary and grade blind pairs before opening the answer key. Report regressions, improvements and what the run cost.
 
-CI runs `bun run --cwd evals check` and `bun run --cwd evals test` from the root. Only manual runs call models.
+CI runs `bun run --cwd evals test` from the root. Only manual runs call models.
 
 ## The shape of an eval
 
