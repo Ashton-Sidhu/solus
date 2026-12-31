@@ -59,6 +59,10 @@ export class SessionBootstrap {
     return hydration
   }
 
+  isRestorePending(tabId: string): boolean {
+    return this.hydration?.pending.has(tabId) ?? false
+  }
+
   prioritizeTabHydration(tabId: string): void {
     if (this.hydration?.pending.has(tabId)) void this.hydrateRestoredTab(tabId).catch(() => null)
     else void this.catchUp(tabId)
@@ -160,15 +164,15 @@ export class SessionBootstrap {
       const session = ctx.sessionFor(tabId)
       const hostId = runHost(session?.run)
       if (!session || !hostId || isSolusApiId(hostId) || serverConnections.resolveId(hostId) !== serverId) continue
-      const isNeededNow = shown.has(tabId) || isSessionBusyStatus(session.status) || session.status === 'background'
-      if (this.hydration?.pending.has(tabId)) {
-        if (isNeededNow) due.push(this.hydrateRestoredTab(tabId).catch(() => {}))
+      if (this.isRestorePending(tabId)) {
+        if (shown.has(tabId)) due.push(this.hydrateRestoredTab(tabId).catch(() => {}))
         continue
       }
       if (session.forked || !hasSessionStarted(session)) continue
       session.isStreamingText = false
       delete ctx.lifecycle.turnSnapshots[session.id]
       this.outOfDate.add(session)
+      const isNeededNow = shown.has(tabId) || isSessionBusyStatus(session.status) || session.status === 'background'
       if (isNeededNow) due.push(this.catchUp(tabId))
     }
     await Promise.all(due)
@@ -184,6 +188,7 @@ export class SessionBootstrap {
       const resumed = afterEvent ? await api.watchSession({ sessionId: session.id, attachRuntime: true, afterEvent }) : null
       if (ctx.sessionFor(tabId) !== session) return
       if (resumed?.resumed) applyWatch(ctx, tabId, session, resumed)
+      else if (ctx.cloudTranscripts.shows(session.id)) applyWatch(ctx, tabId, session, await api.watchSession({ sessionId: session.id, attachRuntime: true }))
       else await reloadMissedHistory(ctx, tabId, session)
     } catch (error) {
       this.outOfDate.add(session)

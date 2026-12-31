@@ -12,6 +12,7 @@ const dataDir = join(devHome, 'headless')
 const hostDir = join(devHome, 'host')
 const stateFile = join(devHome, 'headless.json')
 const children: ChildProcess[] = []
+const LIFETIME_HOURS = 4
 
 const serverLockSchema = z.object({ pid: z.number().int(), port: z.number().int() })
 
@@ -117,6 +118,11 @@ async function main(): Promise<void> {
   log(`ready in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
   log(`client ${clientUrl}  (open this; it proxies the host)`)
   log(`host   ${hostUrl}  data ${dataDir}  log ${hostLog}`)
+  log(`stops in ${LIFETIME_HOURS} hours; run it again to continue with the same data`)
+  setTimeout(() => {
+    log(`stopped after ${LIFETIME_HOURS} hours`)
+    shutdown(0)
+  }, LIFETIME_HOURS * 60 * 60 * 1_000).unref()
 }
 
 const launcherPid = process.ppid

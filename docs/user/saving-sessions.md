@@ -95,6 +95,18 @@ You cannot move a session while it runs, or before Solus Cloud has a copy of it.
 - **If it fails:** the session stays where it was, and the notice above the composer says why, with **Try again**.
 - **After it moves:** the conversation follows the session to the second host. A prompt that you send later on the first host gets the newer turns from the second host first.
 
+## The copy on your own computer
+
+The host also keeps its own copy of each session, which **Continue on another host** uses. To save disk space, it deletes that copy when the session has had no activity for 180 days (about six months). Change the number of days in **Settings → Host → Retention**.
+
+The host deletes a copy only if it can make it again from the transcript that the agent keeps. When you continue such a session, the host makes a new copy first. These copies stay:
+
+- a session with a copy in Solus Cloud
+- a session whose agent transcript is gone, or is shorter than the copy
+- a session that changed from one agent to another
+
+Agents delete their own transcripts too. Claude Code does so after 30 days, unless you set `cleanupPeriodDays` in its settings. After that, a session whose copy was deleted can no longer be read or continued.
+
 ## When you change the setting
 
 - **Off to on:** a host sends the copy of a session at the next change to that session.

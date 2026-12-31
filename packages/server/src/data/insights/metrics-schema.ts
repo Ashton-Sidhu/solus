@@ -36,7 +36,8 @@ export const spans = defineTable('spans', {
   indexes: [
     { name: 'spans_kind_time', columns: ['kind', 'started_at'] },
     { name: 'spans_kind_name_time', columns: ['kind', 'name', 'started_at'] },
-    { name: 'spans_trace', columns: ['trace_id'] },
+    // Covers the timing subqueries in trace-timing.ts, which run once for each thinking span.
+    { name: 'spans_trace_timing', columns: ['trace_id', 'ended_at', 'started_at', 'kind', 'span_id'] },
     { name: 'spans_session', columns: ['session_id', 'started_at'], where: 'session_id IS NOT NULL' },
     { name: 'spans_time', columns: ['started_at'] },
     { name: 'spans_turn_pulled', columns: ['started_at'], where: "kind = 'turn' AND host_id IS NOT NULL" },

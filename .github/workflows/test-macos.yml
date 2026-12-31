@@ -1,0 +1,99 @@
+name: Test macOS
+
+# GitHub often has no macOS runner for 5 to 15 minutes, and then drops the job.
+# This job is apart from Test so that the wait does not hold back the other results.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - '.github/workflows/test-macos.yml'
+      - 'native/**'
+      - 'patches/**'
+      - 'resources/**'
+      - 'scripts/*Pack.js'
+      - 'scripts/build-resource-monitor.ts'
+      - 'scripts/build-transcription.ts'
+      - 'scripts/desktop-package-layout.cjs'
+      - 'scripts/sign-macos.js'
+      - 'apps/desktop/**'
+      - 'electron.vite.config.ts'
+      - 'package.json'
+      - 'bun.lock'
+
+concurrency:
+  group: test-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: read
+  contents: read
+
+env:
+  VULKAN_SDK_VERSION: '1.4.304.1'
+
+jobs:
+  package:
+    name: package (mac)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Read the runner image family
+        id: voice-image
+        run: echo "family=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+      - name: Cache native voice helper
+        id: voice-cache
+        uses: actions/cache@v4
+        with:
+          path: build/transcription/bin
+          key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
+      - name: Cache resource monitor
+        id: monitor-cache
+        uses: actions/cache@v4
+        with:
+          path: build/resource-monitor/bin
+          key: resource-monitor-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/resource-monitor/**', 'scripts/build-resource-monitor.ts') }}
+      - name: Build the voice helper
+        if: steps.voice-cache.outputs.cache-hit != 'true'
+        run: |
+          bun scripts/build-transcription.ts
+          build/transcription/bin/solus-transcription --probe
+      - name: Build the resource monitor
+        if: steps.monitor-cache.outputs.cache-hit != 'true'
+        run: bun scripts/build-resource-monitor.ts
+      - name: Take the bundles that Test built from this commit
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          find_run() {
+            gh run list --workflow test.yml --commit "$HEAD_SHA" --event "$GITHUB_EVENT_NAME" --limit 1 \
+              --json databaseId,status --jq '.[] | "\(.databaseId) \(.status)"'
+          }
+          fetch_bundle() {
+            local run status misses=0
+            while true; do
+              read -r run status < <(find_run) || true
+              if [[ -n "$run" ]]; then
+                if gh run download "$run" --name "$1" --dir "$2" 2>/dev/null; then return; fi
+                if [[ "$status" == 'completed' ]] && ((++misses == 5)); then
+                  echo "::error::Test run $run finished without the $1 artifact"
+                  return 1
+                fi
+              fi
+              sleep 10
+            done
+          }
+          fetch_bundle bundle-node dist
+          fetch_bundle bundle-renderer dist
+          fetch_bundle bundle-web dist/client
+      - name: Package and probe native runtime
+        env:
+          SOLUS_VOICE_CACHE_HIT: 'true'
+          SOLUS_MONITOR_CACHE_HIT: 'true'
+        run: bun run electron-builder --mac --dir --publish never --config.mac.identity=null

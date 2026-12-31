@@ -86,7 +86,7 @@ export type CodexTurnConfigExtras = {
 }
 
 export type CodexThreadStartParams = ThreadStartParams & CodexThreadConfigExtras
-export type CodexThreadResumeParams = ThreadResumeParams & CodexThreadConfigExtras
+export type CodexThreadResumeParams = ThreadResumeParams & CodexThreadConfigExtras & { excludeTurns?: boolean }
 export type CodexThreadForkParams = ThreadForkParams
 export type CodexTurnStartParams = TurnStartParams & CodexTurnConfigExtras
 export type CodexTurnSteerParams = TurnSteerParams
