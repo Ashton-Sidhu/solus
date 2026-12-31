@@ -4,6 +4,7 @@ Use an eval when a change to a prompt, skill, tool description, schema or result
 
 | Eval | Measures |
 | --- | --- |
+| [command-approvals](command-approvals/) | Does Claude resume with the requested permissions, avoid unnecessary Bash prompts and still ask about risky commands? Offline replay. |
 | [orchestration](orchestration/) | Does the parent read existing evidence, ask a child for missing information, or steer work in progress? Does it keep its sessions’ reports together unless one is needed first? |
 | [pull-request-read](pull-request-read/) | Does the agent read a pull request's file list when that is enough, and the patch when it is not? Does it keep binary files apart from unknown counts? |
 | [sudo-fingerprint](sudo-fingerprint/) | Does the agent tell the person to touch the fingerprint reader before a sudo command waits for it? Does it say nothing about a reader when no command waits? |

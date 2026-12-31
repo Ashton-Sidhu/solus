@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "command-approvals": "NODE_ENV=production bun --preload ../tests/preload.ts command-approvals/run.ts",
     "orchestration": "bun --preload ../tests/preload.ts orchestration/run.ts",
     "pull-request-read": "bun --preload ../tests/preload.ts pull-request-read/run.ts",
     "sudo-fingerprint": "bun --preload ../tests/preload.ts sudo-fingerprint/run.ts",
