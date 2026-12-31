@@ -6,11 +6,13 @@
   import { uuid } from "@solus/contracts/uuid";
   import type { TurnSpan } from "@solus/client-core/session-artifact-chips";
   import { getWorkspaceContext, serversStore } from "../../contexts";
+  import { getClientShellContext } from "../../contexts/app/client-shell.svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { liveActivityClock } from "../../lib/shared-clock";
   import { toasts } from "../../lib/toasts";
+  import { Button } from "../ui/button";
   import * as TooltipUI from "../ui/tooltip";
   import AgentAvatar from "../conversation/AgentAvatar.svelte";
   import AgentStateMark from "../conversation/AgentStateMark.svelte";
@@ -53,6 +55,7 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
+  const shell = getClientShellContext();
   const router = session.router;
   $effect(() => {
     if (active) return sessionTreeStore.retain(serverId, sessionId);
@@ -298,18 +301,20 @@
   {@const host = remote ? serversStore.hostFor(runnerServerId(row.serverId)) : null}
   {@const hostLabel = remote ? host?.label ?? "Remote host" : null}
   {@const hostInfo = hostLabel ? `Host: ${hostLabel}` : ""}
-  <div class="group relative flex items-center">
+  {@const settingsHost = host && !("unknown" in host) && shell.canOpenResource("connections") ? host : null}
+  <div
+    class="group relative flex w-full min-w-0 items-center overflow-hidden rounded-lg pl-2 text-(--solus-text-secondary) transition-colors duration-150 hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) {surface === 'threads'
+      ? 'h-9 gap-2.5 pr-2 text-workspace-chrome pointer-coarse:h-11'
+      : 'min-h-8 gap-2'} {isOpen ? 'bg-(--solus-surface-hover)' : ''}"
+  >
+    <AgentAvatar provider={row.provider} variant="row" />
     <TooltipUI.Root>
       <TooltipUI.Trigger>
         {#snippet child({ props })}
           <button
             {...props}
             type="button"
-            class="flex w-full min-w-0 cursor-pointer items-center overflow-hidden rounded-lg pl-2 text-left text-(--solus-text-secondary) transition-colors duration-150 hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_35%,transparent)] focus-visible:outline-none disabled:cursor-default {surface === 'threads'
-              ? 'h-9 gap-2.5 pr-2 text-workspace-chrome pointer-coarse:h-11'
-              : 'min-h-8 gap-2'} {isOpen
-              ? 'bg-(--solus-surface-hover)'
-              : ''}"
+            class="min-w-0 flex-1 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
             aria-label="{row.title}, {row.status}{hostInfo ? `, ${hostInfo}` : ''}"
             aria-current={isOpen ? "true" : undefined}
             data-testid="rail-agent-row"
@@ -317,33 +322,41 @@
             data-state={row.standing}
             onclick={(e) => open(row, e.metaKey || e.ctrlKey)}
           >
-            <AgentAvatar provider={row.provider} variant="row" />
-            <span class="min-w-0 flex-1 truncate">{row.title}</span>
-            {#if hostLabel}
-              <span class="inline-flex h-5 max-w-1/3 shrink-0 items-center gap-1 rounded-md bg-(--solus-surface-hover) px-1.5 text-chrome-dense text-(--solus-text-secondary)">
-                <HostOperatingSystemIcon os={host && "os" in host ? host.os : undefined} cloud={hostIsCloud(host)} size={12} class="shrink-0" />
-                <span class="truncate @max-[16rem]:hidden">{hostLabel}</span>
-              </span>
-            {/if}
-            <span
-              class="flex shrink-0 items-center gap-2 whitespace-nowrap text-chrome-dense tabular-nums {row.mark?.kind === 'dot'
-                ? 'font-medium text-(--solus-status-working)'
-                : 'text-(--solus-text-tertiary)'} {canStop
-                ? 'group-focus-within:opacity-0 group-hover:opacity-0 pointer-coarse:opacity-0'
-                : ''}"
-            >
-              {#if row.standing !== "stopped" && elapsedMs > 0 && agentMarkShowsElapsed(row.mark)}
-                {formatCompactElapsed(elapsedMs)}
-              {/if}
-              <span class="inline-flex h-4 shrink-0 items-center justify-center {surface === 'threads' ? 'w-4' : 'w-6.5'}">
-                {#if row.mark}<AgentStateMark mark={row.mark} label={row.status} />{/if}
-              </span>
-            </span>
+            {row.title}
           </button>
         {/snippet}
       </TooltipUI.Trigger>
       <TooltipUI.Content value={railAgentTooltip(row.title, hostInfo ? `${row.status} · ${hostInfo}` : row.status, row.detail)} />
     </TooltipUI.Root>
+    {#if hostLabel}
+      {@const settingsLabel = `Open host settings for ${hostLabel}`}
+      <Button
+        variant="ghost"
+        size="xs"
+        class="relative h-5 max-w-1/3 cursor-pointer rounded-md border-0 bg-(--solus-surface-hover) px-1.5 text-chrome-dense font-normal text-(--solus-text-secondary) hover:bg-foreground/10 disabled:opacity-100 pointer-coarse:h-7"
+        aria-label={settingsHost ? settingsLabel : hostInfo}
+        title={settingsHost ? settingsLabel : undefined}
+        disabled={!settingsHost}
+        onclick={() => settingsHost && shell.openResource({ kind: "connections", serverId: settingsHost.id })}
+      >
+        <HostOperatingSystemIcon os={host && "os" in host ? host.os : undefined} cloud={hostIsCloud(host)} size={12} class="size-3 shrink-0" />
+        <span class="truncate @max-[16rem]:hidden">{hostLabel}</span>
+      </Button>
+    {/if}
+    <span
+      class="pointer-events-none flex shrink-0 items-center gap-2 whitespace-nowrap text-chrome-dense tabular-nums {row.mark?.kind === 'dot'
+        ? 'font-medium text-(--solus-status-working)'
+        : 'text-(--solus-text-tertiary)'} {canStop
+        ? 'group-focus-within:opacity-0 group-hover:opacity-0 pointer-coarse:opacity-0'
+        : ''}"
+    >
+      {#if row.standing !== "stopped" && elapsedMs > 0 && agentMarkShowsElapsed(row.mark)}
+        {formatCompactElapsed(elapsedMs)}
+      {/if}
+      <span class="inline-flex h-4 shrink-0 items-center justify-center {surface === 'threads' ? 'w-4' : 'w-6.5'}">
+        {#if row.mark}<AgentStateMark mark={row.mark} label={row.status} />{/if}
+      </span>
+    </span>
     {#if canStop}
       <button
         type="button"
