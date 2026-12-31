@@ -11,7 +11,7 @@ class Terminal {
   private waiting?: () => void
   private readonly lease = setTimeout(() => this.close(), 90_000).unref()
 
-  constructor(readonly clientId: string, readonly pty: IPty, private readonly remove: () => void) {
+  constructor(readonly clientId: string, readonly cwd: string, readonly pty: IPty, private readonly remove: () => void) {
     pty.onData((data) => {
       this.output += data
       if (this.output.length >= 65536) pty.pause()
@@ -71,7 +71,7 @@ export function registerTerminalHandler(server: SolusServer) {
         cwd, cols: request.cols, rows: request.rows, name: 'xterm-256color',
         env: command.env,
       })
-      const terminal = new Terminal(clientId, pty, () => {
+      const terminal = new Terminal(clientId, cwd, pty, () => {
         if (terminals.get(id) === terminal) terminals.delete(id)
       })
       terminals.set(id, terminal)
@@ -88,6 +88,7 @@ export function registerTerminalHandler(server: SolusServer) {
     return null
   })
   return {
+    folders: () => [...terminals.values()].map((terminal) => terminal.cwd),
     disconnect(clientId: string) {
       for (const terminal of terminals.values()) if (terminal.clientId === clientId) terminal.close()
     },

@@ -1,3 +1,4 @@
+import type { PairOutcome } from '@solus/client-core/host-catalog'
 import { decodePairInput, type HostPreview, type PreviewResult } from './lib/pair-input'
 
 export type PairHostFailure = 'invalid' | 'unreachable' | 'not-solus' | 'other-host' | 'needs-code' | 'failed'
@@ -14,7 +15,7 @@ export function isPairHostError(error: unknown): error is PairHostError {
 
 export interface HostPairing {
   preview(url: string): Promise<PreviewResult>
-  pair(preview: HostPreview, pairToken: string | undefined, serverLabel: string | undefined, syncSettings: boolean | null): Promise<unknown>
+  pair(preview: HostPreview, pairToken: string | undefined, serverLabel: string | undefined, settingsFrom: string | null): Promise<PairOutcome>
   registry: { host(id: string): { hostId: string } | undefined }
 }
 
@@ -23,7 +24,8 @@ export interface PairHostRequest {
   code: string
   expectedHostId?: string
   discoveredHostId?: string
-  syncSettings: boolean | null
+  /** The host whose settings a new host starts with. */
+  settingsFrom: string | null
 }
 
 export async function pairHost(app: HostPairing, request: PairHostRequest): Promise<void> {
@@ -39,7 +41,7 @@ export async function pairHost(app: HostPairing, request: PairHostRequest): Prom
       throw pairHostError('other-host', 'This address belongs to another host.')
     }
     if (!input.pairToken && !answer.preview.trusted) throw pairHostError('needs-code', 'This host requires a pairing code.')
-    await app.pair(answer.preview, input.pairToken ?? undefined, undefined, request.syncSettings)
+    await app.pair(answer.preview, input.pairToken ?? undefined, undefined, request.settingsFrom)
   } catch (error) {
     if (isPairHostError(error)) throw error
     throw pairHostError('failed', error instanceof Error ? error.message : 'Could not pair this host.')

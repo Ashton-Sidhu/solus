@@ -1,4 +1,4 @@
-import { parseSessionHref } from '@solus/contracts/session-link'
+import { SESSION_URL_SOURCE, parseSessionHref } from '@solus/contracts/session-link'
 
 const SESSION_LINK = /session:\/\/(?:open|ref)\?/
 
@@ -39,7 +39,7 @@ const THREAD_LINK_OUTSIDE_CODE = new RegExp(
     String.raw`\[(?<label>${LABEL})\]\((?:<(?<angleHref>${HREF}[^\s<>]+)>|(?<href>${HREF}[^\s>)]+))\)`,
     String.raw`\[${LABEL}\]\((?:<[^<>\n]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
     String.raw`<(?<autolink>${HREF}[^\s<>]+)>`,
-    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HREF}[\w%=&+*.~-]*[\w%=&+*~-])`,
+    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${SESSION_URL_SOURCE})`,
   ].join('|'),
   'gm',
 )

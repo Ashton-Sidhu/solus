@@ -20,6 +20,7 @@ export type CheckoutAsset = { cwd: string; sessionId?: string; revision?: string
 export interface SignedAsset {
   readonly url: string
   readonly expiresAt: number
+  readonly revision?: string
   readonly imageDimensions?: { readonly width: number; readonly height: number }
 }
 
@@ -193,6 +194,7 @@ export class CheckoutFiles {
     return {
       url: new URL(signed.relativeUrl, new URL(connection.transport.serverUrl).origin).toString(),
       expiresAt: signed.expiresAt,
+      ...(signed.revision && { revision: signed.revision }),
       ...(signed.imageDimensions && { imageDimensions: signed.imageDimensions }),
     }
   }

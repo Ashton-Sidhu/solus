@@ -41,6 +41,7 @@
     onSave: (patch: IssueUpdatePatch) => Promise<boolean>;
     onOpenExternal: (url: string) => void;
     onOpenAssigneeMenu: () => void;
+    onSearchAssignees?: (query: string) => Promise<IssueAssigneeCandidate[]>;
   }
 
   let {
@@ -56,6 +57,7 @@
     onSave,
     onOpenExternal,
     onOpenAssigneeMenu,
+    onSearchAssignees,
   }: Props = $props();
 
   const bars = $derived(priorityBars(task.priority));
@@ -156,6 +158,7 @@
         align="start"
         triggerClass={locks.assignee === null ? VALUE_BUTTON : VALUE}
         onOpen={onOpenAssigneeMenu}
+        onSearch={onSearchAssignees}
         onSelect={(assignee) => void onSave({ assignee })}
       />
     </div>

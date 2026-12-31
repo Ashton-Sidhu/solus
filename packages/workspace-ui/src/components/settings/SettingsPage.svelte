@@ -1,6 +1,4 @@
 <script lang="ts">
-  import HostPinItem from "../servers/HostPinItem.svelte";
-  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { GitPullRequestIcon } from "../ui/octicons";
   import { isSolusApiId } from "@solus/contracts/uplink";
   import { onDestroy, tick, untrack, type Component } from "svelte";
@@ -22,7 +20,6 @@
     MessageSquareText as ChatIcon,
     Radio as BroadcastIcon,
     FlaskConical as FlaskIcon,
-    ChevronDown as CaretDownIcon,
     Bell as BellIcon,
     Palette as PaletteIcon,
     Smartphone as SmartphoneIcon,
@@ -38,6 +35,7 @@
   import {
     getWorkspaceContext,
     getSettingsContext,
+    getProjectConfigStore,
     serversStore,
     agentProfileLocalStore,
     accountStore,
@@ -79,20 +77,21 @@
     settingsPageQuery,
   } from "./lib/settings-search";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
-  import HostRowContent from "../servers/HostRowContent.svelte";
-  import { hostRowForId } from "../servers/lib/host-row";
   import { openFolder } from "../../contexts/workspace/run-location";
   import SettingsProjectScope from "./SettingsProjectScope.svelte";
-  import { settingsHostPage, supportsProjectScope } from "./lib/settings-scope";
+  import ApplySettingsBar from "./ApplySettingsBar.svelte";
+  import ApplySettingsDialog from "./ApplySettingsDialog.svelte";
+  import { applySettingsStore } from "./apply-settings.store.svelte";
+  import { hasPageSettings, type ApplyPlace } from "@solus/client-core/apply-settings";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
+  import { applyPageOf, settingsHostPage, supportsProjectScope } from "./lib/settings-scope";
   import { agentProfileSearchWords } from "./agent-profile/lib/agent-profile-entries";
   import { settingsHost } from "./lib/settings-host.svelte";
   import {
     chosenSettingsHostId,
     settingsHostOrder,
   } from "./lib/settings-hosts";
-  import { requestInputFocus } from "../../lib/inputFocus";
   import * as Sidebar from "../ui/sidebar";
-  import * as DropdownMenu from "../ui/dropdown-menu";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
@@ -101,6 +100,7 @@
 
   const session = getWorkspaceContext();
   const settings = getSettingsContext();
+  const projectConfig = getProjectConfigStore();
   let searchQuery = $state("");
   let compact = $state(false);
   let menuOpen = $state(false);
@@ -268,7 +268,7 @@
       id: "sharing",
       label: "Sharing & access",
       description:
-        "Apps and devices that can use your hosts.",
+        "Apps, devices, and guests that can use your hosts.",
       icon: SharingIcon,
       group: "Connections",
     },
@@ -453,7 +453,6 @@
     ]).map((serverId) => ({
       serverId,
       label: hosts.get(serverId).name ?? serverId,
-      address: serversStore.sameNameAddress(serverId),
     }));
   });
   const linkedHostId = $derived(
@@ -476,7 +475,7 @@
   );
   const showsAllServers = $derived(
     allowsAllServers &&
-      settingsHost.isAllServers &&
+      (session.settingsTab === "sharing" ? settingsHost.hasPickedAllServers : settingsHost.isAllServers) &&
       !linkedHostId &&
       settingsHosts.length > 1,
   );
@@ -493,7 +492,47 @@
       : (selectedSettingsHost?.serverId ?? null);
     untrack(() => settings.personal.showSettingsHost(serverId));
   });
-  onDestroy(() => settings.personal.showSettingsHost(null));
+  $effect(() => {
+    newHostSettingsStore.settingsHostId = selectedSettingsHost?.serverId ?? null;
+  });
+  onDestroy(() => {
+    settings.personal.showSettingsHost(null);
+    newHostSettingsStore.settingsHostId = null;
+  });
+
+  const isProjectScoped = $derived(supportsProjectScope(session.settingsTab));
+  const applyPage = $derived(applyPageOf(session.settingsTab));
+  const applyPlace = $derived.by((): ApplyPlace | null => {
+    if (session.settingsTab === "api-access")
+      return connectionsNav.hostId ? { hostId: connectionsNav.hostId } : null;
+    if (!selectedSettingsHost || showsAllServers) return null;
+    const hostId = selectedSettingsHost.serverId;
+    return isProjectScoped && session.settingsTab !== "mcp" && session.settingsProjectCwd
+      ? { hostId, path: session.settingsProjectCwd }
+      : { hostId };
+  });
+  const appliedPage = $derived(
+    applyPage && applyPlace && hasPageSettings({ place: applyPlace, isSignedIn: settings.personal.isSignedIn }, applyPage)
+      ? applyPage
+      : null,
+  );
+  const applyBar = $derived(appliedPage && applyPlace ? applySettingsStore.barFor(applyPlace) : null);
+
+  $effect(() => untrack(() => applySettingsStore.watch(settings.personal)));
+  $effect(() => {
+    const serverId = selectedSettingsHost?.serverId;
+    const projectCwd = session.settingsProjectCwd;
+    if (!serverId) return;
+    return untrack(() => applySettingsStore.watchProviders(serverId, projectCwd));
+  });
+
+  function openApplyWindow() {
+    if (applyPlace) applySettingsStore.openWindow(applyPlace, applyPage);
+  }
+
+  function reloadAfterUndo({ hostId, path }: ApplyPlace) {
+    if (path) void projectConfig.load({ serverId: hostId, api: serverConnections.apiFor(hostId) }, path).catch(() => {});
+  }
 
   const selectedSettingsApi = $derived(
     selectedSettingsHost
@@ -603,6 +642,8 @@
 
   function selectHost(serverId: string | null) {
     if (serverId === null) {
+      if (session.settingsTab === "sharing")
+        session.router.navigate({ name: "settings", params: { tab: "sharing" } }, { replace: true });
       settingsHost.pick(null);
       return;
     }
@@ -643,107 +684,55 @@
   </button>
 {/snippet}
 
-{#snippet scopeControl()}
-  {#if supportsProjectScope(session.settingsTab) && selectedSettingsHost && selectedSettingsApi}
-    <div
-      class="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground"
-    >
-      <SettingsProjectScope
-        serverId={selectedSettingsHost.serverId}
-        api={selectedSettingsApi}
-        projectCwd={session.settingsProjectCwd}
-        onSelect={selectFolderScope}
-        onHostSelect={selectHost}
-        projectId={session.settingsScopeProjectId}
-        onSelectProject={session.settingsTab === "mcp"
-          ? selectProjectScope
-          : undefined}
-      />
-      <span>on</span>
-      <RunOnPicker
-        run={{
-          ...session.defaultRunConfig,
-          location: openFolder(session.defaultRunConfig.location, {
-            serverId: selectedSettingsHost.serverId,
-            path: session.settingsProjectCwd ?? "~",
-          }),
-        }}
-        requesterId="settings-scope"
-        variant="scope"
-        settingsHostIds={settingsHosts.map((host) => host.serverId)}
-        onSelectSettingsHost={selectHost}
-        onRun={() => {}}
-        onDismiss={() => {}}
-      />
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet hostFrame()}
-  {#if selectedSettingsHost}
-    <DropdownMenu.Root
-      onOpenChange={(next) => {
-        if (!next) requestInputFocus();
-      }}
-    >
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <Button
-            {...props}
-            variant="ghost"
-            size="sm"
-            class="h-6.5 min-w-0 shrink gap-1.5 pointer-coarse:tap-area rounded-full bg-background px-2.5 text-workspace-chrome font-normal text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_1px_6px_color-mix(in_oklch,var(--foreground)_6%,transparent)] transition-colors hover:bg-[var(--wash-1)] dark:hover:bg-[var(--wash-1)] aria-expanded:bg-[var(--wash-1)] dark:aria-expanded:bg-[var(--wash-1)]"
-            aria-label="Settings host"
-          >
-            <span class="truncate">
-              {showsAllServers ? "On all servers" : `On ${selectedSettingsHost.label}`}
-            </span>
-            {#if selectedSettingsHost.address && !showsAllServers}
-              <span class="max-w-40 truncate text-muted-foreground @max-[48rem]/pane:hidden"
-                >{selectedSettingsHost.address}</span
-              >
-            {/if}
-            {#if settingsHosts.length > 1}
-              <CaretDownIcon size={15} strokeWidth={1.5} class="opacity-60" />
-            {/if}
-          </Button>
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content
-        side="bottom"
-        align="end"
-        sideOffset={6}
-        class="w-[min(16rem,calc(100vw-2rem))]"
-      >
-        <DropdownMenu.RadioGroup
-          value={showsAllServers ? "" : selectedSettingsHost.serverId}
+{#snippet scopeLine()}
+  {#if selectedSettingsHost && selectedSettingsApi && (hostFramedTab || isProjectScoped)}
+    <div class="mt-3 flex w-full min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-3">
+      <div class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground">
+        {#if isProjectScoped}
+          <SettingsProjectScope
+            serverId={selectedSettingsHost.serverId}
+            api={selectedSettingsApi}
+            projectCwd={session.settingsProjectCwd}
+            onSelect={selectFolderScope}
+            onHostSelect={selectHost}
+            projectId={session.settingsScopeProjectId}
+            onSelectProject={session.settingsTab === "mcp"
+              ? selectProjectScope
+              : undefined}
+          />
+          <span>on</span>
+        {:else}
+          <span>Applying settings on</span>
+        {/if}
+        <RunOnPicker
+          run={{
+            ...session.defaultRunConfig,
+            location: openFolder(session.defaultRunConfig.location, {
+              serverId: selectedSettingsHost.serverId,
+              path: session.settingsProjectCwd ?? "~",
+            }),
+          }}
+          requesterId="settings-scope"
+          variant="scope"
+          settingsHostIds={settingsHosts.map((host) => host.serverId)}
+          onSelectSettingsHost={selectHost}
+          offersAllServers={allowsAllServers && settingsHosts.length > 1}
+          isAllServers={showsAllServers}
+          onRun={() => {}}
+          onDismiss={() => {}}
+        />
+      </div>
+      {#if appliedPage && applyPlace && !applyBar && applySettingsStore.hasTargets(applyPlace)}
+        <Button
+          variant="outline"
+          size="sm"
+          class="shrink-0 pointer-coarse:min-h-11"
+          onclick={openApplyWindow}
         >
-          {#if allowsAllServers && settingsHosts.length > 1}
-            <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}
-              >All servers</DropdownMenu.RadioItem
-            >
-            <DropdownMenu.Separator />
-          {/if}
-          {#each hostDisplay.rows(settingsHosts, (host) => host.serverId) as host (host.serverId)}
-            <div class="group/host-row flex items-center">
-              <DropdownMenu.RadioItem
-                class="min-w-0 flex-1 pr-2.5 [&_[data-slot=dropdown-menu-radio-item-indicator]]:hidden"
-                value={host.serverId}
-                onSelect={() => selectHost(host.serverId)}
-              >
-                <HostRowContent
-                  row={{
-                    ...hostRowForId(host.serverId, host.label, serversStore),
-                    detail: host.address,
-                  }}
-                />
-              </DropdownMenu.RadioItem>
-              <HostPinItem hostId={host.serverId} label={host.label} current={!showsAllServers && host.serverId === selectedSettingsHost.serverId} />
-            </div>
-          {/each}
-        </DropdownMenu.RadioGroup>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+          {applyPlace.path ? "Apply to other checkouts" : "Apply to other hosts"}
+        </Button>
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -902,9 +891,6 @@
         <div class="min-w-0 @min-[48rem]/pane:shrink-0 {menuOpen ? '' : '@max-[48rem]/pane:hidden'}">
           <SettingsUpdateButton />
         </div>
-        {#if !menuOpen && hostFramedTab && !supportsProjectScope(session.settingsTab)}
-          {@render hostFrame()}
-        {/if}
         <button
           type="button"
           onclick={onClose}
@@ -933,6 +919,7 @@
             <p class="text-sm text-(--solus-text-secondary)">
               {activeTabMeta.description}
             </p>
+            {@render scopeLine()}
           </header>
         {/if}
         <div class="flex flex-col gap-10">
@@ -941,10 +928,16 @@
             {selectedSettingsHost}
             {scopedSettingsHosts}
             {selectedSettingsApi}
-            {scopeControl}
           />
         </div>
       </div>
     </div>
+    {#if applyBar && !menuOpen}
+      <ApplySettingsBar bar={applyBar} onApply={openApplyWindow} onUndone={reloadAfterUndo} />
+    {/if}
   </div>
 </div>
+
+{#if applySettingsStore.windowView}
+  <ApplySettingsDialog view={applySettingsStore.windowView} />
+{/if}

@@ -20,6 +20,7 @@ export const settingsSectionLoaders = {
   'usage': () => import('../usage/SettingsTabUsage.svelte'),
   'api-access': () => import('../../connections/ConnectionsPanel.svelte'),
   'sharing': () => import('../../connections/SharingAccessPage.svelte'),
+  'bulk-sharing': () => import('../../connections/BulkAccessPage.svelte'),
   'cloud': () => import('../../connections/SolusCloudPage.svelte'),
   'tools': () => import('../SettingsTabTools.svelte'),
   'integrations': () => import('../IntegrationAccounts.svelte'),

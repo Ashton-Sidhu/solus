@@ -262,9 +262,17 @@ export function setAddressSharing(addressSharing: HostAddressSharingAnswer): Ser
   return _settings
 }
 
+export function isTailscaleServeDenied(): boolean {
+  return hostPolicies().capabilityDenial('remoteAccess', 'Tailscale HTTPS') !== null
+}
+
 export function assertTailscaleServeAllowed(enabled: boolean, port: number): void {
-  if (enabled && effectiveRemoteAccess() === 'off') throw new Error('Turn on remote access before Tailscale HTTPS.')
+  if (enabled) enforce(hostPolicies().capabilityDenial('remoteAccess', 'Tailscale HTTPS'))
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Enter a port from 1 to 65535.')
+}
+
+export function isTailscaleFunnelAllowed(): boolean {
+  return effectiveRemoteAccess() !== 'off'
 }
 
 export function setTailscaleServe(enabled: boolean, port: number, funnel = false): ServerSettings {

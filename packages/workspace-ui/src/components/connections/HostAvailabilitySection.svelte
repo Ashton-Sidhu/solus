@@ -10,6 +10,7 @@
 
   const availability = $derived(hostAvailabilityStore.availabilityOf(serverId));
   const changing = $derived(hostAvailabilityStore.changing?.serverId === serverId ? hostAvailabilityStore.changing.availability : null);
+  const hasTailscaleHttps = $derived(!changing && hosts.get(serverId).serverInfoRecord?.tailscaleServe?.state === "active");
   const error = $derived(hostAvailabilityStore.errorFor(serverId));
   const mayConnect = $derived(hosts.get(serverId).me.may("host.admin"));
 </script>
@@ -17,7 +18,7 @@
 <SettingsSection label="Availability" description="Who can use this host, and if it syncs." visible={mayConnect}>
   <SettingsRow
     label="This host is"
-    description={availability ? availabilityDescription(changing ?? availability, hostAvailabilityStore.isWaitingForSignIn(serverId)) : "Reading this host…"}
+    description={availability ? availabilityDescription(changing ?? availability, hostAvailabilityStore.isWaitingForSignIn(serverId), hasTailscaleHttps) : "Reading this host…"}
   >
     {#snippet control()}
       <HostAvailabilitySelect {serverId} offersLocalOnly={canChangeNetwork} />

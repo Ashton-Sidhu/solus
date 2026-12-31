@@ -2,9 +2,9 @@ import type { ProjectRepository } from '@solus/contracts/shared-projects'
 import type { CreatedProject } from '../../../contexts/projects/projects.store.svelte'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
 
-export type ProjectSource = 'local' | 'new'
+export type ProjectSource = 'local' | 'new' | 'palette'
 
-export type OpenProjectStep = 'home' | 'browse' | 'new' | 'cloning'
+export type OpenProjectStep = 'projects' | 'home' | 'browse' | 'new' | 'cloning'
 
 export type BrowsePurpose = 'folder' | 'clone-parent' | 'project-parent'
 

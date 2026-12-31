@@ -31,6 +31,9 @@ const SETTINGS_SEARCH_TERMS = {
     msg("connector", { $context: "settings search keyword" }),
     msg("approve a sign-in", { $context: "settings search keyword" }),
     msg("pairing code", { $context: "settings search keyword" }),
+    msg("shared sessions", { $context: "settings search keyword" }),
+    msg("guest link", { $context: "settings search keyword" }),
+    msg("stop sharing", { $context: "settings search keyword" }),
   ],
   SettingsNotifications: [
     msg("push", { $context: "settings search keyword" }),
@@ -143,6 +146,7 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsFollowUp: [
     "open at the last user message", "reopen", "scroll", "long replies", "latest prompt",
     "resize image attachments", "photos", "screenshots", "resolution",
+    "fold background updates", "subagent updates", "pull request updates",
     msg("follow-ups", { $context: "settings search keyword" }),
     msg("queue", { $context: "settings search keyword" }),
     msg("steer", { $context: "settings search keyword" }),

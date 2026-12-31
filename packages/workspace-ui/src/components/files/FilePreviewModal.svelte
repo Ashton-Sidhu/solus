@@ -57,7 +57,7 @@
     oncancel={(event) => { event.preventDefault(); void leave(); }}
     onclick={(event) => { if (event.target === dialog) void leave(); }}
   >
-    <div inert={leaving} class="@container/pane flex h-[88dvh] max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border bg-background shadow-2xl">
+    <div inert={leaving} class="@container/pane flex h-[88dvh] max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-2xl">
       {#if dialog && available && tabId && serverId && cwd}
         <BitsConfig defaultPortalTo={dialog}>
           {#await import("./FilesPane.svelte")}

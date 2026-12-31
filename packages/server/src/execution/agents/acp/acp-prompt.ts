@@ -8,6 +8,7 @@ import { z } from 'zod'
 type JsonValue = z.core.util.JSONType
 
 export const ACP_CANCEL_RELEASE_MS = 15_000
+const JOIN_RECEIPT_MS = 5_000
 const SILENCE_SLICE_MS = 60_000
 const HOST_SLEEP_TOLERANCE_MS = 10_000
 
@@ -44,6 +45,8 @@ export class AcpPrompt {
   private foreground = false
   private idle: PromptResult | null = null
   private latest: PromptAnswer | null = null
+  private readonly unanswered = new Set<PromptAnswer>()
+  private readonly joins = new Map<PromptAnswer, PromptAnswer>()
   private result: PromptResult | 'accepted' | null = null
   private settled = false
   private lastProgressAt = 0
@@ -121,12 +124,37 @@ export class AcpPrompt {
     const answer = this.dispatch(blocks, files)
     if (!this.latest) this.progress()
     this.latest = answer
+    this.unanswered.add(answer)
     this.result = null
     answer.then(
       (stopReason) => this.settle(answer, stopReason === null ? 'accepted' : { stopReason }),
       (error: Error) => this.settle(answer, { error }),
     )
     this.poke()
+  }
+
+  /**
+   * Adds a message to the prompt that the agent still works on, and tells if the agent received it.
+   * agy answers the earlier prompt as soon as it has saved the new one. It refuses the new one while a
+   * permission or question waits, and the earlier prompt then goes on.
+   */
+  async join(prompt: string): Promise<boolean> {
+    const earlier = this.latest
+    if (!earlier || !this.canSteer || !this.unanswered.has(earlier)) return false
+    this.send(prompt, undefined)
+    const joined = this.latest!
+    this.joins.set(joined, earlier)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await new Promise<boolean>((resolve) => {
+        earlier.then(() => resolve(true), () => {})
+        joined.then(() => resolve(true), () => resolve(false))
+        // A write to the pipe is not a receipt. Keep an unconfirmed report eligible for queued delivery.
+        timer = setTimeout(() => resolve(false), JOIN_RECEIPT_MS)
+      })
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   private dispatch(blocks: JsonValue[], files: AcpPromptFiles | undefined): PromptAnswer {
@@ -153,7 +181,15 @@ export class AcpPrompt {
   }
 
   private settle(answer: PromptAnswer, result: PromptResult | 'accepted'): void {
+    this.unanswered.delete(answer)
+    const earlier = this.joins.get(answer)
+    this.joins.delete(answer)
     if (answer !== this.latest) return
+    if (earlier && result !== 'accepted' && 'error' in result && this.unanswered.has(earlier)) {
+      this.latest = earlier
+      this.usageOwed--
+      return
+    }
     this.result = result
     this.poke()
   }

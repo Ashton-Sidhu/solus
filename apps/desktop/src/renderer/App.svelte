@@ -19,6 +19,7 @@
   import { hostOnboardingStore } from "@solus/workspace-ui/components/servers/host-onboarding.store.svelte";
   import { skipsOnboarding } from "@solus/workspace-ui/components/onboarding/lib/skip-onboarding";
 
+  import SelectionContextMenu from "@solus/workspace-ui/components/conversation/SelectionContextMenu.svelte";
   import SessionPrompts from "@solus/workspace-ui/components/session/SessionPrompts.svelte";
   import RecentSessionSwitcher from "@solus/workspace-ui/components/session/RecentSessionSwitcher.svelte";
   import OutsideAppsCopyFallbackHost from "@solus/workspace-ui/components/connections/outside-apps/OutsideAppsCopyFallbackHost.svelte";
@@ -329,6 +330,7 @@
     </LazyDialog>
 
 
+    <SelectionContextMenu />
     <SessionPrompts />
     <RecentSessionSwitcher />
     <OutsideAppsCopyFallbackHost />

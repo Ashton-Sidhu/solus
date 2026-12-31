@@ -31,6 +31,7 @@ import {
   type JiraIssue,
   type JiraTransitionTarget,
 } from './jira-model'
+import { requestedSingleAssignee } from './single-assignee'
 import type {
   JiraTransition,
   JiraTransport,
@@ -62,9 +63,39 @@ export async function searchJiraAssignees(jira: JiraTransport, cloudId: string, 
     cloudId, path: '/rest/api/3/user/assignable/multiProjectSearch',
     query: { projectKeys: projectKeys.join(','), query },
   }, peopleSchema)
-  return people.map((person) => ({
-    accountId: person.accountId, login: person.displayName, avatarUrl: person.avatarUrls?.['48x48'],
-  }))
+  return people.map(assigneeCandidate)
+}
+
+function assigneeCandidate(person: z.infer<typeof peopleSchema>[number]): IssueAssigneeCandidate {
+  return { accountId: person.accountId, login: person.displayName, avatarUrl: person.avatarUrls?.['48x48'] }
+}
+
+// Jira applies maxResults before it removes the people who cannot be assigned, and reads at most 1000 people.
+const ASSIGNABLE_PEOPLE_READ = '1000'
+const MAX_ASSIGNEE_CANDIDATES = 100
+
+async function assignablePeople(
+  jira: JiraTransport,
+  home: JiraHome,
+  match: { query: string; maxResults: string } | { accountId: string },
+): Promise<IssueAssigneeCandidate[]> {
+  const people = await jira.request(
+    { cloudId: home.cloudId, path: '/rest/api/3/user/assignable/search', query: { issueKey: home.key, ...match } },
+    peopleSchema,
+  )
+  return people.map(assigneeCandidate)
+}
+
+async function assignJiraIssue(jira: JiraTransport, home: JiraHome, accountId: string | null): Promise<IssueAssigneeCandidate[]> {
+  const person = accountId === null
+    ? null
+    : (await assignablePeople(jira, home, { accountId })).find((candidate) => candidate.accountId === accountId)
+  if (person === undefined) throw new Error(`This person cannot be assigned to ${home.key} in Jira.`)
+  await jira.request(
+    { cloudId: home.cloudId, method: 'PUT', path: `${issuePath(home.key)}/assignee`, body: { accountId } },
+    IGNORED_RESPONSE,
+  )
+  return person ? [person] : []
 }
 
 function issuePath(idOrKey: string): string {
@@ -226,10 +257,11 @@ export class JiraTaskProvider implements TaskProviderAdapter {
   }
 
   async update(home: TaskHome, patch: IssueUpdatePatch, current: ProviderTask): Promise<ProviderTask> {
-    const { cloudId, key } = jiraHome(home)
-    if (patch.assignees !== undefined || patch.assignee !== undefined || patch.dueDate !== undefined) {
-      throw new Error('Solus cannot change the assignee or the due date of a Jira issue. Change them in Jira.')
+    const target = jiraHome(home)
+    if (patch.dueDate !== undefined) {
+      throw new Error('Solus cannot change the due date of a Jira issue. Change it in Jira.')
     }
+    const assignee = requestedSingleAssignee(patch, 'Jira')
     const fields: JiraFieldUpdate = {}
     if (patch.title !== undefined) fields.summary = patch.title
     if (patch.body !== undefined) fields.description = markdownToAdf(patch.body)
@@ -237,9 +269,20 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     if (patch.priority !== undefined) {
       fields.priority = patch.priority ? { name: PRIORITY_TO_JIRA[patch.priority] } : null
     }
-    if (!Object.keys(fields).length) return current
-    await this.jira.request({ cloudId, method: 'PUT', path: issuePath(key), body: { fields } }, IGNORED_RESPONSE)
+    const hasFields = Object.keys(fields).length > 0
+    if (!hasFields && assignee === undefined) return current
     const task = structuredClone(current)
+    if (assignee !== undefined) {
+      task.assignees = await assignJiraIssue(this.jira, target, assignee)
+      task.assignee = task.assignees[0]?.login
+      task.assigneeAvatarUrl = task.assignees[0]?.avatarUrl
+    }
+    if (hasFields) {
+      await this.jira.request(
+        { cloudId: target.cloudId, method: 'PUT', path: issuePath(target.key), body: { fields } },
+        IGNORED_RESPONSE,
+      )
+    }
     if (patch.title !== undefined) task.title = patch.title
     if (patch.body !== undefined) task.body = patch.body
     if (patch.labels !== undefined) task.labels = patch.labels
@@ -298,9 +341,9 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     return commentFromJira(comment)
   }
 
-  async assignees(home: TaskHome): Promise<IssueAssigneeCandidate[]> {
-    jiraHome(home)
-    return []
+  async assignees(home: TaskHome, query = ''): Promise<IssueAssigneeCandidate[]> {
+    const people = await assignablePeople(this.jira, jiraHome(home), { query, maxResults: ASSIGNABLE_PEOPLE_READ })
+    return people.slice(0, MAX_ASSIGNEE_CANDIDATES)
   }
 
   unpublishableAssets(home: TaskHome, _body: string): AssetReference[] {

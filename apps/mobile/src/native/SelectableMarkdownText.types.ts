@@ -75,6 +75,7 @@ export interface SelectableMarkdownTextProps {
   readonly contextClipboardFragment?: string;
   readonly renderImage?: MarkdownImageRenderer;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
+  readonly sessionLinkLabel?: (href: string) => string;
   readonly resolveImageSource?: MarkdownImageSourceResolver;
   readonly onImagePress?: (href: string) => void;
   readonly onTaskListItemPress?: (event: {

@@ -7,6 +7,7 @@
   import { sessionWindowPaneId, type SessionWindow } from "../../contexts/workspace/session-windows/session-windows.svelte";
   import { workingPlace, runHost } from "../../contexts/workspace/run-location";
   import FilePreviewHost from "../files/FilePreviewHost.svelte";
+  import SelectionContextMenu from "../conversation/SelectionContextMenu.svelte";
   import SessionWindowPane from "./SessionWindowPane.svelte";
   import { afterPaint } from "../../lib/after-paint";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -38,6 +39,15 @@
     "global.toggle-reasoning",
     "global.permission-menu",
     "global.copy-pane-target",
+    "global.toggle-browser",
+    "global.cycle-theme",
+    "global.theme-picker",
+    "global.theme-editor",
+    "global.browser-address",
+    "global.browser-reload",
+    "global.browser-zoom-in",
+    "global.browser-zoom-out",
+    "global.browser-zoom-reset",
     "global.zoom-in",
     "global.zoom-out",
     "global.zoom-reset",
@@ -270,5 +280,6 @@
       </svelte:boundary>
     </main>
     <FilePreviewHost bind:this={previewHost} {tabId} />
+    <SelectionContextMenu />
   </Tooltip.Provider>
 </BitsConfig>

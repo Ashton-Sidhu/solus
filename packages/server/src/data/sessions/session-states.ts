@@ -4,27 +4,15 @@ import type { SessionExecution } from '@solus/contracts/session-execution'
 import type { WorkspaceSessionListAction } from '@solus/contracts/solus-api'
 import type { RecordScope } from '../../admission/principal'
 import { readSessionExecution, readSessionExecutions } from './session-executions'
-import { EMPTY_SESSION_VIEW, UNSETTLED_SESSION_STATE, type SessionReadState, type SessionSettledBy, type SessionState, type SessionView } from '@solus/contracts/session-state'
+import { EMPTY_SESSION_VIEW, type SessionReadState, type SessionView } from '@solus/contracts/session-state'
 import { storedExecutionPreferencesSchema, type ExecutionPreferences } from '@solus/contracts/settings'
 import { afterDatabaseCommit, getDatabase } from '../../db/database'
 import { personalResourceState } from '../personal-state/schema'
-import { resourceLinks } from '../links/schema'
-import { OBSERVATION_JOIN } from '../links/pull-request-observations'
 import { session } from './schema'
-import { ensureSessionRow, machineSessionHome } from './session-identity'
+import { ensureSessionRow } from './session-identity'
 import { organizationOfSession } from './session-records'
-import { isDeliveringPullRequestMergeWake, stopSessionPullRequestWatches } from './pull-request-watches'
+import { changeSessionStates } from './session-lifecycle'
 import { stateFromColumns, viewFromColumns, type SessionStateColumns, type SessionViewColumns } from './session-state-columns'
-
-
-const rowSchema = z.object({
-  session_id: z.string(),
-  settled_at: z.number().nullable(),
-  auto_settle_disabled_at: z.number().nullable(),
-  settled_by: z.enum(['person', 'pull-request', 'issue', 'idle']).nullable(),
-  active_since: z.number().nullable(),
-})
-type Row = z.infer<typeof rowSchema>
 
 const viewRowSchema = z.object({
   active_order_key: z.string().nullable(),
@@ -36,14 +24,6 @@ const viewRowSchema = z.object({
   viewed_at: z.number().nullable(),
   read_revision: z.number(),
 })
-
-type ChangeListener = (sessionId: string, state: SessionState, justSettled?: boolean) => void
-const listeners = new Set<ChangeListener>()
-
-export function onSessionStateChanged(listener: ChangeListener): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
 
 export interface SessionViewChange {
   isChild?: boolean
@@ -76,94 +56,15 @@ export function onSessionReadStateChanged(listener: ReadStateListener): () => vo
   return () => readStateListeners.delete(listener)
 }
 
-const COLUMNS = sql`session_id, auto_settle_disabled_at, settled_at, settled_by, active_since`
-
-export class SessionShelf {
-  constructor(readonly sessionId: string) {}
-
-  async state(): Promise<SessionState> {
-    const row = await this.row()
-    return (row && stateFromColumns(row)) ?? UNSETTLED_SESSION_STATE
-  }
-
-  async settle(by: Exclude<SessionSettledBy, 'person'>, at = Date.now()): Promise<SessionState | null> {
-    if (isDeliveringPullRequestMergeWake(this.sessionId)) return null
-    const home = machineSessionHome()
-    const row = rowSchema.nullish().parse(await getDatabase().get(sql`
-      INSERT INTO ${session} (session_id, organization_id, created_by, created_at, settled_at, settled_by)
-      VALUES (${this.sessionId}, ${home.organizationId}, ${home.ownerKey}, ${at}, ${at}, ${by})
-      ON CONFLICT(session_id) DO UPDATE SET settled_at = excluded.settled_at, settled_by = excluded.settled_by
-      WHERE session_records.settled_at IS NULL AND session_records.auto_settle_disabled_at IS NULL
-        AND (${by} <> 'pull-request' OR NOT EXISTS (
-          SELECT 1 FROM ${resourceLinks} ${OBSERVATION_JOIN}
-          WHERE resource_links.source_id = session_records.session_id
-            AND resource_links.source_kind = 'session' AND resource_links.watch_id IS NOT NULL AND o.state = 'merged'
-        ))
-      RETURNING ${COLUMNS}
-    `))
-    const state = row && stateFromColumns(row)
-    if (!state) return null
-    await stopSessionPullRequestWatches(this.sessionId)
-    await afterDatabaseCommit(async () => {
-      for (const listener of listeners) listener(this.sessionId, state, true)
-    })
-    return state
-  }
-
-  async unsettle(at = Date.now()): Promise<boolean> {
-    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_at IS NOT NULL`)
-    if (changed) await this.announce()
-    return changed
-  }
-
-  async reopenFromTask(at = Date.now()): Promise<boolean> {
-    const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_by = 'issue'`)
-    if (changed) await this.announce()
-    return changed
-  }
-
-  async recordPrompt(personKey: string | null, at = Date.now(), preservesSettlement = false): Promise<void> {
-    const before = await this.row()
-    if (!before) await ensureSessionRow(this.sessionId)
-    await this.update(preservesSettlement
-      ? sql`settled_at = NULL, settled_by = NULL`
-      : sql`active_since = ${at}, settled_at = NULL, settled_by = NULL`)
-    if (before?.settled_at != null) await this.announce()
-    if (personKey) await new SessionViewer(this.sessionId, personKey).returnToList()
-  }
-
-  async setAutoSettle(enabled: boolean): Promise<SessionState> {
-    await this.update(sql`auto_settle_disabled_at = ${enabled ? null : Date.now()}`)
-    return this.announce()
-  }
-
-  private async row(): Promise<Row | null> {
-    return rowSchema.nullish().parse(await getDatabase().get(sql`
-      SELECT ${COLUMNS} FROM ${session} WHERE session_id = ${this.sessionId}
-    `)) ?? null
-  }
-
-  private async update(set: SQL, when?: SQL): Promise<boolean> {
-    return (await getDatabase().run(sql`
-      UPDATE ${session} SET ${set}
-      WHERE session_id = ${this.sessionId}${when ? sql` AND ${when}` : sql``}
-    `)).changes > 0
-  }
-
-  private async announce(): Promise<SessionState> {
-    const state = await this.state()
-    for (const listener of listeners) listener(this.sessionId, state)
-    return state
-  }
+/** A prompt makes the session active for all, and puts it back in the list of the person who sent it. */
+export async function recordSessionPrompt(sessionId: string, personKey: string | null, options: { followsEndedPullRequest?: boolean } = {}): Promise<void> {
+  await changeSessionStates([sessionId], { kind: 'prompt', ...options })
+  if (personKey) await new SessionViewer(sessionId, personKey).returnToList()
 }
 
-export async function writeReportedSessionState(home: { sessionId: string; organizationId: string; personKey: string }, state: SessionState | null, view: SessionView | null): Promise<void> {
+export async function replicateSessionView(home: { sessionId: string; organizationId: string; personKey: string }, view: SessionView | null): Promise<void> {
   const { sessionId, organizationId, personKey } = home
   const shown = view ?? EMPTY_SESSION_VIEW
-  await getDatabase().run(sql`
-    UPDATE ${session} SET settled_at = ${state?.settledAt ?? null}, settled_by = ${state?.settledBy ?? null}, auto_settle_disabled_at = ${state?.autoSettleDisabledAt ?? null}
-    WHERE session_id = ${sessionId} AND organization_id = ${organizationId}
-  `)
   await getDatabase().run(sql`
     INSERT INTO ${personalResourceState} (organization_id, resource_kind, resource_id, created_by, settled_at, archived_at, snoozed_until, snooze_note, viewed_at, pin_order_key, active_order_key)
     VALUES (${organizationId}, 'session', ${sessionId}, ${personKey}, ${shown.settledAt}, ${shown.archivedAt}, ${shown.snoozedUntil}, ${shown.snoozeNote}, ${shown.viewedAt ?? null}, ${shown.pinOrderKey ?? null}, ${shown.activeOrderKey ?? null})
@@ -200,21 +101,6 @@ export interface SessionViewTarget {
   canEdit: boolean
 }
 
-async function reopenSharedSessions(targets: SessionViewTarget[]): Promise<void> {
-  const ids = targets.filter(target => target.canEdit).map(target => sql`${target.sessionId}`)
-  if (!ids.length) return
-  const rows = rowSchema.array().parse(await getDatabase().all(sql`
-    UPDATE ${session} SET settled_at = NULL, settled_by = NULL, active_since = ${Date.now()}
-    WHERE session_id IN (${sql.join(ids, sql`, `)}) AND settled_at IS NOT NULL RETURNING ${COLUMNS}
-  `))
-  await afterDatabaseCommit(async () => {
-    for (const row of rows) {
-      const state = stateFromColumns(row) ?? UNSETTLED_SESSION_STATE
-      for (const listener of listeners) listener(row.session_id, state)
-    }
-  })
-}
-
 function listWrite(input: WorkspaceSessionListAction) {
   switch (input.action) {
     case 'complete':
@@ -249,7 +135,7 @@ export async function changeSessionViews(
   const db = getDatabase()
   const ids = targets.map(target => target.sessionId)
   const listed = sql.join(ids.map(id => sql`${id}`), sql`, `)
-  if (input.action === 'reopen') await reopenSharedSessions(targets)
+  if (input.action === 'reopen') await changeSessionStates(targets.filter(target => target.canEdit).map(target => target.sessionId), { kind: 'reopen' })
   const write = listWrite(input)
   const changed = await db.all<{ resource_id: string }>(write.clear ? sql`
     UPDATE ${personalResourceState} SET ${write.clear}
@@ -419,44 +305,4 @@ export async function viewedAtFor(personKey: string, sessionIds: readonly string
       AND resource_id IN (${sql.join(sessionIds.map((sessionId) => sql`${sessionId}`), sql`, `)})
   `))
   return new Map(rows.map((row) => [row.resource_id, row.viewed_at]))
-}
-
-export async function settledSessionIds(sessionIds: readonly string[]): Promise<Set<string>> {
-  if (!sessionIds.length) return new Set()
-  const rows = z.object({ session_id: z.string() }).array().parse(await getDatabase().all(sql`
-    SELECT session_id FROM ${session}
-    WHERE settled_at IS NOT NULL
-      AND session_id IN (${sql.join(sessionIds.map((sessionId) => sql`${sessionId}`), sql`, `)})
-  `))
-  return new Set(rows.map((row) => row.session_id))
-}
-
-const linkedSessionRowSchema = z.object({
-  session_id: z.string(),
-  open_links: z.coerce.number(),
-  ended_at: z.string().nullable(),
-  active_since: z.number().nullable(),
-})
-
-export async function settleSessionsWithEndedPullRequests(isSessionBusy: (sessionId: string) => boolean): Promise<string[]> {
-  const rows = linkedSessionRowSchema.array().parse(await getDatabase().all(sql`
-    SELECT resource_links.source_id AS session_id,
-      SUM(resource_links.keeps_session) AS open_links,
-      MAX(o.updated_at) AS ended_at,
-      MAX(session_records.active_since) AS active_since
-    FROM ${resourceLinks}
-    JOIN ${session} ON session_records.session_id = resource_links.source_id
-    ${OBSERVATION_JOIN}
-    WHERE resource_links.source_kind = 'session' AND resource_links.target_kind = 'pr' AND resource_links.relation = 'pull-request'
-      AND resource_links.status = 'active' AND session_records.settled_at IS NULL
-    GROUP BY resource_links.source_id
-  `))
-  const settled: string[] = []
-  for (const row of rows) {
-    if (row.open_links > 0 || !row.ended_at || isSessionBusy(row.session_id)) continue
-    const endedAt = Date.parse(row.ended_at)
-    if (!Number.isFinite(endedAt) || endedAt < (row.active_since ?? 0)) continue
-    if (await new SessionShelf(row.session_id).settle('pull-request')) settled.push(row.session_id)
-  }
-  return settled
 }

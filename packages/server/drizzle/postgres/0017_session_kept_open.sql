@@ -1,0 +1,1 @@
+ALTER TABLE "session_records" ADD COLUMN "kept_open_at" bigint;

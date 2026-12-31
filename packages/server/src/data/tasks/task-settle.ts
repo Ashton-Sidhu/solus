@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { HOST_ACTOR } from '../../admission/actor'
 import { resourceLinks } from '../links/schema'
-import { SessionShelf } from '../sessions/session-states'
+import { changeSessionsAutomatically } from '../sessions/session-settlement'
 import { issues } from './schema'
 import { taskSessions } from './task-sessions'
 import { database, type TaskCategoryChange } from './task-store'
@@ -15,10 +15,13 @@ export async function settleTaskSessions(changes: readonly TaskCategoryChange[])
     const working = ((await taskSessions(HOST_ACTOR, change.taskId))[change.taskId] ?? [])
       .filter((link) => link.role !== 'referenced')
       .map((link) => link.sessionId)
-    for (const sessionId of working) {
-      if (!isFinished) await new SessionShelf(sessionId).reopenFromTask()
-      else if (!(await heldByUnfinishedTask(sessionId, change.taskId))) await new SessionShelf(sessionId).settle('issue')
+    if (!isFinished) {
+      await changeSessionsAutomatically(working, { kind: 'reopen-finished-task' })
+      continue
     }
+    const finished: string[] = []
+    for (const sessionId of working) if (!(await heldByUnfinishedTask(sessionId, change.taskId))) finished.push(sessionId)
+    await changeSessionsAutomatically(finished, { kind: 'settle', by: 'issue' })
   }
 }
 

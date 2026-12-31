@@ -26,6 +26,7 @@
     onSave: (patch: IssueUpdatePatch) => Promise<boolean>;
     onOpenExternal: (url: string) => void;
     onOpenAssigneeMenu: () => void;
+    onSearchAssignees?: (query: string) => Promise<IssueAssigneeCandidate[]>;
   }
 
   let {
@@ -39,6 +40,7 @@
     onSave,
     onOpenExternal,
     onOpenAssigneeMenu,
+    onSearchAssignees,
   }: Props = $props();
 
   const taskLabels = $derived(task.labels.map((name) => ({ name })));
@@ -72,6 +74,7 @@
       align="start"
       triggerClass="-mx-1.5 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 overflow-hidden rounded-md px-1.5 py-0.5 text-foreground transition-colors hover:bg-[var(--wash-2)] disabled:cursor-default disabled:hover:bg-transparent"
       onOpen={onOpenAssigneeMenu}
+      onSearch={onSearchAssignees}
       onSelect={(assignee) => void onSave({ assignee })}
     />
   </dd>

@@ -219,6 +219,9 @@ export const issueSavedViewsPreference: DevicePreferenceField<readonly IssueSave
 }
 
 export const pullRequestShowResolvedPreference: DevicePreferenceField<boolean> = { key: 'pullRequestShowResolved', schema: z.boolean() }
+export const pullRequestNewestFirstPreference: DevicePreferenceField<boolean> = { key: 'pullRequestNewestFirst', schema: z.boolean() }
+
+export const foldUpdatesPreference: DevicePreferenceField<boolean> = { key: 'foldBackgroundUpdates', schema: z.boolean() }
 
 export const snoozedShelfExpandedPreference: DevicePreferenceField<boolean> = { key: 'threadListSnoozedShelfExpanded', schema: z.boolean() }
 export const settledShelfExpandedPreference: DevicePreferenceField<boolean> = { key: 'threadListSettledShelfExpanded', schema: z.boolean() }

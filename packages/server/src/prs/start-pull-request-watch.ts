@@ -1,7 +1,7 @@
 import { ANY_ORGANIZATION } from '../admission/principal'
-import { readPullRequestWatches, startPullRequestWatch } from '../data/sessions/pull-request-watches'
+import { readPullRequestWatches, renewPullRequestWatch, startPullRequestWatch } from '../data/sessions/pull-request-watches'
 import { readSessionPullRequests } from '../data/sessions/session-pull-requests'
-import { settledSessionIds } from '../data/sessions/session-states'
+import { settledSessionIds } from '../data/sessions/session-lifecycle'
 import { initialWatchState } from './pr-watch-rules'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 
@@ -10,8 +10,11 @@ export type WatchStartOutcome = 'started' | 'already-watching' | 'not-linked' | 
 export async function startSessionPullRequestWatch(sessionId: string, repository: string, number: number): Promise<WatchStartOutcome> {
   repository = repository.toLowerCase()
   if ((await settledSessionIds([sessionId])).has(sessionId)) return 'session-settled'
-  const watched = await readPullRequestWatches([sessionId])
-  if (watched.some((watch) => watch.repository === repository && watch.number === number)) return 'already-watching'
+  const watched = (await readPullRequestWatches([sessionId])).find((watch) => watch.repository === repository && watch.number === number)
+  if (watched) {
+    await renewPullRequestWatch(watched)
+    return 'already-watching'
+  }
   const link = ((await readSessionPullRequests(ANY_ORGANIZATION, [sessionId]))[sessionId] ?? [])
     .find((candidate) => candidate.repository === repository && candidate.number === number)
   if (!link) return 'not-linked'

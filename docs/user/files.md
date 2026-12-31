@@ -34,7 +34,7 @@ To hide this action, turn off **Show Copy file in context menus** in **Settings 
 
 Open the **Files** tree. On desktop or web, open the file or folder context menu. On mobile, touch and hold the row. Select **Copy path**. On desktop or web, you can also press **Cmd+Shift+C** (**Ctrl+Shift+C** on Windows and Linux) to copy the path of the open file or the last folder that you clicked ([Change keyboard shortcuts](./keyboard-shortcuts.md)).
 
-In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop, right-click the chip; the file actions are at the top of the menu, above **Copy** and **Cite**. On web, right-click the chip to open its menu. On mobile, touch and hold a file link or a path in inline code.
+In a chat, a file chip has the same actions: a file link, a path in inline code, or an `@` mention. On desktop and web, right-click the chip, or focus it and press `Shift+F10` or the context menu key. If the chip is in selected text, **Cite** and **Copy** are below the file actions. On mobile, touch and hold a file link or a path in inline code.
 
 Solus puts the full path on the checkout host on your clipboard as plain text. If the checkout is remote, the path is on that remote host.
 
@@ -42,7 +42,33 @@ Solus puts the full path on the checkout host on your clipboard as plain text. I
 
 Use **Save file** in the chat link menu, in the Files tree menu, or in the preview toolbar. On mobile, use **Save or share** from the file link or the preview menu. The selected host sends the file through a signed asset URL. The client saves the bytes from disk, including when the checkout is on another machine.
 
+### Save several files or a folder
+
+On desktop and web, select more than one row in the **Files** tree. Hold **Cmd** (**Ctrl** on Windows and Linux) and click to add or remove a row, or hold **Shift** and click to select a range. Then choose **Save** in the preview toolbar or in the context menu of a selected row. To save one folder, open its context menu and choose **Save folder**.
+
+Solus saves the selection as one zip archive. A folder includes the files that the tree lists in it, so files that Git ignores are left out. If the host cannot read some of the files, Solus saves the rest and names the ones it left out. Click any row without a modifier key to end the selection.
+
 On macOS and Windows, drag a conversation image into Finder, File Explorer, or an app that accepts files. This works for image attachments and assistant images, including files on a remote host. The drag limit is 10 MiB. Click the image to open its preview.
+
+## Copy spreadsheet cells
+
+On desktop and web, Excel workbooks and CSV or TSV files open as tables. For a workbook, choose a sheet above the grid. Drag across cells to select a block, or select one cell and hold **Shift** while you select the opposite corner or press an arrow key. Select a row number or a column letter to take the whole row or column. On a touch screen, tap a cell and drag the dot in its corner.
+
+Press **Cmd+C** (**Ctrl+C** on Windows and Linux) or select **Copy cells**, then paste into a spreadsheet. Rows, columns, and empty cells keep their place, and text with tabs, quotes, or line breaks stays in one cell.
+
+In a copied block, text that a spreadsheet would run as a formula, such as `=A1+B1`, gets a leading apostrophe. Signed numbers such as `-5` do not. A single cell copies exactly as it is in the file.
+
+To edit a CSV or TSV file, change **Preview** to **Source** in the toolbar. Delimited files larger than 1 MB open as text pages.
+
+## Preview Office files, notebooks, and audio
+
+On desktop and web, macro-enabled Office files (`.docm`, `.xlsm`, and `.pptm`) open like other Office files: you see the text, sheets, or slides. Solus does not run or show macros. PowerPoint slideshows (`.ppsx`, `.ppsm`) and Office templates (`.potx`, `.potm`, `.dotx`, and `.xltx`) open the same way.
+
+PowerPoint decks and templates open in a slide overview on desktop and web. Speaker notes appear beneath their slide in the overview. Click a thumbnail to present from that slide. The audience sees only the slide. A slideshow file opens directly on its first slide. During the show, click or press **Space** to advance, use the arrow keys to move in either direction, or swipe on a touch screen. Press **B** to blank and restore the screen. Press **Escape** or choose **Slide overview** to return to the slide you were presenting.
+
+A Jupyter notebook shows each code cell with its saved output. Select **Output** to collapse or expand it. JSON and GeoJSON appear as formatted text; Solus does not draw GeoJSON on a map. LaTeX appears as its source when the output has no other form.
+
+Select an audio file to play it, including `.wave` recordings, `.m4b` audiobooks, and `.m4r` ringtones. Playback depends on the audio formats that your browser or device supports. Files with copy protection do not play.
 
 ## Zoom in a PDF
 

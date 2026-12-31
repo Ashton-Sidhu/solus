@@ -58,6 +58,7 @@ import {
 } from './page-script'
 import { pageFavicon } from './page-favicon'
 import { readSnapshot } from './read-snapshot'
+import { visibleFrameHasText } from './frame-text'
 import type { SnapshotDestination } from './snapshot-budget'
 import { emitBrowserCapture, emitBrowserLoad, type BrowserCaptureSpanInput } from './browser-emitter'
 import {
@@ -720,12 +721,20 @@ export class BrowserRegistry {
     const record = this.require(browserPageId)
     if (op.kind === 'waitFor') {
       const { control } = record.page
-      const { expression } = op
+      const { expression, frames } = op
+      const passed = (result: BrowserInteractResult) =>
+        result.ok && result.value && result.value !== 'null' && result.value !== 'false'
       const deadline = Date.now() + (op.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS)
       for (let pollMs = FIRST_POLL_MS; ; pollMs = Math.min(pollMs * 2, MAX_POLL_MS)) {
         assertCurrentAction(record.page, control)
         const result = await this.withDriver(record, driver => runGuarded(driver, expression))
-        if (result.ok && result.value && result.value !== 'null' && result.value !== 'false') return result
+        if (passed(result)) return result
+        // Search outside the queue, so a slow frame does not hold up input to the page.
+        if (frames && record.driver && await visibleFrameHasText(record.driver, frames.text, deadline - Date.now())) {
+          assertCurrentAction(record.page, control)
+          const rest = await this.withDriver(record, driver => runGuarded(driver, frames.expression))
+          if (passed(rest)) return rest
+        }
         if (Date.now() >= deadline) {
           return { ok: false, message: `Timed out waiting for: ${op.expression}` }
         }

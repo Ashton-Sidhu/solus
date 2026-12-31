@@ -34,10 +34,8 @@ export function useSshRunners(): SshRunner[] {
   return sshRunnerChoices(connected, (hostId) => solus.connections.may(hostId, "host.local.reach"));
 }
 
-function afterAdded(outcome: SshAddOutcome, syncSettings: boolean | null) {
-  if (outcome.kind === "forwarded" && syncSettings !== null) {
-    solus.settingsSync.hostAdded(outcome.host.hostId, syncSettings);
-  }
+function afterAdded(outcome: SshAddOutcome, settingsFrom: string | null) {
+  if (outcome.kind === "forwarded") solus.newHostSettings.hostAdded(outcome.host.hostId, settingsFrom);
 }
 
 function useSshAddFields() {
@@ -61,7 +59,7 @@ function useSshAddAnswers() {
   return { askAuth, setAskAuth, keyFix, setKeyFix, identityError, setIdentityError, error, setError, note, setNote, clear };
 }
 
-export function useAddOverSsh(syncSettings: boolean | null) {
+export function useAddOverSsh(settingsFrom: string | null) {
   const runners = useSshRunners();
   const [chosenRunnerId, setChosenRunnerId] = useState<string | null>(null);
   const runner = runners.find((host) => host.hostId === chosenRunnerId) ?? runners[0] ?? null;
@@ -90,7 +88,7 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     else if (outcome.kind === "fix-key") answers.setKeyFix(outcome.message);
     else if (outcome.kind === "ask-target") answers.setError(outcome.message);
     else {
-      afterAdded(outcome, syncSettings);
+      afterAdded(outcome, settingsFrom);
       answers.setNote(outcome.note);
       return setPhase("done");
     }

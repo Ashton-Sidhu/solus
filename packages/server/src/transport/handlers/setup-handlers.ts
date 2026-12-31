@@ -24,6 +24,8 @@ import { isGitUsable } from '../../git/git-availability'
 import { gitCommandAuth } from '../../git/git-auth-env'
 import { currentIdentity } from '../../connection-credentials/acting-scope'
 import { githubCredentials, type GithubStoredToken } from '../../providers/github/credentials'
+import { GITHUB_REPOSITORY_PATTERN } from '@solus/contracts/github-media'
+import { githubClonePreview } from '../../providers/github/clone-preview'
 import { buildClient } from '../../providers/github/octokit'
 import { hasGithubCliScopes, parseGithubScopes } from '@solus/contracts/github-auth'
 import { hasInstalledVoiceModel } from '../../model-downloader'
@@ -353,6 +355,12 @@ export function registerSetupHandlers(server: SolusServer, deps: SetupHandlerDep
       return { step, status: 'done' as const, ...(isProviderUpdateActive(operation) && { providerUpdate: operation }) }
     })
   })
+
+  server.register('setupGithubClonePreview', ([repository]) =>
+    githubClonePreview(z.string().regex(GITHUB_REPOSITORY_PATTERN).refine(
+      (value) => value.split('/').every((part) => part !== '.' && part !== '..'),
+    ).parse(repository)),
+  )
 
   server.register('setupListGithubRepos', async (): Promise<SetupGithubReposResult> => {
     if (!(await hasGithubAuth())) return { connected: false }

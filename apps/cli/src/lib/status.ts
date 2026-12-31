@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { UplinkStatus } from '@solus/contracts/uplink'
-import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
+import { updateCheckError, type HostUpdateStatus, type UpdateCheckState } from '@solus/contracts/host-update-types'
 import { describeReach, readCloudMachineRecord } from './cloud-machine'
 import { readReleaseManifest } from './server-release'
 import { withLocalRpc } from './local-rpc'
@@ -32,17 +32,23 @@ export async function reportStatus(paths: RuntimePaths, log: (line: string) => v
   try {
     const serverUrl = `http://${hostForUrl(localConnectHost(lock!.host))}:${lock!.port}`
     const status = await withLocalRpc<HostUpdateStatus>(serverUrl, (call) => call('hostUpdateStatus'))
-    log(`Running version: ${status.currentVersion}${status.check.kind === 'available' ? ` (${status.check.latestVersion} available)` : ''}`)
+    log(`Running version: ${status.currentVersion}${checkNote(status.check)}`)
     const operation = status.serverUpdate?.operation
     if (operation) log(`Update: ${operation.phase} (${operation.version})${operation.message ? ` — ${operation.message}` : ''}`)
     const uplink = await withLocalRpc<UplinkStatus>(serverUrl, (call) => call('uplinkStatus'))
     log(`Solus account: ${uplink.registration.registered ? 'registered' : 'not registered'}`)
     for (const provider of status.providers) {
-      log(`  ${provider.agent}: ${provider.installedVersion ?? 'not installed'}${provider.check.kind === 'available' ? ` (${provider.check.latestVersion} available)` : ''}`)
+      log(`  ${provider.agent}: ${provider.installedVersion ?? 'not installed'}${checkNote(provider.check)}`)
     }
   } catch (error) {
     log(`  Could not read live status: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
+
+function checkNote(check: UpdateCheckState): string {
+  const error = updateCheckError(check)
+  const notes = [check.kind === 'available' && `${check.latestVersion} available`, error && `update check failed: ${error}`].filter(Boolean)
+  return notes.length ? ` (${notes.join('; ')})` : ''
 }
 
 function reportService(paths: RuntimePaths, log: (line: string) => void): void {

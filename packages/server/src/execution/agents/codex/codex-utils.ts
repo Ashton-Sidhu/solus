@@ -23,6 +23,13 @@ import { toolResultMedia } from '../../../data/assets/tool-result-media'
 import { isAuthFailureMessage } from '../auth-failure'
 import { SOLUS_DIRECT_MCP_SERVER, SOLUS_MCP_SERVER } from './codex-solus-tools'
 
+export function isCodexRelease(version: string | undefined, sinceMinor: number): boolean {
+  const match = version?.match(/^(\d+)\.(\d+)\.(\d+)(-.+)?$/)
+  if (!match) return false
+  const [major, minor] = [Number(match[1]), Number(match[2])]
+  return major > 0 || minor > sinceMinor || (minor === sinceMinor && !match[4])
+}
+
 const stringValueSchema = z.string()
 const finiteNumberSchema = z.number().finite()
 const messageContentPartSchema = z.union([

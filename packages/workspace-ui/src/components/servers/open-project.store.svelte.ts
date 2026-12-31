@@ -126,6 +126,10 @@ export class OpenProjectStore {
     this.projects = projects
   }
 
+  private get homeStep(): OpenProjectStep {
+    return this.options?.source === 'palette' ? 'projects' : 'home'
+  }
+
   get isBrowsing(): boolean {
     return this.isOpen && this.step === 'browse' && this.serverId !== null
   }
@@ -183,6 +187,7 @@ export class OpenProjectStore {
   get browseTitle(): string {
     if (this.browsePurpose === 'project-parent') return 'Choose where to create the project'
     if (this.browsePurpose === 'clone-parent') return 'Choose where to clone'
+    if (this.gitSection) return this.newProject || this.request ? 'Add repository' : 'Clone repository'
     if (this.newProject) return 'Add a folder to the new project'
     return this.request ? `Add a folder to ${this.request.target}` : 'Open project'
   }
@@ -318,6 +323,7 @@ export class OpenProjectStore {
     this.initialPath = options.initialPath
     this.isOpen = true
 
+    this.step = this.homeStep
     if (options.source === 'local') {
       this.startedInPicker = true
       this.browseFolders()
@@ -326,12 +332,39 @@ export class OpenProjectStore {
       this.startNewProject()
     }
     const host = options.host ?? machines[0]
-    if (host) this.selectHost(host)
+    if (host && this.step === 'projects') this.bindHost(host)
+    else if (host) this.selectHost(host)
+  }
+
+  chooseKnownFolder(host: HostOption, path: string): void {
+    this.bindHost(host)
+    this.deliver(path, 'opened')
+  }
+
+  openPaletteAction(host: HostOption, action: 'browse' | 'clone' | 'new', query: string): void {
+    if (this.serverId !== host.id) this.initialPath = undefined
+    this.selectHost(host)
+    if (action === 'new') {
+      this.startNewProject()
+      return
+    }
+    this.browseFolders()
+    if (action === 'clone') {
+      const intent = classifyCloneInput(query)
+      this.showGitUrl(intent.kind === 'clone-url' || intent.kind === 'owner-repo' ? intent.cloneUrl : '')
+    } else if (isRootedPath(query, browsePathPlatform(this.platform))) {
+      this.initialPath = query.trim()
+    }
   }
 
   selectHost(host: HostOption): void {
     this.bindHost(host)
     void this.loadHost()
+  }
+
+  async githubClonePreview(repository: string) {
+    if (!hosts.get(this.serverId)?.me.may('host.use')) return null
+    return await this.api()?.setupGithubClonePreview(repository) ?? null
   }
 
   setHomeQuery(query: string): void {
@@ -408,13 +441,13 @@ export class OpenProjectStore {
       this.setHomeQuery('')
     }
     if (this.step !== 'browse') {
-      this.step = 'home'
+      this.step = this.homeStep
       return
     }
     const purpose = this.browsePurpose
     this.browsePurpose = 'folder'
     if (purpose === 'clone-parent') {
-      if (!this.gitSection) this.step = 'home'
+      if (!this.gitSection) this.step = this.homeStep
       return
     }
     if (this.startedInPicker) {
@@ -427,7 +460,7 @@ export class OpenProjectStore {
   private returnToList(): void {
     this.gitSection = null
     this.select(0)
-    this.step = this.newProject ? 'new' : 'home'
+    this.step = this.newProject ? 'new' : this.homeStep
   }
 
   close(): void {

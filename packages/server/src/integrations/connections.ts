@@ -187,6 +187,7 @@ export class IntegrationConnections implements IntegrationCredentials {
   environmentFor(integrationId: string, personKey: string): IntegrationEnvValue[] | null {
     const integration = this.deps.integrations.get(integrationId, ANY_ORGANIZATION)
     if (integration?.auth.kind !== 'env') return null
+    if (this.deps.store.get(integrationId, personKey)?.status === 'needs-sign-in') return null
     return this.deps.credentials.readEnvironment(personKey, mcpCredentialRef(integration))
   }
 
@@ -198,8 +199,25 @@ export class IntegrationConnections implements IntegrationCredentials {
     return values && headersOf(values)
   }
 
-  submitEnvironment(integration: Integration, personKey: string, values: IntegrationEnvValue[]): IntegrationConnection {
+  valueNamesToEnter(integration: Integration, personKey: string): string[] {
+    const names = [...new IntegrationSignIn(integration).valueNames]
+    const kept = this.keptValues(integration, personKey)
+    const missing = names.filter((name) => !kept.some((value) => value.name === name))
+    return missing.length ? missing : names
+  }
+
+  private keptValues(integration: Integration, personKey: string): IntegrationEnvValue[] {
+    if (this.deps.store.get(integration.id, personKey)?.status !== 'needs-sign-in') return []
+    return this.deps.credentials.readEnvironment(personKey, mcpCredentialRef(integration)) ?? []
+  }
+
+  private withKeptValues(integration: Integration, personKey: string, given: IntegrationEnvValue[]): IntegrationEnvValue[] {
+    return [...this.keptValues(integration, personKey).filter((kept) => !given.some((value) => value.name === kept.name)), ...given]
+  }
+
+  submitEnvironment(integration: Integration, personKey: string, given: IntegrationEnvValue[]): IntegrationConnection {
     if (integration.auth.kind !== 'env') throw new Error('This integration does not take environment values.')
+    const values = this.withKeptValues(integration, personKey, given)
     checkValueNames(integration.auth.names, values)
     this.deps.credentials.saveEnvironment(personKey, mcpCredentialRef(integration), values)
     const connection = this.deps.store.upsert(integration.id, personKey, { status: 'connected', source: 'host', label: null, info: null, error: null })
@@ -208,8 +226,9 @@ export class IntegrationConnections implements IntegrationCredentials {
     return connection
   }
 
-  async submitHeaders(integration: Integration, personKey: string, values: IntegrationEnvValue[]): Promise<IntegrationConnection> {
+  async submitHeaders(integration: Integration, personKey: string, given: IntegrationEnvValue[]): Promise<IntegrationConnection> {
     if (integration.auth.kind !== 'headers') throw new Error('This integration does not take headers.')
+    const values = this.withKeptValues(integration, personKey, given)
     checkValueNames(integration.auth.names, values)
     const identity = await readServerIdentity(integration.url, headersOf(values), this.deps.fetch)
     return this.saveHeaderValues(integration, personKey, values, identity.label)
@@ -268,6 +287,22 @@ export class IntegrationConnections implements IntegrationCredentials {
     this.deps.clients.removeClient(integration.id)
   }
 
+  valueNamesChanged(before: Integration, after: Integration): void {
+    const previous = new IntegrationSignIn(before).valueNames
+    const names = new IntegrationSignIn(after).valueNames
+    if (!names.some((name) => previous.includes(name))) return this.removeAllFor(before)
+    const ref = mcpCredentialRef(after)
+    for (const personKey of this.deps.store.peopleOf(after.id)) {
+      const saved = this.deps.credentials.readEnvironment(personKey, ref) ?? []
+      const values = saved.filter((value) => names.includes(value.name))
+      this.deps.credentials.saveEnvironment(personKey, ref, values)
+      const missing = names.filter((name) => !values.some((value) => value.name === name))
+      const wasMissing = previous.some((name) => !saved.some((value) => value.name === name))
+      if (missing.length) this.record(after.id, personKey, 'needs-sign-in', `Enter a value for ${missing.join(', ')}.`)
+      else if (wasMissing) this.record(after.id, personKey, 'connected', null)
+    }
+    log.info('integration_value_names_changed', { integrationId: after.id, names: names.length })
+  }
 
   async reconcile(owner: ProfileIntegrationOwner, cloudConnections: VaultConnection[]): Promise<ReconcileOutcome> {
     const outcome: ReconcileOutcome = { uploaded: [], adopted: [], kept: [] }

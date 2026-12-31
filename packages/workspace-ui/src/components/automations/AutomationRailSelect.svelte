@@ -6,16 +6,15 @@
   interface Props {
     label: string;
     value: T;
-    options: { value: T; label: string; disabled?: boolean }[];
+    options: { value: T; label: string }[];
     onSelect: (value: T) => void;
     disabled?: boolean;
     menuClass?: string;
-    placeholder?: string;
   }
-  let { label, value, options, onSelect, disabled = false, menuClass = "w-[176px]", placeholder = "" }: Props = $props();
+  let { label, value, options, onSelect, disabled = false, menuClass = "w-[176px]" }: Props = $props();
 
   let open = $state(false);
-  const current = $derived(options.find((o) => o.value === value)?.label ?? placeholder);
+  const current = $derived(options.find((o) => o.value === value)?.label ?? "");
 </script>
 
 <DropdownMenu.Root bind:open>
@@ -32,7 +31,7 @@
     <DropdownMenu.RadioGroup {value}>
       <DropdownMenu.GroupHeading>{label}</DropdownMenu.GroupHeading>
       {#each options as opt (opt.value)}
-        <DropdownMenu.RadioItem value={opt.value} disabled={opt.disabled} onSelect={() => onSelect(opt.value)}>
+        <DropdownMenu.RadioItem value={opt.value} onSelect={() => onSelect(opt.value)}>
           <span class="min-w-0 flex-1 truncate">{opt.label}</span>
         </DropdownMenu.RadioItem>
       {/each}

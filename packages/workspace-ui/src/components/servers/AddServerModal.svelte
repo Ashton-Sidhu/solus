@@ -13,7 +13,8 @@
   import { Input } from "../ui/input";
   import { setPopoverLayer } from "../popoverLayer.svelte";
   import PairingBridge from "./PairingBridge.svelte";
-  import SyncSettingsCheckbox from "../connections/SyncSettingsCheckbox.svelte";
+  import UseSettingsFrom from "./UseSettingsFrom.svelte";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
   import AddOverSshForm from "./AddOverSshForm.svelte";
   import { addOverSshStore } from "./add-over-ssh.store.svelte";
   import AddWslDistroForm from "./AddWslDistroForm.svelte";
@@ -219,7 +220,7 @@
 
       {#if mode === "wsl"}
         <div class="space-y-3 px-4 pt-3 pb-4">
-          <SyncSettingsCheckbox />
+          {#if addWslDistroStore.phase !== "done"}<UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={addWslDistroStore.phase === "running"} />{/if}
           <AddWslDistroForm onclose={close} />
         </div>
       {:else if paired && !isMachineAdd}
@@ -249,7 +250,7 @@
 
             {#if mode === "ssh"}
               <Tabs.Content value="ssh" class="mt-0 space-y-3">
-                <SyncSettingsCheckbox />
+                {#if addOverSshStore.phase !== "done"}<UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={addOverSshStore.phase === "running"} />{/if}
                 <AddOverSshForm onclose={close} />
               </Tabs.Content>
             {:else}
@@ -279,7 +280,9 @@
               </p>
             {/if}
 
-            <SyncSettingsCheckbox />
+            <div class="pt-1">
+              <UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={busy} />
+            </div>
 
             <div class="flex justify-end gap-2 pt-1">
               <button type="button" class="rounded-lg px-3 py-2  font-secondary text-(--solus-text-secondary) transition-[background-color,color,transform] hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) active:scale-[0.96]" onclick={close}>Cancel</button>

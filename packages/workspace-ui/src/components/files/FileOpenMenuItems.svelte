@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowUpRight, FolderOpen } from "@lucide/svelte";
+  import { AppWindow, ArrowUpRight, FolderOpen } from "@lucide/svelte";
   import AppLogo from "../settings/AppLogo.svelte";
   import * as ContextMenu from "../ui/context-menu";
   import { fileOpenEditors, type FileOpenAction, type FileOpenRoute } from "./lib/file-open-actions";
@@ -17,7 +17,7 @@
 {/if}
 {#if editors.length}
   <ContextMenu.Sub>
-    <ContextMenu.SubTrigger>Open with</ContextMenu.SubTrigger>
+    <ContextMenu.SubTrigger><AppWindow /> Open with</ContextMenu.SubTrigger>
     <ContextMenu.SubContent data-file-tree-context-menu-root="true">
       {#each editors as editor (editor.id)}
         <ContextMenu.Item onSelect={() => onSelect({ editorId: editor.id })}>

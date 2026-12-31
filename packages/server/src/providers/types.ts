@@ -100,7 +100,23 @@ export interface AgentPullRequestSummary {
   checksIncomplete: boolean
   unresolvedThreads: number
   unresolvedThreadsTruncated: boolean
+  changedFiles: number
   body?: string
+}
+
+export type AgentPullRequestFile = {
+  path: string
+  change: 'added' | 'modified' | 'deleted' | 'renamed' | 'copied'
+  from?: string
+  oldMode?: string
+  mode?: string
+} & ({ additions: number; deletions: number } | { lines: 'binary' | 'unknown' })
+
+export interface AgentPullRequestFilePage {
+  files: AgentPullRequestFile[]
+  // The code host gave its file list in place of the Git diff, so modes and some counts are missing.
+  partial: boolean
+  nextCursor: string | null
 }
 
 export interface AgentPullRequestListInput {
@@ -186,12 +202,15 @@ export interface PullRequestArtifactDraft {
   commitOid: string
 }
 
+export type HeadPullRequest = Pick<PullRequest, 'number' | 'url' | 'state' | 'baseRef'>
+
 export interface ReviewProvider {
   agentPullRequestSummary?(repo: RepoRef, number: number, input: { body: boolean; fresh?: boolean; checksOnly?: boolean }): Promise<AgentPullRequestSummary>
+  agentPullRequestFiles?(repo: RepoRef, pullRequest: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>, request: PrDiffRequest): Promise<AgentPullRequestFilePage>
   agentPullRequestConversation?(repo: RepoRef, number: number, input: AgentPullRequestConversationInput): Promise<AgentPullRequestConversationPage>
   agentReviewThreadComments?(repo: RepoRef, thread: AgentReviewThread): Promise<Pick<AgentReviewThread, 'comments' | 'nextCommentsCursor'>>
   agentPullRequestList?(repo: RepoRef, input: AgentPullRequestListInput): Promise<{ pullRequests: AgentPullRequestListRow[]; nextCursor: string | null }>
-  agentPullRequestNumberForHead?(repo: RepoRef, head: PullRequestHead, fresh: boolean): Promise<number | undefined>
+  agentPullRequestsForHead?(repo: RepoRef, head: PullRequestHead, fresh: boolean): Promise<HeadPullRequest[]>
   agentMergePullRequest(repo: RepoRef, pullRequest: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']>
   agentLinkedPullRequests?(repo: RepoRef, numbers: number[]): Promise<Map<number, AgentLinkedPullRequest | null>>
   forCheckout?(cwd: string): ReviewProvider

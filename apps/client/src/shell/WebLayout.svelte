@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { getWorkspaceContext } from "@solus/workspace-ui/contexts";
   import WebDesktopLayout from "./desktop/WebDesktopLayout.svelte";
-  import TranscriptContextMenu from "./desktop/TranscriptContextMenu.svelte";
+  import SelectionContextMenu from "@solus/workspace-ui/components/conversation/SelectionContextMenu.svelte";
   import FilePreviewHost from "@solus/workspace-ui/components/files/FilePreviewHost.svelte";
 
   interface Props {
@@ -32,7 +32,7 @@
   });
 </script>
 
-<TranscriptContextMenu />
+<SelectionContextMenu />
 <WebDesktopLayout {onAttachFile} />
 
 <FilePreviewHost />

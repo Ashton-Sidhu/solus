@@ -2,10 +2,9 @@ import { untrack } from "svelte";
 import { getWorkspaceContext, runtime } from "../../../contexts";
 import type { Prompt } from "@solus/contracts/types";
 import type PromptEditor from "../../ui/PromptEditor.svelte";
-import { localApi } from "@solus/client-core/local-api";
 import { FOCUS_INPUT_EVENT, requestInputFocus } from "../../../lib/inputFocus";
 import { afterPaint } from "../../../lib/after-paint";
-import { quotedReplyDraft } from "@solus/client-core/quoted-reply";
+import { onQuoteSelection, quotedReplyDraft } from "@solus/client-core/quoted-reply";
 import { checkoutPlace } from "../../../contexts/workspace/run-location";
 import { citationSelection } from "../../conversation/lib/citation-selection";
 import { isEditableTarget } from "../../../lib/keybindings/dispatcher.svelte";
@@ -146,7 +145,7 @@ export function useComposerFocus(options: ComposerFocusOptions) {
 
   $effect(() => {
     if (!options.active()) return;
-    return localApi.onQuoteSelection((text, sourceTabId) => {
+    return onQuoteSelection((text, sourceTabId) => {
       if (sourceTabId !== options.tabId() || options.isReadOnly()) return;
       insertQuote(text);
     });

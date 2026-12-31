@@ -6,7 +6,9 @@
   import { Input } from "../ui/input";
   import * as Popover from "../ui/popover";
   import * as Tooltip from "../ui/tooltip";
+  import McpArgumentRows from "./McpArgumentRows.svelte";
   import McpEnvVariables from "./McpEnvVariables.svelte";
+  import { pasteCommandLine } from "./lib/mcp-arguments.svelte";
   import { envNamesOf, type McpCommandForm } from "./lib/mcp-command.svelte";
 
   interface Props {
@@ -28,7 +30,7 @@
   const idPrefix = $derived(`mcp-command-edit-${integration.id}`);
   const savedNames = $derived(envNamesOf(integration));
   const problem = $derived(editor
-    ? editor.problemOf("line") ?? editor.lineProblem ?? editor.problemOf("cwd") ?? editor.problemOf("envNames") ?? editor.problemOf("form")
+    ? editor.problemOf("line") ?? editor.problemOf("cwd") ?? editor.problemOf("envNames") ?? editor.problemOf("form")
     : null);
   const isLocked = $derived(!!editor?.isSaving || isOffline);
 </script>
@@ -48,7 +50,7 @@
         : 'border-input focus-within:border-(--solus-accent) focus-within:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)]'} {isLocked ? 'opacity-70' : ''}">
         <Terminal size={14} class="shrink-0 text-muted-foreground" aria-hidden="true" />
         <!-- svelte-ignore a11y_autofocus -->
-        <Input bare id="{idPrefix}-line" bind:value={editor.line} placeholder="npx -y @modelcontextprotocol/server-memory" aria-label="Command of {integration.name}"
+        <Input bare id="{idPrefix}-line" bind:value={editor.command} onpaste={(event: ClipboardEvent) => pasteCommandLine(event, editor)} placeholder="npx" aria-label="Command of {integration.name}"
           autocomplete="off" spellcheck={false} dictation={false} disabled={isLocked} autofocus aria-invalid={problem ? true : undefined}
           aria-describedby={problem ? `${idPrefix}-problem` : undefined} class="min-w-0 flex-1 font-mono text-workspace-chrome" />
 
@@ -115,9 +117,11 @@
             </Button>
           {/snippet}
         </Tooltip.Trigger>
-        <Tooltip.Content value={{ label: "Save and stop the command", shortcut: "Enter" }} />
+        <Tooltip.Content value="Save and stop the command" />
       </Tooltip.Root>
     </div>
+
+    <McpArgumentRows args={editor.args} disabled={isLocked} />
 
     {#if problem}
       <p id="{idPrefix}-problem" role="alert" class="flex items-start gap-1.5 break-words text-chrome-dense text-(--solus-status-error)">

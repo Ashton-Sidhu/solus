@@ -423,8 +423,9 @@ export function normalizeThreadGoal<Value>(value: Value): ThreadGoal | null {
     tokenBudget: goal.tokenBudget,
     tokensUsed: goal.tokensUsed,
     timeUsedSeconds: goal.timeUsedSeconds,
-    createdAt: goal.createdAt,
-    updatedAt: goal.updatedAt,
+    // Codex sends seconds.
+    createdAt: goal.createdAt === undefined ? undefined : goal.createdAt * 1000,
+    updatedAt: goal.updatedAt === undefined ? undefined : goal.updatedAt * 1000,
   }
 }
 
@@ -1009,12 +1010,14 @@ function normalizeTurnCompleted(params: any): NormalizedEvent[] {
 
     const payload = codexErrorPayload(turn.error)
     const message = payload?.message
+    const code = codexErrorKind(payload?.codexErrorInfo) ?? payload?.code
     events.push({
       type: 'error',
       message: message || 'Codex turn failed',
       isError: true,
       sessionId: params?.threadId,
       ...(isCodexAuthFailure(payload) && { kind: 'auth' as const }),
+      ...(code && { code }),
     })
 
     return events

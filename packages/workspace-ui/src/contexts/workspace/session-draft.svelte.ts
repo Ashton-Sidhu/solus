@@ -16,6 +16,7 @@ export class SessionDraft {
   task = $state<TaskTarget>({ kind: 'none' })
   boundWorkId = $state<string | null>(null)
   prReview = $state<PrReviewContext | null>(null)
+  pendingGoalObjective: string | null = null
   balance = $state<'checking' | 'chosen' | 'unavailable' | null>(null)
   readonly #onMove: (draft: SessionDraft) => void
 
@@ -48,6 +49,7 @@ export class SessionDraft {
       task: this.task,
       boundWorkId: this.boundWorkId,
       prReview: this.prReview,
+      pendingGoalObjective: this.pendingGoalObjective,
     }
   }
 

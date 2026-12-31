@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process'
-import { z } from 'zod'
 import type { ProviderInstanceStatus } from '@solus/contracts/provider-instances'
 import type { Seat, SeatConnectStartResult } from '@solus/contracts/seats'
 import { launchedProcess } from '../../cli-env'
@@ -9,9 +8,11 @@ import { privateProviderInstances } from './provider-instances'
 import { instanceRuntime, prepareProviderHome, type ProviderRuntime } from './provider-runtime'
 import { type SeatConnector } from './seat-connect'
 import type { SeatStore } from './seat-manager'
+import { claudeAccountSchema, claudeAccountType, codexAccountType } from './provider-account-type'
+import { parseProviderVersion } from '../../updates/provider-versions'
 
-const claudeAccountSchema = z.object({ loggedIn: z.boolean(), email: z.string().nullish(), subscriptionType: z.string().nullish() })
 const AUTH_STATUS_UNREADABLE = 'Could not read this instance’s authentication status.'
+interface AccountStatus { authenticated: boolean; account: string | null; accountType: string | null }
 interface AuthState { phase: ProviderInstanceStatus['phase']; error: string | null }
 
 export class ProviderInstanceAuth {
@@ -42,19 +43,17 @@ export class ProviderInstanceAuth {
 
   private async readStatus(instanceId: string, provider: 'codex' | 'claude-code', runtime: ProviderRuntime, key: string): Promise<ProviderInstanceStatus> {
     let version: string | null = null
-    let account: string | null = null
-    let authenticated = false
+    let auth: AccountStatus = { authenticated: false, account: null, accountType: null }
     let error: string | null = null
     try {
-      version = (await cliOutput(runtime, ['--version'])).trim().slice(0, 120)
-      const auth = await this.account(provider, runtime)
-      authenticated = auth.authenticated
-      account = auth.account
+      const output = await cliOutput(runtime, ['--version'])
+      version = parseProviderVersion(output) ?? output.trim().slice(0, 120)
+      auth = await this.account(provider, runtime)
     } catch {
       error = version ? AUTH_STATUS_UNREADABLE : 'This instance’s executable could not be started. Check its binary path.'
     }
     const state = this.states.get(key)
-    return { instanceId, checkedAt: Date.now(), version, authenticated, account, phase: state?.phase ?? (authenticated ? 'connected' : 'idle'), error: state?.error ?? error }
+    return { instanceId, checkedAt: Date.now(), version, ...auth, phase: state?.phase ?? (auth.authenticated ? 'connected' : 'idle'), error: state?.error ?? error }
   }
 
   async start(seat: Seat, instanceId: string, browserOnHost = false): Promise<SeatConnectStartResult> {
@@ -102,15 +101,15 @@ export class ProviderInstanceAuth {
     return this.status(seat, instanceId)
   }
 
-  private async account(provider: 'codex' | 'claude-code', runtime: ProviderRuntime): Promise<{ authenticated: boolean; account: string | null }> {
+  private async account(provider: 'codex' | 'claude-code', runtime: ProviderRuntime): Promise<AccountStatus> {
     if (provider === 'claude-code') {
       const parsed = claudeAccountSchema.parse(JSON.parse(await cliOutput(runtime, ['auth', 'status'], true)))
-      return { authenticated: parsed.loggedIn, account: [parsed.email, parsed.subscriptionType].filter(Boolean).join(' · ') || null }
+      return { authenticated: parsed.loggedIn, account: parsed.email || null, accountType: claudeAccountType(parsed) }
     }
     const client = new CodexAppServerClient({ binaryPath: runtime.binaryPath, codexHome: runtime.homePath, launch: runtime.launch })
     try {
       const { account } = await client.request('account/read', { refreshToken: false })
-      return { authenticated: account !== null, account: account?.type === 'chatgpt' ? [account.email, account.planType].filter(Boolean).join(' · ') : account?.type ?? null }
+      return { authenticated: account !== null, account: account?.type === 'chatgpt' ? account.email : null, accountType: codexAccountType(account) }
     } finally { client.shutdown() }
   }
 }

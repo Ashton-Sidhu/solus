@@ -456,6 +456,12 @@ export class IssuesStore {
     return load
   }
 
+  async searchAssignees(issueId: string, query: string): Promise<IssueAssigneeCandidate[]> {
+    const serverId = await this.get(issueId).ownerHost()
+    if (!serverId) throw new Error('No connected host can read this task source.')
+    return serverConnections.apiFor(serverId).issuesListAssigneeCandidates({ issueId, query })
+  }
+
 
   ensureLoaded(): Promise<void> {
     if (this.loaded && !this.error) return Promise.resolve()

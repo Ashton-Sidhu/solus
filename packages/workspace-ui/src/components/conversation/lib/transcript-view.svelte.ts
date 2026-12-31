@@ -15,7 +15,7 @@ import { provideTranscriptDisclosure } from './transcript-disclosure.svelte'
 import { revealTranscriptMatch } from './transcript-navigation'
 import { TranscriptSize } from './transcript-size.svelte'
 import type { TranscriptTurns } from './transcript-turns.svelte'
-import { answerKind, hasVisibleTurnBody, type Turn } from './turns'
+import { answerKind, opensByDefault, type Turn } from './turns'
 
 interface TranscriptViewOptions {
   viewState: ConversationViewState
@@ -50,6 +50,10 @@ export class TranscriptView {
   readonly turns = $derived.by(() => {
     const transcripts = this.options.transcripts()
     return transcripts.length === 1 ? transcripts[0].turns : transcripts.flatMap((transcript) => transcript.turns)
+  })
+  readonly builtTurns = $derived.by(() => {
+    const transcripts = this.options.transcripts()
+    return transcripts.length === 1 ? transcripts[0].builtTurns : transcripts.flatMap((transcript) => transcript.builtTurns)
   })
   private pendingFind: Promise<void> | undefined
 
@@ -157,7 +161,7 @@ export class TranscriptView {
 
   isExpanded(turn: Turn, index: number): boolean {
     return this.options.viewState.turnExpansion.get(turn.id)
-      ?? (index === this.turns.length - 1 && turn.end?.kind === 'failed' && hasVisibleTurnBody(turn))
+      ?? opensByDefault(turn, index === this.turns.length - 1)
   }
 
   setExpanded(turn: Turn, expanded: boolean): void {
@@ -220,9 +224,16 @@ export class TranscriptView {
 
   async revealMessage(messageId: string, offset: number | undefined, cancelled: () => boolean): Promise<void> {
     this.follower?.release()
-    if (offset === undefined) return
     const turnId = this.turnIdOf(messageId)
+    if (turnId) await this.openJoinedTurn(turnId, messageId)
+    if (offset === undefined) return
     if (turnId) await this.options.viewState.virtualizer.reveal(turnId, offset, cancelled)
+  }
+
+  private async openJoinedTurn(turnId: string, messageId: string): Promise<void> {
+    if (turnId === messageId || !this.turns.find((turn) => turn.id === turnId)?.parts?.some((part) => part.id === messageId)) return
+    this.options.viewState.turnExpansion.set(turnId, true)
+    await tick()
   }
 
   private async reveal(match: ConversationFindMatch, isWanted: () => boolean): Promise<string | null> {

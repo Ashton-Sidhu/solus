@@ -150,7 +150,7 @@
         label="Automatic worktree cleanup"
         description={isCleanupUnavailable
           ? "Available on personal hosts that are not shared."
-          : "Remove clean, merged or unchanged worktrees. Keep their branches."}
+          : "Remove clean, merged or unchanged worktrees. Keep their branches. Worktrees with local files stay and lose only installed packages and build caches."}
         bodyVisible={!!cleanupError}
       >
         {#snippet control()}

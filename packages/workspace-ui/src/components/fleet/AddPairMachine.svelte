@@ -11,6 +11,8 @@
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import { messageFor } from "../servers/lib/setup-rpc";
   import { Button } from "../ui/button";
+  import UseSettingsFrom from "../servers/UseSettingsFrom.svelte";
+  import { newHostSettingsStore } from "../../contexts/app/new-host-settings.store.svelte";
   import HostStateIcon from "./HostStateIcon.svelte";
   import { pairWithApproval, pairWithCode, pairWithoutCode } from "./add-machine";
 
@@ -133,6 +135,7 @@
         <Button type="button" variant="outline" size="sm" onclick={() => void askApproval()}>Ask it to approve</Button>
       {/if}
     </div>
+    <UseSettingsFrom bind:sourceId={newHostSettingsStore.sourceId} disabled={phase !== "idle"} />
     {#if error}<p class="text-chrome-dense text-(--solus-status-error)" role="alert">{error}</p>{/if}
     {#if codeNeededFrom}
       <p class="text-pretty text-chrome-dense text-(--solus-text-secondary)" role="status">{codeNeededFrom} needs a pairing code.</p>

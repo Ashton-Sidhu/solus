@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Check, GitBranch as GitBranchIcon } from "@lucide/svelte";
-  import * as DropdownMenu from "../ui/dropdown-menu";
+  import { GitBranch as GitBranchIcon } from "@lucide/svelte";
+  import * as Popover from "../ui/popover";
   import * as TooltipUI from "../ui/tooltip";
   import { MiddleTruncate } from "../ui/middle-truncate";
-  import { menuRowVariants } from "../ui/menu/menu-row";
-  import { changeBreakdown, changeFilterOptions, filterChangedFiles, toggleChangeKind, isChangeKindSelected, type ChangeKind } from "@solus/client-core/change-breakdown";
+  import type { ChangeKind } from "@solus/client-core/change-breakdown";
+  import ChangedFilesMenu from "./ChangedFilesMenu.svelte";
   import type { ChangedFileSummary } from "./lib/review-header";
 
   let {
@@ -32,9 +32,13 @@
   } = $props();
 
   let open = $state(false);
-  const breakdown = $derived(open ? (onSelectKinds ? changeFilterOptions(files) : changeBreakdown(files, { additions, deletions })) : []);
-  const visibleFiles = $derived(onSelectKinds ? filterChangedFiles(files, selectedKinds, (file) => file.path) : files);
+  let menu = $state<ChangedFilesMenu | null>(null);
   let triggerEl = $state<HTMLButtonElement | null>(null);
+
+  function openFile(path: string) {
+    open = false;
+    onOpenFile(path);
+  }
 </script>
 
 <TooltipUI.Root>
@@ -44,14 +48,14 @@
         {...tooltipProps}
         bind:this={triggerEl}
         type="button"
-        class="no-drag grid max-w-[28rem] shrink cursor-pointer grid-cols-[auto_minmax(0,auto)_auto_auto] items-center gap-1.5 border-0 h-7 rounded-full bg-transparent px-2.5 text-workspace-chrome text-foreground transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area aria-expanded:bg-[var(--wash-3)]"
-        aria-haspopup="menu"
+        class="no-drag grid max-w-[28rem] shrink cursor-pointer grid-cols-[auto_minmax(0,auto)_auto_auto] @min-[30rem]/band:@max-[38rem]/band:grid-cols-[auto_auto] items-center gap-1.5 border-0 h-7 rounded-full bg-transparent px-2.5 text-workspace-chrome text-foreground transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)] pointer-coarse:tap-area aria-expanded:bg-[var(--wash-3)]"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${branchLabel}: ${additions} additions, ${deletions} deletions. Show changed files`}
         onclick={() => (open = !open)}
       >
-        <GitBranchIcon class="size-4 shrink-0 text-(--solus-text-tertiary)" strokeWidth={1.5} aria-hidden="true" />
-        <span class="flex min-w-0 overflow-hidden">
+        <GitBranchIcon class="size-4 shrink-0 text-(--solus-text-tertiary) @min-[30rem]/band:@max-[38rem]/band:hidden" strokeWidth={1.5} aria-hidden="true" />
+        <span class="flex min-w-0 overflow-hidden @min-[30rem]/band:@max-[38rem]/band:hidden">
           <MiddleTruncate
             value={branchLabel}
             showTitle={false}
@@ -66,73 +70,37 @@
   <TooltipUI.Content value={branchTitle ?? branchLabel} />
 </TooltipUI.Root>
 
-<DropdownMenu.Root bind:open>
-  <DropdownMenu.Content
+<Popover.Root bind:open>
+  <Popover.Content
     customAnchor={triggerEl}
     side="bottom"
     align="end"
     sideOffset={6}
-    class="w-[min(24rem,calc(100vw-2rem))]"
+    collisionPadding={16}
+    role="dialog"
+    aria-label="Changed files"
+    class="menu-surface z-[10002] max-h-(--bits-popover-content-available-height) w-[min(28rem,calc(100vw-2rem))] gap-0 rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0 lg:text-workspace-chrome"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      menu?.focusSearch();
+    }}
+    onInteractOutside={(event) => {
+      if (event.target instanceof Node && triggerEl?.contains(event.target)) event.preventDefault();
+    }}
+    onCloseAutoFocus={(event) => {
+      event.preventDefault();
+      triggerEl?.focus();
+    }}
   >
-    <DropdownMenu.Label>Changed files · {scopeLabel}</DropdownMenu.Label>
-
-    {#if breakdown.length > 0}
-      {#each breakdown as part (part.kind)}
-        {#if onSelectKinds}
-          <DropdownMenu.CheckboxItem
-            checked={isChangeKindSelected(selectedKinds, part.kind)}
-            onCheckedChange={() => onSelectKinds?.(toggleChangeKind(selectedKinds, part.kind))}
-            closeOnSelect={false}
-            class="pr-2.5 [&_[data-slot=dropdown-menu-checkbox-item-indicator]]:hidden"
-          >
-            <span
-              aria-hidden="true"
-              class="flex size-4 shrink-0 items-center justify-center rounded-sm border border-(--solus-text-tertiary)"
-            >
-              {#if isChangeKindSelected(selectedKinds, part.kind)}
-                <Check class="size-3 text-(--solus-accent)" />
-              {/if}
-            </span>
-            <span class="min-w-0 flex-1 truncate text-(--solus-text-primary)">{part.label}</span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-added-text-vivid)">+{part.additions}</span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-removed-text-vivid)">−{part.deletions}</span>
-          </DropdownMenu.CheckboxItem>
-        {:else}
-          <div class={menuRowVariants()}>
-            <span class="min-w-0 flex-1 truncate text-(--solus-text-primary)">{part.label}</span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-added-text-vivid)">+{part.additions}</span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-removed-text-vivid)">−{part.deletions}</span>
-          </div>
-        {/if}
-      {/each}
-      <DropdownMenu.Separator />
-    {/if}
-
-    {#if files.length === 0}
-      <div class="px-2.5 py-1.5 text-(--solus-text-tertiary)">
-        No changes in this {scopeLabel}
-      </div>
-    {:else if visibleFiles.length === 0}
-      <div class="px-2.5 py-1.5 text-(--solus-text-tertiary)">No files match the selected classes</div>
-    {:else}
-      <div class="max-h-72 overflow-y-auto">
-        {#each visibleFiles as file (file.path)}
-          <DropdownMenu.Item onSelect={() => onOpenFile(file.path)}>
-            <span class="min-w-0 flex-1 truncate" title={file.displayPath}>
-              <span class="text-(--solus-text-primary)">{file.name}</span>
-              <span class="ml-1.5 text-(--solus-text-tertiary)">{file.dir}</span>
-            </span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-added-text-vivid)">+{file.additions}</span>
-            <span class="shrink-0 tabular-nums text-(--solus-diff-removed-text-vivid)">−{file.deletions}</span>
-          </DropdownMenu.Item>
-        {/each}
-      </div>
-    {/if}
-
-    <DropdownMenu.Separator />
-    <div class="flex items-center gap-1.5 px-2.5 pt-0.5 pb-1.5 text-(--solus-text-tertiary)">
-      <span class="shrink-0">Compared against</span>
-      <MiddleTruncate value={baseLabel} class="text-(--solus-text-secondary)" />
-    </div>
-  </DropdownMenu.Content>
-</DropdownMenu.Root>
+    <ChangedFilesMenu
+      bind:this={menu}
+      {files}
+      {scopeLabel}
+      {baseLabel}
+      {selectedKinds}
+      {onSelectKinds}
+      onOpenFile={openFile}
+      onClose={() => (open = false)}
+    />
+  </Popover.Content>
+</Popover.Root>

@@ -44,7 +44,7 @@ export function feedEntryOf(item: TranscriptItem, context: FeedEntryContext): Fe
       if (!item.text.trim()) return null
       const parts = browserCompletionParts(item.text)
       const special = parts ? JSON.stringify(parts) : isNoReplyNotice(item.text)
-      return { ...base, role: 'assistant', content: item.text, isStreaming: item.streaming, signature: `reply:${!!item.streaming}:${special}` }
+      return { ...base, role: 'assistant', content: item.text, isStreaming: item.streaming, signature: `reply:${item.streaming || item.text.length}:${special}` }
     }
     case 'tool': return toolEntry(item, base, context)
     case 'agent': return { ...base, role: 'assistant', agentConversationRef: item }
@@ -94,7 +94,7 @@ function cardEntry(
     case 'answer': return { ...base, role: 'system', questionAnswer: item.answer }
     case 'relay': return { ...base, role: 'system', relay: item.sources, relayJoinsTurn: item.joinsTurn }
     case 'notice': return { ...base, role: 'system', content: item.text }
-    case 'compaction': return { ...base, role: 'system', isCompacting: item.compaction.isRunning, signature: `compaction:${!!item.compaction.isRunning}` }
+    case 'compaction': return { ...base, role: 'system', compaction: item.compaction, isCompacting: item.compaction.isRunning, signature: `compaction:${!!item.compaction.isRunning}` }
     case 'inline_html': return { ...base, role: 'assistant', artifact: { kind: 'html' } }
     case 'artifact': return { ...base, role: 'assistant', artifact: { kind: 'html' }, workRef: item }
     case 'document': return { ...base, role: 'assistant', workRef: item }

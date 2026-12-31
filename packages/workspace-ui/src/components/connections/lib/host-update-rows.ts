@@ -2,7 +2,7 @@ import type { HostUpdateStatus, ProviderInstallation, ProviderUpdateStatus, Upda
 import type { ProviderRow } from '../../servers/lib/host-onboarding'
 import type { SetupAgent } from '@solus/contracts/types'
 import { formatCheckedAt } from '../../settings/lib/update-status-text'
-import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
+import { isProviderUpdateActive, updateCheckError } from '@solus/contracts/host-update-types'
 import type { ServerUpdateOperation } from '@solus/contracts/server-update'
 import { MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION, providerInstallAction, providerUpdateDetail, providerUpdateManagementText } from '@solus/client-core/provider-update-text'
 import { setupAgentLabel } from '@solus/client-core/host-update-text'
@@ -12,7 +12,7 @@ export function checkStatusLine(check: UpdateCheckState): string {
     case 'idle': return check.reason ?? 'Not checked yet'
     case 'checking': return 'Checking for updates…'
     case 'up-to-date': return `Up to date · checked ${formatCheckedAt(check.checkedAt)}`
-    case 'available': return `${check.latestVersion} available`
+    case 'available': return `${check.latestVersion} available${check.checkError ? ` · latest check failed: ${check.checkError}` : ''}`
     case 'error': return `${check.message}${check.latestVersion ? ` · last known release ${check.latestVersion}` : ''}`
   }
 }
@@ -35,6 +35,7 @@ export function hostOperationLine(operation: ServerUpdateOperation): string | nu
 export interface ProviderRowActions {
   update: (agent: SetupAgent) => void
   selectInstallation: (agent: SetupAgent, installation: 'native' | 'existing') => void
+  checkAgain: () => void
   mayUpdate: boolean
   maySelectInstallation: boolean
 }
@@ -72,6 +73,13 @@ export function providerUpdateRows(rows: ProviderRow[], updates: ProviderUpdateS
         },
       }
     }
+    const checkError = isCloud ? null : updateCheckError(status.check)
+    if (checkError) {
+      row.updateCheck = {
+        text: `Could not check for ${status.check.kind === 'available' ? 'a newer version' : 'updates'}. ${checkError}`,
+        retry: { run: actions.checkAgain, disabled: !actions.mayUpdate },
+      }
+    }
     row.installation = installationMenu(status, actions)
   }
   return rows
@@ -84,18 +92,17 @@ function versionDetail(row: ProviderRow, status: ProviderUpdateStatus, isCloud: 
     ? null : providerCheckLine(status.check)
   const signIn = status.installedVersion ? row.signInText : null
   const line = [status.installedVersion ?? row.detail, management, signIn, check].filter(Boolean).join(' · ')
-  const below = isCloud ? '' : status.check.kind === 'error' ? status.check.message
+  const below = isCloud || status.check.kind === 'error' ? ''
     : action && status.update?.phase !== 'failed' ? '' : providerUpdateDetail(status)
   return below ? `${line}\n${below}` : line
 }
 
 function providerCheckLine(check: UpdateCheckState): string | null {
   switch (check.kind) {
-    case 'idle': return null
+    case 'idle': case 'error': return null
     case 'checking': return 'Checking for updates…'
     case 'up-to-date': return 'Up to date'
     case 'available': return `${check.latestVersion} available`
-    case 'error': return 'Update check failed'
   }
 }
 
@@ -129,6 +136,8 @@ export function providerSummary(status: HostUpdateStatus | undefined): string {
   if (!status) return 'Provider update status is not available'
   const count = status.providers.filter((p) => p.check.kind === 'available').length
   if (count) return `${count} provider update${count === 1 ? '' : 's'} on this computer`
+  const failed = status.providers.filter((p) => updateCheckError(p.check))
+  if (failed.length) return `Could not check ${listOf(failed.map((p) => setupAgentLabel(p.agent)))} for updates`
   const installed = status.providers.filter((p) => p.installedVersion)
   if (installed.length && installed.every((p) => p.check.kind === 'up-to-date')) return `${listOf(installed.map((p) => setupAgentLabel(p.agent)))} ${installed.length === 1 ? 'is' : 'are'} up to date`
   return status.providers.some((p) => p.check.kind === 'checking') ? 'Checking provider updates…' : 'Open providers to see update status'

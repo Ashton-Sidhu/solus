@@ -686,6 +686,7 @@ export const browserActAgentTool = browserTool({
     + 'Upload paths to a file input (relative to your working directory or absolute). For an open picker omit the target '
     + 'and give absolute paths on this host, or [] to cancel. Find text with optional backwards. '
     + 'Wait for all supplied conditions (text, CSS selector, urlIncludes, truthy expression), default 5000 ms. '
+    + 'Text can also be in a visible iframe. The other conditions apply to the top page. '
     + 'Dialog requires accept and optional promptText, for the current or next dialog. Set it before triggering a headless dialog.',
   inputFields: actionFields,
   schema: actionSchema,
@@ -737,6 +738,10 @@ async function waitForPage(browserPageId: string, input: Extract<BrowserAction, 
   const named = Object.entries(conditions).map(([name, value]) => `${name} ${JSON.stringify(value)}`)
   if (!named.length) return fail('Wait needs text, selector, urlIncludes, or expression.')
   const op: BrowserInteractOp = { kind: 'waitFor', expression: waitConditionExpression(conditions) }
+  if (input.text) {
+    const { text: _, ...rest } = conditions
+    op.frames = { text: input.text, expression: `!!(${waitConditionExpression(rest) || 'true'})` }
+  }
   if (input.timeoutMs !== undefined) op.timeoutMs = input.timeoutMs
   const result = await browserRegistry().interact(browserPageId, op)
   if (!result.ok && result.message?.startsWith('Timed out')) {

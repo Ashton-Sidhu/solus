@@ -19,7 +19,7 @@ import { SOLUS_TOOL_AGENT_IDS, type OtelSettingsSnapshot, type TextGenerationSet
 import type { HostConfigSnapshot } from '@solus/contracts/host-config'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import { enrichAgentMetadata } from './session-handlers'
-import { actingPersonalSettings, patchActingPersonalSettings, pullActingPersonalSettings, setActingSettingsSync } from '../../execution/person-settings'
+import { actingPersonalSettings, patchActingPersonalSettings, pullActingPersonalSettings } from '../../execution/person-settings'
 
 export function registerSettingsHandlers(
   server: SolusServer,
@@ -38,7 +38,6 @@ export function registerSettingsHandlers(
   server.register('personalSettingsGet', () => actingPersonalSettings())
   server.register('personalSettingsPatch', ([change]) => patchActingPersonalSettings(change))
   server.register('personalSettingsChanged', () => pullActingPersonalSettings())
-  server.register('personalSettingsSyncSet', ([syncSettings]) => setActingSettingsSync(syncSettings))
 
   server.register('configUpdate', async (args) => {
     const [update] = args

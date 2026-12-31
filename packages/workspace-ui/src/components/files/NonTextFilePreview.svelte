@@ -3,6 +3,7 @@
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import { HostMediaUrl, type HostMediaRequest } from "../../lib/host-media-url.svelte";
   import { HostVideoPlayer } from "../ui/video-player";
+  import ToolAudioPlayer from "../conversation/ToolAudioPlayer.svelte";
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import DocumentFilePreview from "./DocumentFilePreview.svelte";
   import ImageFilePreview from "./ImageFilePreview.svelte";
@@ -30,7 +31,7 @@
         : null,
   );
   const media = new HostMediaUrl(() =>
-    (file.kind === "media" && file.media.kind !== "video") || binaryPreview !== null ? request : null,
+    (file.kind === "media" && file.media.kind !== "video" && file.media.kind !== "audio") || binaryPreview !== null ? request : null,
   );
 </script>
 
@@ -43,6 +44,10 @@
 {:else if file.kind === "media" && file.media.kind === "video"}
   <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4" data-testid="video-file-preview">
     <HostVideoPlayer {request} label={title} class="w-full max-w-4xl" />
+  </div>
+{:else if file.kind === "media" && file.media.kind === "audio" && request}
+  <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6" data-testid="audio-file-preview">
+    <ToolAudioPlayer {request} label={title} class="w-full max-w-xl" />
   </div>
 {:else if media.hasFailed}
   <p role="alert" class="m-auto p-6 text-center text-workspace-chrome text-(--solus-status-error)">

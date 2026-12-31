@@ -15,6 +15,7 @@
   import { ImageGallery } from "./lib/image-gallery.svelte";
   import { copyImage } from "./lib/copy-image";
   import { Button } from "../ui/button";
+  import { toastSurface } from "../ui/sonner/toast-surface.svelte";
   import { browserCaptureAttachAction } from "../browser/lib/capture-attachment";
   import { snapshotAddress, snapshotHref } from "../browser/lib/snapshot-card";
   import { isSnapshotPageOpen, openSnapshotPage } from "../browser/lib/snapshot-page";
@@ -52,7 +53,7 @@
   }
 
   function closeFromBackdrop(event: MouseEvent) {
-    if (event.target instanceof Element && !event.target.closest("button, [data-viewer-part]")) dialog.close();
+    if (event.target instanceof Element && !event.target.closest("button, [data-viewer-part], [data-sonner-toaster]")) dialog.close();
   }
 
   let copied = $state(false);
@@ -92,6 +93,7 @@
 <dialog
   bind:this={dialog}
   {@attach ignoreOpeningClicks}
+  {@attach (element) => toastSurface.attach(element)}
   aria-label={label}
   class="no-drag @container m-0 size-full max-h-none max-w-none flex-col justify-center overflow-hidden border-0 bg-transparent p-0 text-white backdrop:media-backdrop open:flex"
   {onclose}
@@ -101,11 +103,11 @@
   <div class="flex min-h-0 [&_img]:rounded-lg [&_img]:bg-background {request.mediaKind === 'video' ? 'flex-1' : 'pt-[max(0rem,calc(var(--solus-titlebar-height)-0.75rem))]'}">
     {#if request.mediaKind === "video"}
       <div class="flex min-h-0 min-w-0 flex-1 items-center justify-center px-4 pt-[max(1rem,var(--solus-titlebar-height))] pb-4 [container-type:size]">
-        <div data-viewer-part class="w-[min(100cqw,calc(100cqh*16/9))]">
+        <div data-viewer-part class="contents">
           {#if hostRequest}
-            <HostVideoPlayer request={hostRequest} {label} />
+            <HostVideoPlayer request={hostRequest} {label} class="max-w-[calc(100cqh*var(--video-ratio))]" />
           {:else}
-            <VideoPlayer src={request.path} {label} />
+            <VideoPlayer src={request.path} {label} class="max-w-[calc(100cqh*var(--video-ratio))]" />
           {/if}
         </div>
       </div>

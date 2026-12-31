@@ -17,6 +17,9 @@
   const shortcuts: BindingId[] = [
     "global.focus-input", "global.toggle-files", "global.toggle-diff-panel", "global.toggle-session-window",
     "global.close-tab", "orb.open-terminal", "global.git-open-terminal", "global.working-tree-diff",
+    "global.toggle-browser", "global.browser-address", "global.browser-reload",
+    "global.browser-zoom-in", "global.browser-zoom-out", "global.browser-zoom-reset",
+    "global.cycle-theme", "global.theme-picker", "global.theme-editor",
     "global.zoom-in", "global.zoom-out", "global.zoom-reset",
   ];
   const host = $derived(hosts.get(place.serverId));

@@ -34,12 +34,9 @@
   const sessions = getSessionRecords();
   const session = $derived(sessions.byId[sessionId]);
   const goal = $derived(session?.goal ?? null);
-  const goalStatus = $derived(
-    goal && session?.run.provider === "claude-code" && session.status === "completed" ? "complete" : goal?.status,
-  );
   const canMutateGoal = $derived(session?.run.provider === "codex");
-  const isPaused = $derived(goalStatus === "paused");
-  const isTerminal = $derived(!!goalStatus && isGoalTerminal(goalStatus));
+  const isPaused = $derived(goal?.status === "paused");
+  const isTerminal = $derived(!!goal && isGoalTerminal(goal.status));
   const budgetPercent = $derived(
     goal?.tokenBudget && goal.tokensUsed !== undefined
       ? Math.min(100, Math.round((goal.tokensUsed / goal.tokenBudget) * 100))
@@ -117,9 +114,10 @@
     {#if goal}
       <span
         class="mr-1 min-w-0 truncate font-medium uppercase"
-        style:color={goalStatusColor(goalStatus ?? goal.status)}
+        style:color={goalStatusColor(goal.status)}
+        title={goal.waitsForPullRequest ? "Continues when the watched pull request has news" : undefined}
       >
-        {goalStatusLabel(goalStatus ?? goal.status)}
+        {goalStatusLabel(goal)}
       </span>
     {/if}
     {#if canMutateGoal}

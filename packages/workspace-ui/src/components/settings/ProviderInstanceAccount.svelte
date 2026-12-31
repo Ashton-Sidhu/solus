@@ -15,7 +15,7 @@
   let { instanceId, codex, browserOnHost, client, view }: { instanceId: string; codex: boolean; browserOnHost: boolean; client: ProviderInstancesClient; view: ProviderInstancesView } = $props();
   const status = $derived(view.statuses.get(instanceId));
   const statusDescription = $derived(
-    [providerStatusLabel(status), status?.version, status && providerStatusCheckedLabel(status.checkedAt)].filter(Boolean).join(" · "),
+    [providerStatusLabel(status), status?.accountType, status?.version, status && providerStatusCheckedLabel(status.checkedAt)].filter(Boolean).join(" · "),
   );
   const verification = $derived(view.verification?.instanceId === instanceId ? view.verification.result : null);
   let code = $state("");

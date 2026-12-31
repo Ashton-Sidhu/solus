@@ -665,7 +665,8 @@ export type BrowserInteractOp =
   | { kind: 'press'; key: string; modifiers?: ('Alt' | 'Control' | 'ControlOrMeta' | 'Meta' | 'Shift')[] }
   | { kind: 'scroll'; ref?: string; deltaX?: number; deltaY: number; timeoutMs?: number }
   | { kind: 'evaluate'; expression: string }
-  | { kind: 'waitFor'; expression: string; timeoutMs?: number }
+  /** `frames` is the alternative that also passes: its text in a visible child frame, and its expression in the page. */
+  | { kind: 'waitFor'; expression: string; frames?: { text: string; expression: string }; timeoutMs?: number }
   | (PointerTarget & { kind: 'hover' })
   | { kind: 'select'; ref: string; values: string[]; timeoutMs?: number }
   | { kind: 'drag'; ref: string; toRef: string; timeoutMs?: number }

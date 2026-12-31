@@ -1,4 +1,4 @@
-import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
+import { updateCheckError, type HostUpdateStatus } from '@solus/contracts/host-update-types'
 import type { SetupAgent } from '@solus/contracts/types'
 
 const SETUP_AGENT_LABELS = {
@@ -11,11 +11,24 @@ export function setupAgentLabel(agent: SetupAgent): string {
   return SETUP_AGENT_LABELS[agent]
 }
 
-export function updateCheckFailureText(status: Pick<HostUpdateStatus, 'check'> & Partial<Pick<HostUpdateStatus, 'providers'>>): string | null {
-  const failures: string[] = []
-  if (status.check.kind === 'error') failures.push(`Solus: ${status.check.message}`)
-  for (const provider of status.providers ?? []) {
-    if (provider.check.kind === 'error') failures.push(`${setupAgentLabel(provider.agent)}: ${provider.check.message}`)
-  }
-  return failures.length ? failures.join('\n') : null
+/** `target` is null when the whole host did not answer the check. */
+export interface UpdateCheckFailure { target: string | null; message: string }
+
+export function updateCheckFailures(status: Pick<HostUpdateStatus, 'check' | 'providers'>): UpdateCheckFailure[] {
+  const checks = [
+    { target: 'Solus', check: status.check },
+    ...status.providers.map((provider) => ({ target: setupAgentLabel(provider.agent), check: provider.check })),
+  ]
+  return checks.flatMap(({ target, check }) => {
+    const message = updateCheckError(check)
+    return message === null ? [] : [{ target, message }]
+  })
+}
+
+export function uncheckedUpdatesText(hosts: { host: string; failures: UpdateCheckFailure[] }[]): string | null {
+  const names = hosts.flatMap(({ host, failures }) => {
+    const targets = failures.flatMap(({ target }) => target ?? [])
+    return failures.length ? [targets.length ? `${host} (${targets.join(', ')})` : host] : []
+  })
+  return names.length ? `Could not check for updates: ${names.join(', ')}` : null
 }

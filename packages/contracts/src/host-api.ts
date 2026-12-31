@@ -24,7 +24,7 @@ import type { HostCpuProfile, HostDiagnostics, HostLoad, HostResources, HostTele
 import type { WorktreeOfferResolution } from './activity'
 import type { BrowserRuntimeStatus } from './browser-runtime'
 import type { WorkCommentCommand } from './comment-commands'
-import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupGithubReposResult, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
+import type { AgentId, AgentUsageLimits, UsageLimitsReadOptions, IpcContext, PromptOptions, PromptDispatchResult, Attachment, SessionMeta, SessionGeneratedMetadata, SessionMetadataGenerationContext, RecentProject, DetectedEditor, DetectedTerminal, ResolvedTerminal, TerminalAppId, OpenWorkspaceTargetRequest, FilePreviewRequest, FilePreviewResult, ProjectContentSearchRequest, ProjectContentSearchResult, ProjectFilesRequest, ProjectFilesResult, ProjectFileMutationRequest, ProjectFileMutationResult, WriteFileRequest, WriteFileResult, FileMatch, DirectoryListResult, CreateDirectoryResult, HostPathMutation, HostPathMutationResult, PluginCommandsResult, RemoteSkill, SkillInstallResult, GitCheckout, TurnSnapshot, DiffResult, DiffFileContentsRequest, DiffFileContentsResult, ChangedFileStat, WorktreeEntry, ManagedWorktree, ManagedWorktreeRemoveResult, ManagedWorktreeSize, BranchRef, GitActionRequest, GitActionResult, GitDiscardResult, GitSyncResult, GitCheckoutBranchResult, GitIdentity, GitState, GitStateOptions, GitRepositoryStatus, GitInitRepositoryResult, GithubPublishRepositoryRequest, GithubPublishRepositoryResult, ProjectConfig, FolderEntry, ProjectIdentity, DispatchHistoryRoot, PlanDescriptor, PlanAnnotations, DiffRequest, RateLimitDecisionAction, SessionDescription, AcceptPlanRequest, AcceptPlanResult, WatchSessionInput, WatchSessionResult, ThreadGoal, ThreadGoalSetRequest, Work, WorkListingMeta, WorkType, WorkAnnotations, WorkRevision, WorkRevisionSummary, WorkExportRequest, WorkExportResult, SessionRecord, SessionRecordListFilter, SessionRecordList, SessionRecordSearchQuery, SessionRecordSearch, PinnedSession, AppGlobalShortcuts, SetAppGlobalShortcutsResult, StartInfo, Automation, AutomationAction, AutomationRun, AutomationRunPoint, AutomationTrigger, AuthStatus, PrCheckoutContext, PrReviewContext, MergeMethod, PrMergeResult, PrConflictResolutionResult, HostCapabilities, DiscoveredServer, SetupAgent, SetupAdoptProjectResult, SetupCloneProjectRequest, SetupCloneProjectResult, SetupGithubReposResult, GithubClonePreview, SetupSshAccessResult, SetupStepResult, HostReadiness, GitCommitIdentity, VoiceModelId, VoiceModelStatus, HeadlessSessionRequest, HeadlessPromptRequest, GithubDelegatedCredential, OtelSettingsSnapshot, TextGenerationSettingsSnapshot, ProviderId, ModelProfilesStatus, IgnoredProjectFiles, WorktreeIncludeChange, CopiedProjectFile } from './types'
 import type { PrDiffFileContents, PrDiffFileContentsRequest, PrDiffRequest, PrDiffSlice, PrFilter, PrFilterChoice, PrFilterField, PrInterest, PrLabel, PrListPage, PrListRevision, PrListStat, PrProjectCursor, PrProjectListing, PrPendingWorkflowRuns, PrRevertResult, PrStackMergeRequest, PrStackMergeResult, PrStateAction, PrViewedFileChange, PrViewedFiles, PrWorkflowApprovalResult, PrSyncChange, PrReviewer, PrReviewerCandidate, PrReviewerKind, PrReviewTarget, PrStack, PullRequest, PullRequestOverview, PullRequestUpdate, ReviewThread, ReviewComment, PrCommit, PrConversationItem, DraftReview, ProviderRepository, ProviderViewer } from './providers'
 import type { IssueSource } from './task-sources'
 import type { PrepareSessionIssueRequest, PrepareSessionIssueResult, SessionExecutionHost, Issue, IssueAssigneeCandidate, IssueAttachments, IssueCommentInput, IssueCommentHit, IssueCommentSearchQuery, IssueCreateInput, IssueDetails, IssueForSessionResult, IssueLinkInput, IssueLinkKind, IssueLinkTarget, IssueLinkedIssue, IssueMoveTarget, IssueSessionRole, IssueListRequest, IssueList, IssueSnapshot, IssueSourceOptions, IssueSummary, IssueUpdatePatch } from './task-types'
@@ -40,7 +40,7 @@ import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryP
 import type { AttentionEntry } from './attention-types'
 import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
 import type { PrChecksSnapshot } from './checks-rpc-types'
-import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult, SessionAttachmentUrlRequest } from './rpc'
+import type { AssetCreateUrlRequest, AssetCreateUrlResult, AssetFindUrlRequest, AssetFindUrlResult, AssetUploadRequest, AssetUploadResult, AttachmentUploadRequest, AttachmentUploadTokenRequest, AttachmentUploadTokenResult, ProjectFilesArchiveRequest, ProjectFilesArchiveResult, SessionAttachmentUrlRequest } from './rpc'
 import type { MetricsNlCompileResult, MetricsQueryResult, MetricsQuerySpec, MetricsSchema, MetricsSessionSummary, MetricsSqlValidation, MetricsTurnFilter, MetricsTurnPageRequest, MetricsTurnPageResult, MetricsTurnListingSummary, MetricsTurnTrace, MetricsValue, SavedMetricsQuery, TurnFlag, TurnFlagKind } from './observability-types'
 import type { SystemAlert, SystemAlertTarget } from './notifications'
 import type { ShareDialogLog } from './sharing'
@@ -111,7 +111,7 @@ import type { AccountDocumentRequest, AccountDocumentResult } from './account-do
 import type { ForwardedHost, SshAddRequest, SshAddResult, SshTargetCandidate, WslAddRequest, WslDistroList } from './remote-machines'
 import type { WorkLiveAwarenessRequest, WorkLiveCloseRequest, WorkLiveOpenRequest, WorkLiveOpenResult, WorkLivePushRequest, WorkLivePushResult } from './work-live'
 import type { WorkReview, WorkReviewDecide, WorkReviewInboxItem, WorkReviewRequest, WorkReviewStateEntry } from './work-review'
-import type { ShareLink, ShareList, ShareResource, ShareRole, ShareSetLinkRequest, ShareSetRequest } from './sharing'
+import type { SharedSessionLinks, ShareLink, ShareList, ShareResource, ShareRole, ShareSetLinkRequest, ShareSetRequest } from './sharing'
 import type { SessionActionLeaf } from './permissions'
 import type { HostOrganizationsStatus } from './organization-scope'
 import type { WorkTransfer } from './work-transfer'
@@ -325,6 +325,7 @@ export interface SolusAPI {
   mutateHostPath(mutation: HostPathMutation): Promise<HostPathMutationResult>
   readProjectFile(ctx: IpcContext, request: FilePreviewRequest): Promise<FilePreviewResult>
   listProjectFiles(ctx: IpcContext, request?: ProjectFilesRequest): Promise<ProjectFilesResult>
+  projectFilesArchive(ctx: IpcContext, request: ProjectFilesArchiveRequest): Promise<ProjectFilesArchiveResult>
   mutateProjectFile(ctx: IpcContext, request: ProjectFileMutationRequest): Promise<ProjectFileMutationResult>
   writeFile(ctx: IpcContext, request: WriteFileRequest): Promise<WriteFileResult>
   codeIntelSymbolAt(ctx: IpcContext, request: CodeIntelSymbolRequest): Promise<CodeIntelSymbolResult>
@@ -476,6 +477,7 @@ export interface SolusAPI {
   shareGet(request: { resource: ShareResource }): Promise<ShareList>
   shareSet(request: ShareSetRequest): Promise<ShareList>
   shareSetLink(request: ShareSetLinkRequest): Promise<ShareLink | null>
+  shareSessionLinks(): Promise<SharedSessionLinks>
   shareLinkOrigin(resource: ShareResource): Promise<{ origin: string | null }>
   claudeAutoModeRestriction(request: import('./claude-auto-mode').ClaudeAutoModeTarget): Promise<import('./claude-auto-mode').ClaudeAutoRestriction | null>
   providerInstanceStatus(request: ProviderInstanceTarget): Promise<ProviderInstanceStatus>
@@ -605,7 +607,6 @@ export interface SolusAPI {
   personalSettingsGet(): Promise<HostPersonalSettings>
   personalSettingsPatch(change: PersonalSettingsPatch): Promise<PersonalSettingsPatchResult>
   personalSettingsChanged(): Promise<HostPersonalSettings>
-  personalSettingsSyncSet(syncSettings: boolean): Promise<HostPersonalSettings>
   presenceSnapshot(): Promise<PresenceSnapshotResult>
   presenceSetFocus(request: PresenceSetFocusRequest): Promise<void>
   presenceSetComposing(request: PresenceSetComposingRequest): Promise<void>
@@ -629,6 +630,7 @@ export interface SolusAPI {
   discoverServers(): Promise<DiscoveredServer[]>
   setProjectsBaseDirectory(path: string): Promise<Pick<HostCapabilities, 'projectsBaseDirectory' | 'projectsBaseDirectoryIsSet'>>
   setupInstallAgentCli(args: { agent: SetupAgent; installation?: 'native' | 'existing' }): Promise<SetupStepResult>
+  setupGithubClonePreview(repository: string): Promise<GithubClonePreview>
   setupListGithubRepos(): Promise<SetupGithubReposResult>
   setupCloneProject(args: SetupCloneProjectRequest): Promise<SetupCloneProjectResult>
   setupAdoptProject(args: { path: string; cloneUrl?: string }): Promise<SetupAdoptProjectResult>
@@ -844,7 +846,7 @@ export interface SolusAPI {
   issuesComment(id: string, input: IssueCommentInput): Promise<IssueDetails>
   issuesRetryComment(id: string, commentId: string): Promise<IssueDetails>
   issuesDeleteComment(id: string, commentId: string): Promise<IssueDetails>
-  issuesListAssigneeCandidates(target: { issueId: string } | { source: IssueSource; query?: string }): Promise<IssueAssigneeCandidate[]>
+  issuesListAssigneeCandidates(target: ({ issueId: string } | { source: IssueSource }) & { query?: string }): Promise<IssueAssigneeCandidate[]>
   issuesLinkSession(
     taskId: string,
     sessionId: string,
@@ -955,12 +957,6 @@ export interface SolusAPI {
 
 
   getPathForFile(file: File): string
-
-  setQuoteContext(tabId: string | null): void
-  onQuoteSelection(callback: (text: string, sourceTabId: string) => void): () => void
-  onAskSelectionInNewSession(callback: (text: string, sourceTabId: string) => void): () => void
-
-  onOpenSelectedLink(callback: (url: string, sourceTabId: string) => void): () => void
 
   browserRuntimeStatus(): Promise<BrowserRuntimeStatus>
   browserRuntimeInstall(): Promise<BrowserRuntimeStatus>
@@ -1081,14 +1077,11 @@ export interface GuestShortcut {
   ctrl: boolean
 }
 
-export interface NativeContextMenuItem {
-  id: string
-  label: string
-  submenu?: NativeContextMenuItem[]
-}
+/** `unsupported` means the URL is not a signed host asset, so nothing was downloaded. */
+export type HostDownloadResult = 'saved' | 'cancelled' | 'failed' | 'unsupported'
 
 export interface NativeSolusAPI {
-  downloadHostAsset(url: string): Promise<boolean>
+  downloadHostAsset(url: string, name?: string): Promise<HostDownloadResult>
   showLocalFileCopy(name: string, data: ArrayBuffer, action: import('./local-file-copy').LocalFileCopyAction): Promise<import('./local-file-copy').LocalFileCopyResult>
   serverForwardStart(request: NativeServerForwardRequest): Promise<NativeServerForward>
   serverForwardStop(forwardId: string): Promise<void>
@@ -1113,15 +1106,10 @@ export interface NativeSolusAPI {
   revealSessionWindow?(name: string | null): Promise<void>
   writeClipboardText?(text: string): Promise<boolean>
   readPastedClipboardImage?(): Promise<Uint8Array | null>
-  setQuoteContext(tabId: string | null): void
-  onQuoteSelection(callback: (text: string, sourceTabId: string) => void): () => void
-  onAskSelectionInNewSession(callback: (text: string, sourceTabId: string) => void): () => void
-  onOpenSelectedLink(callback: (url: string, sourceTabId: string) => void): () => void
-  setContextMenuItems?(items: NativeContextMenuItem[]): void
-  onContextMenuItem?(callback: (id: string) => void): () => void
   onThemeChange(callback: (isDark: boolean) => void): () => void
   onWindowShown(callback: () => void): () => void
   onWindowHidden(callback: () => void): () => void
+  onZoomRequest(callback: (direction: 'in' | 'out') => void): () => void
   onTrackpadScroll(callback: (phase: 'begin' | 'end') => void): () => void
   setGuestShortcuts(shortcuts: GuestShortcut[]): void
   onGuestShortcut(callback: (shortcut: GuestShortcut) => void): () => void

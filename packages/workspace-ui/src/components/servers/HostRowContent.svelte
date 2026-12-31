@@ -6,7 +6,10 @@
   let { row, wrap = false }: { row: HostRow; wrap?: boolean } = $props();
 </script>
 
-{#if row.affinity}
+{#if row.icon}
+  {@const Icon = row.icon}
+  <Icon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+{:else if row.affinity}
   {@const HostIcon = row.affinity.icon}
   <HostIcon size={14} class="shrink-0 {row.affinity.className}" />
 {:else if row.os || row.cloud}

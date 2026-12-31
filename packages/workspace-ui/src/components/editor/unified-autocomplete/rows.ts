@@ -1,5 +1,6 @@
 import type { ComposerSkill } from "@solus/client-core/composer-skills";
 import { exactNameMatchesFirst } from "@solus/client-core/exact-name-match";
+import { fileNameQuery, nameSearchFilter } from "@solus/client-core/composer-name-search";
 import { hostPathBaseName } from "@solus/contracts/host-path";
 import type { GitRepositoryRow } from "@solus/client-core/git-repositories";
 import type { User } from "@solus/contracts/user";
@@ -83,7 +84,6 @@ export interface RowInput {
   openFiles: MenuItem[];
   projects?: MenuItem[];
   worktreeFiles: MenuItem[];
-  worktreeFileCount: number | null;
   mcpResources?: MenuItem[];
   byKind: Record<RefKind, MenuItem[]>;
   linked: MenuItem[];
@@ -125,6 +125,14 @@ function itemRow(
     parts: ranked.parts,
     showKind,
   };
+}
+
+function named(items: MenuItem[], query: string): MenuItem[] {
+  if (!/\s/.test(query)) return items;
+  const matches = nameSearchFilter(query);
+  return items.filter(({ title, meta, token }) =>
+    token.kind === "file" ? matches(title, token.path, `${meta}${title}`) : matches(title),
+  );
 }
 
 function uniqueItemsById(items: MenuItem[]): MenuItem[] {
@@ -254,7 +262,7 @@ function resourceScope(query: string, resources: MenuItem[]): { slug: string; qu
 }
 
 function resourceRows(resources: MenuItem[], query: string, cap: number): MenuRow[] {
-  const matches = rank(resources, query);
+  const matches = rank(named(resources, query), query);
   if (matches.length === 0) return [];
   return [
     { type: "label", key: "resources", label: "MCP resources", hint: bandHint(matches.length, cap) },
@@ -269,7 +277,7 @@ function fileRows(input: RowInput): MenuRow[] {
   if (scope) {
     const scoped = resources.filter((item) => item.resource?.serverSlug === scope.slug);
     const rows = resourceRows(scoped, scope.query, MAX_DRILLED);
-    return rows.length > 0 ? rows : [{
+    return rows.length > 0 || /\s/.test(query) ? rows : [{
       type: "deadEnd",
       key: "no-resource",
       title: `No resource of ${scope.slug} matches ${scope.query}`,
@@ -279,8 +287,8 @@ function fileRows(input: RowInput): MenuRow[] {
     }];
   }
   const rankQuery = fileRankQuery(query);
-  const open = rank(input.openFiles, rankQuery);
-  const worktree = rank(input.worktreeFiles, "");
+  const open = rank(named(input.openFiles, query), rankQuery);
+  const worktree = rank(named(input.worktreeFiles, fileNameQuery(query)), "");
   const rows: MenuRow[] = [];
 
   if (open.length > 0) {
@@ -294,7 +302,7 @@ function fileRows(input: RowInput): MenuRow[] {
   }
   const projectQuery = query.trim();
   const projects = projectQuery
-    ? exactNameMatchesFirst(rank(input.projects ?? [], projectQuery), projectQuery, ({ item }) => [item.title, hostPathBaseName(item.meta)])
+    ? exactNameMatchesFirst(rank(named(input.projects ?? [], query), projectQuery), projectQuery, ({ item }) => [item.title, hostPathBaseName(item.meta)])
     : [];
   if (projects.length > 0) {
     rows.push(
@@ -307,17 +315,14 @@ function fileRows(input: RowInput): MenuRow[] {
       type: "label",
       key: "worktree",
       label: "Files",
-      hint:
-        input.worktreeFileCount === null
-          ? ""
-          : formatCount(input.worktreeFileCount),
+      hint: formatCount(worktree.length),
     });
     rows.push(
       ...worktree.map((match) => itemRow(match, false, "worktree")),
     );
   }
   rows.push(...resourceRows(resources, query, MAX_RESOURCES));
-  if (rows.length === 0)
+  if (rows.length === 0 && !/\s/.test(query))
     rows.push({
       type: "deadEnd",
       key: "no-file",
@@ -344,10 +349,11 @@ function drilledRows(input: RowInput, kindKey: RefKind): MenuRow[] {
     },
   ];
   const candidates = query
-    ? input.byKind[kind.key]
+    ? named(input.byKind[kind.key], query)
     : input.byKind[kind.key].slice(0, MAX_DRILLED);
   const matches = rank(candidates, query);
   if (matches.length === 0) {
+    if (/\s/.test(query)) return [];
     rows.push({
       type: "deadEnd",
       key: "no-in-kind",
@@ -394,7 +400,7 @@ function referenceRootRows(input: RowInput): MenuRow[] {
   }));
 
   const matchedKinds = categories.map((kind) => kind.key);
-  let matches = rank(allReferences(input), query);
+  let matches = rank(named(allReferences(input), query), query);
 
   if (matchedKinds.length > 0) {
     const seen = new Set(matches.map((match) => match.item.id));
@@ -450,7 +456,7 @@ function referenceRootRows(input: RowInput): MenuRow[] {
     rows.push(...matches.slice(0, MAX_BEST).map((m) => itemRow(m, true, "best")));
   }
 
-  if (rows.length === 0)
+  if (rows.length === 0 && !/\s/.test(query))
     rows.push({
       type: "deadEnd",
       key: "no-ref",

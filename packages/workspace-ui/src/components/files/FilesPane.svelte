@@ -43,6 +43,7 @@
   import { previewFilePaths, readPositionedFile } from "./lib/reading-position";
   import { markdownFindShortcuts } from "../artifact/lib/file-find";
   import FilesPreview from "./FilesPreview.svelte";
+  import { setFilePreviewToolbar } from "./lib/file-preview-toolbar";
   import {
     initialMarkdownFileViewMode,
     isMarkdownFile,
@@ -62,7 +63,8 @@
   import CodeIntelPopover from "../code-intel/CodeIntelPopover.svelte";
   import { FileSymbols } from "./lib/file-symbols.svelte";
   import FilesTreeContextMenu from "./FilesTreeContextMenu.svelte";
-  import { canSaveCheckoutFile, saveCheckoutFile } from "./lib/save-checkout-file";
+  import { canSaveCheckoutFile, canSaveCheckoutSelection, saveCheckoutFile, saveCheckoutSelection } from "./lib/save-checkout-file";
+  import { saveSelectionLabel, topLevelPaths } from "./lib/file-tree-selection";
   import { fileOpenPath, fileOpenRoute, openFileAction, showLocalFileCopy } from "./lib/file-open-actions";
   import {
     addTreePath,
@@ -106,11 +108,18 @@
   }
 
   let { serverId, api, ctx, cwd, positionScope, isDark, requestedFile, previewActions, bordered = true, onOpenInNewTab, onClose }: Props = $props();
+  let fileToolbarActions = $state<Snippet>();
+  setFilePreviewToolbar((actions) => {
+    fileToolbarActions = actions;
+    return () => { if (fileToolbarActions === actions) fileToolbarActions = undefined; };
+  });
+
   const canWriteFiles = $derived(hosts.get(serverId)?.me.may("host.files.write") ?? true);
 
   const session = getWorkspaceContext();
   const openRoute = $derived(fileOpenRoute(serverId));
   const canSaveFile = $derived(canSaveCheckoutFile(serverId));
+  const canSaveSelection = $derived(canSaveCheckoutSelection(serverId));
   let linkedDirectories = $state<string[]>([]);
 
   function isLinkedPath(path: string): boolean {
@@ -119,6 +128,11 @@
 
   function saveFile(path: string) {
     void saveCheckoutFile({ serverId, api, ctx, cwd, path });
+  }
+
+  function saveEntries(paths: string[]) {
+    if (paths.length === 1 && !isFolderPath(paths[0])) saveFile(paths[0]);
+    else void saveCheckoutSelection({ serverId, api, ctx, cwd: root || cwd, paths });
   }
 
   function saveSelectedAsWork() {
@@ -190,6 +204,10 @@
   let treeInstance: FileTree | null = $state(null);
   let renderedTreePaths: string[] | null = null;
   let pickedPath = $state<string | null>(null);
+  /** The rows picked with a modifier key. Empty while the tree only highlights the open file. */
+  let selectedEntries = $state.raw<string[]>([]);
+  let extendsSelection = false;
+  const entriesToSave = $derived(canSaveSelection && !treeCollapsed ? topLevelPaths(selectedEntries) : []);
   let folderPickedLast = $state(false);
   const newEntryDirectory = $derived(
     pickedPath ? creationDirectoryFor(pickedPath, isFolderPath(pickedPath)) : "",
@@ -210,7 +228,8 @@
   );
   const selectedRenderedKind = $derived(selectedPath ? renderedFileKind(selectedPath) : null);
   const hasFileActions = $derived(
-    (saveState === "conflict" && !!selectedPath)
+    entriesToSave.length > 0
+      || (saveState === "conflict" && !!selectedPath)
       || (!!selectedPath && canSaveFile && (selectedContents !== null || !!selectedNonText))
       || (selectedContents !== null && !selectedTruncated && !selectedPage)
       || isSelectedMarkdown
@@ -429,15 +448,20 @@
 
   let isSyncingTreeSelection = false;
 
-  function syncTreeSelection(path: string) {
+  function syncTreeSelection(path: string | null) {
+    selectedEntries = [];
     if (!treeInstance) return;
     isSyncingTreeSelection = true;
     try {
+      const current = treeInstance.getSelectedPaths();
+      if (path === null) {
+        for (const currentPath of current) treeInstance.getItem(currentPath)?.deselect();
+        return;
+      }
       for (let parent = parentDirectoryOf(path); parent; parent = parentDirectoryOf(parent.slice(0, -1))) {
         const directory = treeInstance.getItem(parent);
         if (directory && "expand" in directory) directory.expand();
       }
-      const current = treeInstance.getSelectedPaths();
       if (current.length === 1 && current[0] === path) {
         treeInstance.scrollToPath(path, { offset: "nearest" });
         return;
@@ -496,6 +520,7 @@
     const followed = selectedPath ? moved.find((entry) => entry.from === selectedPath) : undefined;
     if (followed) selectedPath = followed.to;
     if (pickedPath === source) pickedPath = destination;
+    syncTreeSelection(selectedPath);
   }
 
   async function deleteEntry(path: string) {
@@ -510,7 +535,7 @@
     removeTreePath(treePaths, path);
     removeTreePath(linkedDirectories, path);
     toasts.success(`Deleted ${entryDisplayName(path)}`);
-    if (!removed) return;
+    if (!removed) return syncTreeSelection(selectedPath);
     selectedPath = null;
     selectedContents = null;
     const next = filePaths[0];
@@ -571,10 +596,16 @@
       } : undefined,
       composition: treeComposition(),
       onSelectionChange: (selectedPaths) => {
+        if (isSyncingTreeSelection) return;
         const next = selectedPaths[0] ?? null;
         const item = next ? tree.getItem(next) : null;
         const isDirectory = item?.isDirectory() === true;
-        if (next && !isSyncingTreeSelection) {
+        if (selectedPaths.length > 1 || (extendsSelection && isDirectory)) {
+          selectedEntries = selectedPaths.map((path) => canonicalTreePath(path, tree.getItem(path)?.isDirectory() === true));
+          return;
+        }
+        selectedEntries = [];
+        if (next) {
           pickedPath = canonicalTreePath(next, isDirectory);
           folderPickedLast = isDirectory;
         }
@@ -583,7 +614,7 @@
           if (selectedPath) syncTreeSelection(selectedPath);
           return;
         }
-        if (next && next !== selectedPath) void openFile(next, true);
+        if (next && next !== selectedPath) void openFile(next, !extendsSelection);
       },
       unsafeCSS: `
         [data-type='item'][data-item-selected='true']::before {
@@ -626,7 +657,16 @@
     const onRow = event
       .composedPath()
       .some((node) => node instanceof HTMLElement && node.dataset.type === "item");
-    if (!onRow) pickedPath = null;
+    if (onRow) return;
+    pickedPath = null;
+    const onControl = event
+      .composedPath()
+      .some((node) => node instanceof HTMLElement && node.matches("button, input"));
+    if (!onControl && selectedEntries.length > 0) syncTreeSelection(selectedPath);
+  }
+
+  function noteSelectionModifier(event: MouseEvent | KeyboardEvent) {
+    extendsSelection = event.shiftKey || event.metaKey || event.ctrlKey;
   }
 
   onMount(() => {
@@ -640,7 +680,13 @@
     const host = treeHost;
     if (!host) return;
     host.addEventListener("click", unpickOnBackgroundClick);
-    return () => host.removeEventListener("click", unpickOnBackgroundClick);
+    host.addEventListener("click", noteSelectionModifier, true);
+    host.addEventListener("keydown", noteSelectionModifier, true);
+    return () => {
+      host.removeEventListener("click", unpickOnBackgroundClick);
+      host.removeEventListener("click", noteSelectionModifier, true);
+      host.removeEventListener("keydown", noteSelectionModifier, true);
+    };
   });
 
   $effect(() => {
@@ -653,6 +699,7 @@
       linkedDirectories = [];
       selectedPath = null;
       selectedContents = null;
+      selectedEntries = [];
       fileLoadGeneration += 1;
       void loadFiles();
     });
@@ -725,7 +772,7 @@
   <div
     data-file-preview-header
     class:workspace-titlebar={!previewActions}
-    class="flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
+    class="@container/file-toolbar flex h-(--solus-chrome-row-h) shrink-0 items-center gap-2 pr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
     <div class="flex min-w-0 flex-1 items-center gap-2">
       {#if selectedPath}
@@ -769,15 +816,30 @@
         </div>
       {/if}
     </div>
+    {@render fileToolbarActions?.()}
     {#if hasFileActions}
       <div role="group" aria-label="Open file actions" class={PAGE_PILL_GROUP}>
         {#if saveState === "conflict" && selectedPath}
           {@const path = selectedPath}
           {@render treeAction("Reload file", () => void openFile(path), refreshIcon)}
         {/if}
-        {#if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
+        {#snippet downloadIcon()}<DownloadIcon strokeWidth={1.5} class="size-4" />{/snippet}
+        {#if entriesToSave.length > 0}
+          {@const label = saveSelectionLabel(entriesToSave)}
+          <Button
+            variant="ghost"
+            size="sm"
+            class="{PAGE_PILL_ICON_BTN} cursor-pointer"
+            aria-label={label}
+            title={label}
+            onclick={() => saveEntries(entriesToSave)}
+          >
+            {@render downloadIcon()}
+            <span class="@max-[30rem]/pane:hidden">{label}</span>
+            <span class="hidden tabular-nums @max-[30rem]/pane:inline">{entriesToSave.length}</span>
+          </Button>
+        {:else if selectedPath && canSaveFile && (selectedContents !== null || selectedNonText)}
           {@const path = selectedPath}
-          {#snippet downloadIcon()}<DownloadIcon strokeWidth={1.5} class="size-4" />{/snippet}
           {@render treeAction("Save file", () => saveFile(path), downloadIcon)}
         {/if}
         {#if selectedContents !== null && !selectedTruncated && !selectedPage}
@@ -800,7 +862,7 @@
             options={RENDERED_FILE_VIEW_OPTIONS}
             value={renderedViewMode}
             onSelect={selectRenderedView}
-            ariaLabel={selectedRenderedKind === "notebook" ? "Notebook view" : "HTML file view"}
+            ariaLabel={{ html: "HTML file view", notebook: "Notebook view", table: "Table view" }[selectedRenderedKind]}
           />
         {/if}
       </div>
@@ -895,10 +957,13 @@
 {#if contextMenu}
   {@const target = contextMenu}
   {@const isLinked = isLinkedPath(target.path)}
-  {@const absolutePath = !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
-  {@const copyPath = root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
-  {@const openInNewTab = onOpenInNewTab && !target.isFolder ? () => onOpenInNewTab(target.path) : undefined}
-  {#if canWriteFiles || absolutePath || copyPath || openInNewTab}
+  {@const isSelection = entriesToSave.length > 0 && selectedEntries.length > 1 && selectedEntries.includes(target.path)}
+  {@const savePaths = isSelection ? entriesToSave : [target.path]}
+  {@const canSaveTarget = isSelection || (target.isFolder ? canSaveSelection : canSaveFile)}
+  {@const absolutePath = !isSelection && !isLinked && openRoute ? fileOpenPath(openRoute, root || cwd, target.path, target.isFolder) : null}
+  {@const copyPath = !isSelection && root ? joinHostPath(root, target.isFolder ? target.path.slice(0, -1) : target.path) : null}
+  {@const openInNewTab = onOpenInNewTab && !isSelection && !target.isFolder ? () => onOpenInNewTab(target.path) : undefined}
+  {#if canWriteFiles || absolutePath || copyPath || openInNewTab || canSaveTarget}
     <FilesTreeContextMenu
       x={target.x}
       y={target.y}
@@ -907,11 +972,12 @@
       {absolutePath}
       {copyPath}
       isFolder={target.isFolder}
-      onCopyFile={canSaveFile && !target.isFolder && !!localApi.showLocalFileCopy && chatPreferences.copyFile.enabled
+      onCopyFile={canSaveFile && !isSelection && !target.isFolder && !!localApi.showLocalFileCopy && chatPreferences.copyFile.enabled
         ? () => void showLocalFileCopy("clipboard", { serverId, api, ctx, cwd: root || cwd }, target.path)
         : undefined}
-      onSave={canSaveFile && !target.isFolder ? () => saveFile(target.path) : undefined}
-      canWrite={canWriteFiles && !isLinked}
+      saveLabel={saveSelectionLabel(savePaths)}
+      onSave={canSaveTarget ? () => saveEntries(savePaths) : undefined}
+      canWrite={canWriteFiles && !isSelection && !isLinked}
       onOpen={(action) => void openFileAction(action, {
         serverId, api, ctx, cwd: root || cwd, path: target.path, isFolder: target.isFolder,
         fallbackTerminalId: session.settings.fallbackTerminal ?? undefined,

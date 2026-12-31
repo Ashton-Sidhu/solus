@@ -1,5 +1,5 @@
 /** Files the Files pane can draw as well as show as source. */
-export type RenderedFileKind = "html" | "notebook";
+export type RenderedFileKind = "html" | "notebook" | "table";
 export type RenderedFileViewMode = "preview" | "source";
 
 export const RENDERED_FILE_VIEW_OPTIONS: {
@@ -16,6 +16,7 @@ export function renderedFileKind(path: string): RenderedFileKind | null {
   const name = path.split(/[?#]/, 1)[0] ?? path;
   if (/\.(html|htm)$/i.test(name)) return "html";
   if (/\.ipynb$/i.test(name)) return "notebook";
+  if (/\.(csv|tsv)$/i.test(name)) return "table";
   return null;
 }
 

@@ -78,6 +78,8 @@ const sessionViewWireSchema: z.ZodType<SessionView> = z.object({
 export const personalSessionPayloadSchema = z.object({
   record: sessionRecordUpsertWireSchema,
   state: sessionStateWireSchema.nullable(),
+  activeSince: epochMs.optional(),
+  keptOpenAt: epochMs.optional(),
   view: sessionViewWireSchema.nullable(),
 })
 export type PersonalSessionPayload = z.infer<typeof personalSessionPayloadSchema>

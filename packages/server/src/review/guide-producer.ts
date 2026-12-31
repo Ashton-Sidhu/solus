@@ -7,6 +7,7 @@ import { createLogger } from '../logger'
 import { resolveReviewContext, reviewCheckout } from './review-context'
 import { runReviewAgent } from './review-agent'
 import { actingPreferences } from '../execution/person-settings'
+import { readGuidePatchAt } from './pr-guide-diff'
 import { normalizeGuide } from './review-guide-tool'
 import { fingerprintReviewPatch, reviewedSessionId } from './review-target'
 import type { AgentDispatcher } from '../execution/agents/agent-runner'
@@ -72,9 +73,10 @@ export async function changeSnapshotFor(
   target: Pick<GuideTarget, 'base' | 'guideKey' | 'scope' | 'head'>,
 ): Promise<{ patch: string | null; changeFingerprint: string }> {
   try {
-    const diff = target.scope === 'pr' && target.head
-      ? { patch: await runAsync('git', ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--end-of-options', target.base, target.head, '--'], workTree, { maxBuffer: 50 * 1024 * 1024, raw: true }) }
-      : await getEpisodeDiff(workTree, review.repoRoot, target.base)
+    const { base, head, scope } = target
+    const diff = scope === 'pr' && head
+      ? await readGuidePatchAt(workTree, { baseSha: base, headSha: head })
+      : await getEpisodeDiff(workTree, review.repoRoot, base)
     const patch = diff.patch.trim() ? diff.patch : ''
     return { patch, changeFingerprint: fingerprintReviewPatch(patch) }
   } catch (error) {

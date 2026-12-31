@@ -51,7 +51,7 @@ async function connect(pairingUrl: string) {
   const attempt: DevAutoConnectAttempt = { pairingUrl, status: "connecting" };
   setDevAutoConnectAttempt(attempt);
   const { host, code } = parsePairingUrl(pairingUrl);
-  const outcome = await settle(() => pairHost(solus, { address: host, code, syncSettings: null }));
+  const outcome = await settle(() => pairHost(solus, { address: host, code, settingsFrom: null }));
   if (devAutoConnectAttempt !== attempt) return;
   if (!outcome.ok) {
     setDevAutoConnectAttempt({

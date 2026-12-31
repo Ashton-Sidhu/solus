@@ -390,7 +390,9 @@ export class SessionStatuses {
     const settledAt = Date.now()
     queueMicrotask(() => {
       log.info('turn_settled', { sessionId, turnId, outcome, settledAt })
-      const settled: NormalizedEvent = { type: 'turn_settled', turnId, outcome, settledAt }
+      const settled: Extract<NormalizedEvent, { type: 'turn_settled' }> = { type: 'turn_settled', turnId, outcome, settledAt }
+      if (turn.failure && outcome !== 'interrupted') settled.failure = turn.failure
+      else if (outcome === 'failed' || outcome === 'dead') settled.failure = { class: 'run_error' }
       this.rt.publish(sessionId, settled)
       this.rt.activity.observe(sessionId, settled)
     })
@@ -437,7 +439,11 @@ export class SessionStatuses {
     if (session) {
       session.status = newStatus
       if (session.backendId === 'claude-code' && agentSessionId) {
-        goalUpdate = this.rt.claudeGoals.applySessionStatus(agentSessionId, newStatus)
+        if (newStatus === 'completed') void this.rt.goalHolds.endClaudeTurn(sessionId, agentSessionId)
+        else {
+          goalUpdate = this.rt.claudeGoals.applySessionStatus(agentSessionId, newStatus)
+          if (goalUpdate?.status === 'active') this.rt.goalHolds.release(agentSessionId)
+        }
       }
     }
     this.rt.emit('session-status', { sessionId, agentSessionId, status: newStatus, at: Date.now(), ...this.waitFacts(sessionId) })

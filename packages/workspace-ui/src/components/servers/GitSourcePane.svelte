@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { cleanPastedCloneCommand } from "./lib/clone-url";
   import Icon from "@iconify/svelte";
-  import { FolderCheck as HeldFolderIcon, Link2 as GitUrlIcon, LoaderCircle as LoaderIcon, Lock as PrivateIcon, Search as SearchIcon } from "@lucide/svelte";
+  import { Link2 as GitUrlIcon, LoaderCircle as LoaderIcon, Lock as PrivateIcon, Search as SearchIcon } from "@lucide/svelte";
   import { tick } from "svelte";
   import { runtime } from "../../contexts";
   import { eventMatches } from "../../lib/keybindings/match";
@@ -10,6 +11,7 @@
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import { FILTER_SEARCH_FIELD, FILTER_SEARCH_ICON, FILTER_SEARCH_INPUT } from "../ui/list-page/filter-styles";
+  import CloneRepositoryPreview from "./CloneRepositoryPreview.svelte";
   import DevicePrompt from "./DevicePrompt.svelte";
   import type { OpenProjectStore } from "./open-project.store.svelte";
   import OpenProjectFooter from "./OpenProjectFooter.svelte";
@@ -173,6 +175,7 @@
         <Input
           bind:ref={inputEl}
           bind:value={() => store.urlQuery, (query) => store.setUrlQuery(query)}
+          oninputcapture={cleanPastedCloneCommand}
           bare
           class={FILTER_SEARCH_INPUT}
           placeholder="https://github.com/owner/name.git"
@@ -186,21 +189,7 @@
       </div>
       <div id="git-source-url-state" class="text-[0.8125rem]">
         {#if repository}
-          <dl class="m-0 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2">
-            <dt class="text-muted-foreground">Repository</dt>
-            <dd class="m-0 truncate">{repository.name}</dd>
-            {#if repository.owner}
-              <dt class="text-muted-foreground">From</dt>
-              <dd class="m-0 truncate">{repository.owner}</dd>
-            {/if}
-            {#if repository.folderPath}
-              <dt class="text-muted-foreground">On {store.hostName}</dt>
-              <dd class="m-0 flex min-w-0 items-center gap-1.5">
-                <HeldFolderIcon size={14} class="shrink-0 text-primary" />
-                <span class="truncate" title={repository.folderPath}>{abbreviateHome(repository.folderPath)}</span>
-              </dd>
-            {/if}
-          </dl>
+          <CloneRepositoryPreview {store} {repository} />
         {:else if store.urlQuery.trim()}
           <p class="m-0 text-pretty text-xs text-muted-foreground">This is not a Git URL yet. Use an HTTPS or SSH URL, or owner/name for GitHub.</p>
         {:else}

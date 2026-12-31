@@ -2,6 +2,7 @@
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import {
     HardDrive as DesktopTowerIcon,
+    Server as AllServersIcon,
     Plus as PlusIcon,
     FileKey as CopiedFilesIcon,
     RotateCw as RetryIcon,
@@ -18,7 +19,7 @@
   } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
-  import * as DropdownMenu from "../ui/dropdown-menu";
+  import * as Command from "../ui/command";
   import { Button } from "../ui/button";
   import {
     serversStore,
@@ -34,11 +35,10 @@
     type RunOnHostAction,
   } from "./lib/run-on-hosts";
   import { canRunOnHost, hostIsCloud } from "./lib/managed-host";
-  import { hostRowOf, type HostRow } from "./lib/host-row";
+  import { allHostsOption, hostOptionOf, type HostOption } from "./lib/host-options";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
-  import HostPinItem from "./HostPinItem.svelte";
-  import HostRowContent from "./HostRowContent.svelte";
-  import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
+  import HostCombobox from "./HostCombobox.svelte";
+  import { continueHostList, pickContinueHost } from "./lib/continue-on-host-picker";
   import { projectIdOf, pendingClone, projectHome, projectRoot, refusesProject, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
 
   type Props = {
@@ -46,10 +46,11 @@
     onChooseFolder?: (serverId: string) => void;
     onDismiss?: () => void;
     settingsHostIds?: readonly string[];
-    onSelectSettingsHost?: (serverId: string) => void;
+    onSelectSettingsHost?: (serverId: string | null) => void;
+    offersAllServers?: boolean;
+    isAllServers?: boolean;
     open?: boolean;
     anchor?: HTMLElement | null;
-    layerEl?: HTMLElement | null;
     paneId?: string;
     mode?: "run" | "continue";
     variant: "header" | "menu" | "scope";
@@ -66,10 +67,11 @@
     variant,
     settingsHostIds,
     onSelectSettingsHost,
+    offersAllServers = false,
+    isAllServers = false,
     paneId,
     open = $bindable(false),
     anchor = null,
-    layerEl,
     mode = "run",
   }: Props = $props();
   const isContinue = $derived(mode === "continue");
@@ -125,7 +127,7 @@
   let identitiesLoadingHostId = $state<string | null>(null);
 
   const actionFor = (server: ServerItem): RunOnHostAction =>
-    !run || variant === "scope" ? { kind: server.id === selectedHostId ? "current" : "chat" } : runOnHostAction({
+    !run || variant === "scope" ? { kind: server.id === selectedHostId && !isAllServers ? "current" : "chat" } : runOnHostAction({
       hostId: server.id,
       selectedHostId,
       run,
@@ -189,12 +191,18 @@
   function hostLabel(
     server: ServerItem | UnknownRemoteHost | null | undefined,
   ) {
-    if (variant === "scope") return server?.label ?? "This host";
+    if (variant === "scope") return server?.label ?? hosts.get(selectedHostId).name ?? "This host";
     if (!server || server.local) return stayLabel;
     if ("unknown" in server)
       return "Host removed — choose a machine";
     return server.label;
   }
+
+  const scopeLabel = $derived.by(() => {
+    if (isAllServers) return "All servers";
+    const address = variant === "scope" ? serversStore.sameNameAddress(selectedHostId) : null;
+    return address ? `${hostLabel(selectedServer)} (${address})` : hostLabel(selectedServer);
+  });
 
   function chooseServer(server: ServerItem) {
     if (variant === "scope") { open = false; onSelectSettingsHost?.(server.id); return; }
@@ -215,7 +223,7 @@
   function addHost() {
     open = false;
     serversStore.pairForRunOn(requesterId);
-    serversStore.openAddServer();
+    serversStore.openAddServer("", undefined, selectedHostId);
   }
 
   function handleOpenChange(next: boolean) {
@@ -231,9 +239,42 @@
 
   const continueRows = $derived(continueList?.state === "ready" ? hostDisplay.rows(continueList.rows, (host) => host.hostId) : []);
 
-  function chooseContinueHost(row: ContinueHostRow) {
-    open = false;
-    void pickContinueHost(workspace.continuations, requesterId, row);
+  const ALL_SERVERS = "all-servers";
+  const options = $derived.by((): HostOption[] => {
+    if (isContinue) {
+      return continueRows.map((row) => ({ id: row.hostId, row, disabled: row.reason !== null }));
+    }
+    const rows = visibleRunOnHosts.map((server): HostOption => {
+      const option = hostOptionOf(server, serversStore);
+      return {
+        ...option,
+        row: { ...option.row, label: hostLabel(server) },
+        disabled: server.readiness !== "ready" || !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && actionFor(server).kind !== "current"),
+      };
+    });
+    return offersAllServers ? [allHostsOption(ALL_SERVERS, "All servers"), ...rows] : rows;
+  });
+  const selectedOptionId = $derived.by(() => {
+    if (isAllServers) return ALL_SERVERS;
+    if (isContinue) return continueRows.find((row) => row.isCurrent)?.hostId;
+    return visibleRunOnHosts.find((server) => actionFor(server).kind === "current")?.id;
+  });
+  const heading = $derived.by(() => {
+    if (isContinue) return continueList?.state === "ready" ? "Continue on another host" : undefined;
+    if (variant === "scope") return "Settings host";
+    return identitiesLoadingHostId ? "Loading project…" : "Run on";
+  });
+  const emptyLabel = $derived(runOnHosts.length ? "Hosts are hidden. Show them in Settings → Hosts → List." : "No hosts");
+
+  function choose(id: string) {
+    if (id === ALL_SERVERS) { onSelectSettingsHost?.(null); return; }
+    if (isContinue) {
+      const row = continueRows.find((candidate) => candidate.hostId === id);
+      if (row) void pickContinueHost(workspace.continuations, requesterId, row);
+      return;
+    }
+    const server = visibleRunOnHosts.find((candidate) => candidate.id === id);
+    if (server) chooseServer(server);
   }
 
   function handleOpenAutoFocus() {
@@ -269,39 +310,86 @@
   }
 </script>
 
-{#snippet hostRow(hostId: string, row: HostRow & { isCurrent: boolean; disabled: boolean }, select: () => void)}
-  <div class="group/host-row flex items-center">
-    <DropdownMenu.Item class="min-w-0 flex-1"
-      data-menu-current={row.isCurrent ? "" : undefined}
-      disabled={row.disabled}
-      onSelect={select}
-    >
-      <HostRowContent {row} wrap={variant === "scope"} />
-    </DropdownMenu.Item>
-    <HostPinItem {hostId} label={row.label} current={row.isCurrent} />
-  </div>
+{#snippet beforeHosts()}
+  {#if continueList?.state === "loading"}
+    <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">Loading hosts</p>
+  {:else if continueList?.state === "failed"}
+    <Command.Item value="retry-continue" onSelect={() => void workspace.continuations.loadTargets(requesterId)}>
+      <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+      <span class="min-w-0 flex-1 truncate" title={continueList.message}>{continueList.message}</span>
+      <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
+    </Command.Item>
+  {:else if draft && workspace.settings.hostBalancing.enabled}
+    {#await import("./AutoBalanceRow.svelte") then { default: AutoBalanceRow }}
+      <AutoBalanceRow {draft} onChoose={() => (open = false)} />
+    {/await}
+  {/if}
 {/snippet}
 
-{#snippet serverRow(server: ServerItem)}
-  {@const action = actionFor(server)}
-  {@render hostRow(server.id, {
-    ...hostRowOf(server, serversStore),
-    label: hostLabel(server),
-    isCurrent: action.kind === "current",
-    disabled: server.readiness !== "ready" || !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
-  }, () => chooseServer(server))}
+{#snippet afterHosts()}
+  {#if continueList?.state === "ready"}
+    {#if !continueRows.some((row) => !row.isCurrent)}
+      <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
+    {/if}
+    {#if continueList.stayingNote}
+      <p class="m-0 px-2 pt-1 pb-1.5 text-chrome-dense text-pretty text-(--solus-text-tertiary)" data-testid="continue-staying-note">{continueList.stayingNote}</p>
+    {/if}
+  {:else if run && variant !== "scope" && !isContinue}
+    {#each serversStore.unreadHosts as unread (unread.answer)}
+      {#if unread.state === "loading"}
+        <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
+      {:else}
+        <Command.Item value="retry-{unread.answer}" onSelect={() => serversStore.retryHosts(unread.answer)}>
+          <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+          <span class="min-w-0 flex-1 truncate">{unread.text}</span>
+          <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
+        </Command.Item>
+      {/if}
+    {/each}
+    <div class="mx-1 my-1.5 h-px bg-(--solus-menu-hairline)"></div>
+    <Command.Item value="add-host" onSelect={addHost}>
+      <PlusIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+      <span class="min-w-0 flex-1 truncate">Add a host…</span>
+    </Command.Item>
+    {#if copiedFilesHome}
+      <Command.Item value="copied-files" onSelect={configureCopiedFiles}>
+        <CopiedFilesIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+        <span class="min-w-0 flex-1 truncate">Configure copied files…</span>
+      </Command.Item>
+    {/if}
+  {/if}
 {/snippet}
 
 {#if showPicker}
-    <DropdownMenu.Root bind:open onOpenChange={handleOpenChange}>
-      <DropdownMenu.Trigger bind:ref={triggerEl}>
-        {#snippet child({ props })}
+    <HostCombobox
+      bind:open
+      bind:triggerEl
+      label={isContinue ? "Continue on another host" : variant === "scope" ? "Settings host" : "Run on"}
+      {heading}
+      {options}
+      selected={selectedOptionId ? [selectedOptionId] : []}
+      canPin
+      wide={variant === "scope"}
+      {emptyLabel}
+      before={beforeHosts}
+      footer={afterHosts}
+      side={variant === "scope" ? "bottom" : "top"}
+      align="start"
+      {anchor}
+      onSelect={choose}
+      onOpenChange={handleOpenChange}
+      onOpenAutoFocus={handleOpenAutoFocus}
+      onCloseAutoFocus={handleCloseAutoFocus}
+    >
+        {#snippet trigger({ props })}
           {#if variant === "menu"}
             <span {...props} class="hidden"></span>
           {:else if variant === "scope"}
-            <button {...props} type="button" aria-label="Settings host: {hostLabel(selectedServer)}"
-              class="inline-flex min-w-0 items-center gap-1.5 text-foreground underline decoration-dotted decoration-[color:var(--solus-text-tertiary)] underline-offset-[0.16em] hover:decoration-[color:var(--solus-text-secondary)] focus-visible:outline-2 focus-visible:outline-ring">
-              {#if selectedAffinity}
+            <button {...props} type="button" aria-label="Settings host: {scopeLabel}"
+              class="inline-flex min-w-0 items-center gap-1.5 overflow-hidden text-foreground underline decoration-dotted decoration-[color:var(--solus-text-tertiary)] underline-offset-[0.16em] hover:decoration-[color:var(--solus-text-secondary)] focus-visible:outline-2 focus-visible:outline-ring">
+              {#if isAllServers}
+                <AllServersIcon size={16} class="shrink-0" />
+              {:else if selectedAffinity}
                 {@const HostIcon = selectedAffinity.icon}
                 <HostIcon size={16} class="shrink-0 {selectedAffinity.className}" />
               {:else if selectedHostOs || selectedHostIsCloud}
@@ -309,7 +397,7 @@
               {:else}
                 <DesktopTowerIcon size={16} class="shrink-0" />
               {/if}
-              <span class="text-left whitespace-normal break-words">{hostLabel(selectedServer)}</span>
+              <span class="text-left whitespace-normal break-words">{scopeLabel}</span>
             </button>
           {:else}
             <TooltipUI.Root
@@ -360,84 +448,7 @@
             </TooltipUI.Root>
           {/if}
         {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content
-        portalProps={{ to: layerEl ?? undefined }}
-        side={variant === "scope" ? "bottom" : "top"}
-        align="start"
-        sideOffset={6}
-        collisionPadding={8}
-        onOpenAutoFocus={handleOpenAutoFocus}
-        onCloseAutoFocus={handleCloseAutoFocus}
-        customAnchor={anchor ?? undefined}
-        class="{variant === 'scope' ? 'w-[min(32rem,calc(100vw-2rem))]' : 'w-[300px]'} p-0 text-workspace-chrome [&_.menu-row]:text-workspace-chrome"
-      >
-        <div class="max-h-[288px] overflow-y-auto p-1.5">
-          <DropdownMenu.Label>{isContinue ? "Continue on another host" : variant === "scope" ? "Settings host" : identitiesLoadingHostId ? "Loading project…" : "Run on"}</DropdownMenu.Label>
-          {#if continueList}
-            {#if continueList.state === "loading"}
-              <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">Loading hosts</p>
-            {:else if continueList.state === "failed"}
-              <DropdownMenu.Item closeOnSelect={false} onSelect={() => void workspace.continuations.loadTargets(requesterId)}>
-                <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
-                <span class="min-w-0 flex-1 truncate" title={continueList.message}>{continueList.message}</span>
-                <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
-              </DropdownMenu.Item>
-            {:else}
-              {#each continueRows as row (row.hostId)}
-                {@render hostRow(row.hostId, { ...row, disabled: row.reason !== null }, () => chooseContinueHost(row))}
-              {/each}
-              {#if !continueRows.some((row) => !row.isCurrent)}
-                <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>
-              {/if}
-              {#if continueList.stayingNote}
-                <p class="m-0 px-2 pt-1 pb-1.5 text-chrome-dense text-pretty text-(--solus-text-tertiary)" data-testid="continue-staying-note">{continueList.stayingNote}</p>
-              {/if}
-            {/if}
-          {/if}
-          {#if draft && workspace.settings.hostBalancing.enabled}
-            {#await import("./AutoBalanceRow.svelte") then { default: AutoBalanceRow }}
-              <AutoBalanceRow {draft} />
-            {/await}
-          {/if}
-          {#if !isContinue}
-            {#each visibleRunOnHosts as server (server.id)}
-              {@render serverRow(server)}
-            {:else}
-              {#if runOnHosts.length}
-                <p class="px-2 py-1.5 text-chrome-dense text-muted-foreground">Hosts are hidden. Show them in Settings → Hosts → List.</p>
-              {/if}
-            {/each}
-          {/if}
-          {#if run && variant !== "scope" && !isContinue}
-            {#each serversStore.unreadHosts as unread (unread.answer)}
-              {#if unread.state === "loading"}
-                <p role="status" class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
-              {:else}
-                <DropdownMenu.Item closeOnSelect={false} onSelect={() => serversStore.retryHosts(unread.answer)}>
-                  <RetryIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
-                  <span class="min-w-0 flex-1 truncate">{unread.text}</span>
-                  <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">Retry</span>
-                </DropdownMenu.Item>
-              {/if}
-            {/each}
-          {/if}
-          {#if run && variant !== "scope" && !isContinue}
-          <DropdownMenu.Separator />
-          {#if copiedFilesHome}
-            <DropdownMenu.Item onSelect={configureCopiedFiles}>
-              <CopiedFilesIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
-              <span class="min-w-0 flex-1 truncate">Configure copied files…</span>
-            </DropdownMenu.Item>
-          {/if}
-          <DropdownMenu.Item onSelect={addHost}>
-            <PlusIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
-            <span class="min-w-0 flex-1 truncate">Add a host…</span>
-          </DropdownMenu.Item>
-          {/if}
-        </div>
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
+    </HostCombobox>
 {/if}
 
 {#if copiedFilesHome && copiedFilesRequested}

@@ -10,7 +10,8 @@
   import { solusToolsPolicyLock } from "./policy/managed-setting.svelte";
   import { serversStore } from "../../contexts";
   import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
-  import { matchingToolGroups, groupEnabled, groupPatch, groupSummary, toolLabel } from "./lib/solus-tool-groups";
+  import { solusToolLabel } from "@solus/client-core/apply-settings";
+  import { matchingToolGroups, groupEnabled, groupPatch, groupSummary } from "./lib/solus-tool-groups";
 
   let { serverId, searchQuery = "" }: { serverId: string; searchQuery?: string } = $props();
   const config = $derived(hostSettingsStore.configFor(serverId));
@@ -84,11 +85,11 @@
           {#each group.visibleTools as name (name)}
             <li class="flex items-center justify-between gap-4 px-3 py-2">
               <div class="min-w-0">
-                <div class="truncate text-workspace-chrome text-(--solus-text-primary)">{toolLabel(name)}</div>
+                <div class="truncate text-workspace-chrome text-(--solus-text-primary)">{solusToolLabel(name)}</div>
                 <code class="block truncate font-[family-name:var(--solus-code-font-family)] text-[0.8125em] text-muted-foreground">{name}</code>
               </div>
               <Switch
-                aria-label={toolLabel(name)}
+                aria-label={solusToolLabel(name)}
                 checked={!!preferences && isSolusToolEnabled(name, preferences)}
                 disabled={locked || isToolLocked(name)}
                 onCheckedChange={(enabled) => void hostSettingsStore.update(serverId, { solusTools: { [name]: enabled } })}

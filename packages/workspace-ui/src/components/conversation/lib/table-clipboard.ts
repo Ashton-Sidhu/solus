@@ -98,17 +98,3 @@ export async function copyTableText(text: string, document: Document): Promise<v
     textarea.remove()
   }
 }
-
-export function canCopyTablePng(): boolean {
-  const clipboard: Partial<Clipboard> | undefined = globalThis.navigator?.clipboard
-  return Boolean(clipboard?.write &&
-    globalThis.ClipboardItem && (ClipboardItem.supports?.('image/png') ?? true))
-}
-
-export async function copyTablePng(renderPng: () => Promise<Blob>): Promise<void> {
-  if (!canCopyTablePng()) throw new Error('Image clipboard unavailable')
-
-  const png = Promise.resolve().then(renderPng)
-  void png.catch(() => {})
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
-}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { AlertDialog } from "bits-ui";
-  import { ArrowLeftRight, Check as CheckIcon, Ellipsis, LoaderCircle as CircleNotchIcon, UserRound } from "@lucide/svelte";
+  import { ArrowLeftRight, Check as CheckIcon, Ellipsis, Info, LoaderCircle as CircleNotchIcon, UserRound } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import ProviderConnectedCheck from "../settings/ProviderConnectedCheck.svelte";
   import { Button } from "../ui/button";
@@ -55,6 +55,9 @@
         {update.label}
       </Button>
     {/if}
+  {/if}
+  {#if row.state !== "busy" && row.updateCheck}
+    <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" aria-label="Check again for {row.label} updates" disabled={row.updateCheck.retry.disabled} onclick={row.updateCheck.retry.run}>Check again</Button>
   {/if}
   {#if row.state !== "busy" && row.secondary && !row.installation}
     <Button
@@ -137,6 +140,12 @@
               <p class="whitespace-pre-line break-words text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)" title={row.installation ? [row.installation.summary, row.installation.path].filter(Boolean).join(" · ") : undefined}>
                 {row.detail}
               </p>
+              {#if row.state !== "busy" && row.updateCheck}
+                <p class="flex items-start gap-1.5 text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)">
+                  <Info size={14} class="mt-[0.15rem] shrink-0" aria-hidden="true" />
+                  <span class="min-w-0 wrap-anywhere">{row.updateCheck.text}</span>
+                </p>
+              {/if}
             </div>
           </div>
           <div class="ml-auto flex shrink-0 items-center gap-2">

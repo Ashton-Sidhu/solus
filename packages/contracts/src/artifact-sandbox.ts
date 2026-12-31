@@ -406,20 +406,30 @@ const LINK_FORWARDER = `<script>(function(){
 
 
 
+export const RENDER_SELECTION_LIMIT = 100_000;
+
 const SHORTCUT_FORWARDER = `<script>(function(){
   if (parent === window) return;
-  var chords = [];
+  var chords = [], hasSelectionMenu = false;
+  function selectedText(){
+    var selection = getSelection();
+    return selection && !selection.isCollapsed ? selection.toString().trim().slice(0, ${RENDER_SELECTION_LIMIT}) : "";
+  }
   window.addEventListener("message", function(e){
     var d = e.data;
-    if (e.source === parent && d && d.type === "solus-artifact-shortcuts" && Array.isArray(d.chords)) chords = d.chords;
+    if (e.source !== parent || !d || d.type !== "solus-artifact-shortcuts" || !Array.isArray(d.chords)) return;
+    chords = d.chords;
+    hasSelectionMenu = d.hasSelectionMenu === true;
   });
   window.addEventListener("keydown", function(e){
     var target = e.composedPath()[0];
     if (!e.isTrusted || e.isComposing) return;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    var selection;
     var hit = chords.some(function(c){
-      return c && c.code === e.code && c.metaKey === e.metaKey && c.ctrlKey === e.ctrlKey
-        && c.altKey === e.altKey && c.shiftKey === e.shiftKey;
+      if (!c || c.code !== e.code || c.metaKey !== e.metaKey || c.ctrlKey !== e.ctrlKey
+        || c.altKey !== e.altKey || c.shiftKey !== e.shiftKey) return false;
+      return !c.needsSelection || !!(selection = selectedText());
     });
     if (!hit) return;
     var decide = function(v){
@@ -427,11 +437,20 @@ const SHORTCUT_FORWARDER = `<script>(function(){
       if (v !== e || e.defaultPrevented) return;
       e.preventDefault();
       parent.postMessage({ type: "solus-artifact-key", code: e.code, key: e.key, metaKey: e.metaKey,
-        ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, repeat: e.repeat }, "*");
+        ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, repeat: e.repeat, selection: selection }, "*");
     };
     window.addEventListener("keydown", decide);
     setTimeout(function(){ window.removeEventListener("keydown", decide); });
   }, true);
+  window.addEventListener("contextmenu", function(e){
+    if (!hasSelectionMenu || !e.isTrusted || e.defaultPrevented) return;
+    var target = e.composedPath()[0];
+    if (!target || !target.closest || target.isContentEditable || target.closest("input,textarea,select,img,video,audio")) return;
+    var text = selectedText();
+    if (!text || !getSelection().getRangeAt(0).intersectsNode(target)) return;
+    e.preventDefault();
+    parent.postMessage({ type: "solus-artifact-selection-menu", text: text, x: e.clientX, y: e.clientY }, "*");
+  });
 })();</script>`;
 
 export function sandboxThemeCss(isDark: boolean, read: (variable: SolusThemeVariable) => string): string {

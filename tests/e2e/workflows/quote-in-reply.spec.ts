@@ -11,21 +11,6 @@ const ASSISTANT_MSG = `${ACTIVE_TAB} [data-testid="assistant-message"]`
 const MESSAGE_INPUT = `${ACTIVE_SHELL} [data-testid="message-input"]`
 
 
-async function spyQuoteContext(electronApp: import('@playwright/test').ElectronApplication) {
-  await electronApp.evaluate(({ ipcMain }) => {
-    const g = globalThis as unknown as { __quoteCalls: Array<string | null> }
-    g.__quoteCalls = []
-    ipcMain.on('solus:set-quote-context', (_e, tabId: string | null) => g.__quoteCalls.push(tabId))
-  })
-}
-
-function lastQuoteCall(electronApp: import('@playwright/test').ElectronApplication) {
-  return electronApp.evaluate(() => {
-    const calls = (globalThis as unknown as { __quoteCalls: Array<string | null> }).__quoteCalls
-    return calls && calls.length ? calls[calls.length - 1] : null
-  })
-}
-
 async function selectContents(page: import('@playwright/test').Page, selector: string) {
   await page.evaluate((sel) => {
     const el = [...document.querySelectorAll(sel)].pop()
@@ -39,7 +24,7 @@ async function selectContents(page: import('@playwright/test').Page, selector: s
 }
 
 test.describe('Quote in reply', () => {
-  test('selection is marked quotable only inside the conversation view', { tag: '@ci' }, async ({ page, electronApp }) => {
+  test('Cite in the selection menu inserts the snippet as a blockquote in the composer', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()
@@ -47,40 +32,17 @@ test.describe('Quote in reply', () => {
     await conversation.typeAndSend(ASSISTANT_PROMPT)
     await conversation.waitForResponse()
 
-    await spyQuoteContext(electronApp)
+    const paragraph = page.locator(`${ASSISTANT_MSG} p`).last()
+    const snippet = (await paragraph.innerText()).trim()
+    await selectContents(page, `${ASSISTANT_MSG} p`)
+    await paragraph.click({ button: 'right' })
 
-    await selectContents(page, ASSISTANT_MSG)
-    await expect.poll(() => lastQuoteCall(electronApp)).toEqual(expect.any(String))
-
-    const input = page.locator(MESSAGE_INPUT)
-    await input.click()
-    await input.pressSequentially('draft text')
-    await selectContents(page, MESSAGE_INPUT)
-    await expect.poll(() => lastQuoteCall(electronApp)).toBeNull()
-  })
-
-  test('picking "Quote in reply" inserts the snippet as a blockquote in the composer', async ({ page, electronApp }) => {
-    const app = new AppPage(page)
-    const conversation = new ConversationPage(page)
-    await app.waitForAppReady()
-
-    await conversation.typeAndSend(ASSISTANT_PROMPT)
-    await conversation.waitForResponse()
-
-    const sourceTabId = await page
-      .locator(`${ACTIVE_TAB} .conversation-selectable`)
-      .getAttribute('data-conversation-tab-id')
-    expect(sourceTabId).toBeTruthy()
-    await electronApp.evaluate(({ BrowserWindow }, tabId) => {
-      BrowserWindow.getAllWindows()[0].webContents.send(
-        'solus:quote-selection',
-        'specific claim',
-        tabId,
-      )
-    }, sourceTabId)
+    const menu = page.getByRole('menu', { name: 'Selection actions' })
+    await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeVisible()
+    await menu.getByRole('menuitem', { name: 'Cite' }).click()
 
     const quote = page.locator(`${MESSAGE_INPUT} blockquote`)
-    await expect(quote).toHaveText(/specific claim/, { timeout: 5_000 })
+    await expect(quote).toContainText(snippet, { timeout: 5_000 })
 
     await expect.poll(() =>
       page.evaluate((sel) => {
@@ -90,7 +52,7 @@ test.describe('Quote in reply', () => {
     ).toBe(true)
 
     await page.keyboard.type('my response')
-    await expect(quote).toHaveText(/specific claim/)
+    await expect(quote).toContainText(snippet)
     await expect(page.locator(`${MESSAGE_INPUT} blockquote >> text=my response`)).toHaveCount(0)
     await expect(page.locator(`${MESSAGE_INPUT} p`).last()).toHaveText('my response')
   })

@@ -14,8 +14,13 @@ export function signedFileUrl(relativeUrl: string, origin: string): URL {
   return url
 }
 
-export async function saveSignedUrl(src: string, name = ''): Promise<void> {
-  if (localApi.downloadHostAsset && (await localApi.downloadHostAsset(src).catch(() => false))) return
+/** A browser reports only that a download started; the desktop app reports how it ended. */
+export type SaveOutcome = 'started' | 'saved' | 'cancelled'
+
+export async function saveSignedUrl(src: string, name = ''): Promise<SaveOutcome> {
+  const result = await localApi.downloadHostAsset?.(src, name) ?? 'unsupported'
+  if (result === 'failed') throw new Error('The transfer did not finish. Try again.')
+  if (result !== 'unsupported') return result
   const link = document.createElement('a')
   link.href = src
   link.download = name
@@ -25,6 +30,7 @@ export async function saveSignedUrl(src: string, name = ''): Promise<void> {
   document.body.append(link)
   link.click()
   link.remove()
+  return 'started'
 }
 
 export async function downloadSignedFile(relativeUrl: string, origin: string, signal: AbortSignal, maxBytes = MAX_ATTACHMENT_UPLOAD_BYTES): Promise<ArrayBuffer> {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { hostUpdatesStore } from "../../contexts/updates/host-updates.store.svelte";
+  import { mayManageUpdates } from "../../contexts/updates/check-all-updates";
   import { onMount } from "svelte";
   import {
     RefreshCw as ArrowsClockwiseIcon,
@@ -55,7 +56,11 @@
       hostSetupStore.hasProbed(server.id) &&
       !hostReadinessSummary(hostSetupStore.stepsFor(server.id)).ready
     ) return "Needs setup";
-    return hostUpdatesStore.pendingCountFor(server.id) ? "Update available" : null;
+    const unchecked = mayManageUpdates(server.id) ? hostUpdatesStore.failedChecksFor(server.id).flatMap(({ target }) => target ?? []) : [];
+    return [
+      hostUpdatesStore.pendingCountFor(server.id) && "Update available",
+      unchecked.length && `${unchecked.join(", ")} not checked`,
+    ].filter(Boolean).join(" · ") || null;
   }
 </script>
 

@@ -4,9 +4,12 @@ import type { TurnHistory } from '../kept-history'
 import type { AcpAgent } from './acp-agent'
 import { AcpConnectionClosedError, type AcpConnection } from './acp-connection'
 import type { AcpStopReason, AcpToolCall } from './acp-protocol'
+import type { ActiveTurn } from './acp-session-state'
 import type { AcpTurnNormalizer } from './acp-turn-normalizer'
 
 const COMMAND_WAIT_MS = 30 * 60_000
+
+type CommandTurn = Pick<ActiveTurn, 'normalizer' | 'releasedCommands' | 'rewaitedCommands'>
 
 interface DetachedCommand {
   normalizer: AcpTurnNormalizer
@@ -31,8 +34,21 @@ export class AcpBackgroundCommands {
     return this.detached.size > 0
   }
 
-  running(normalizer: AcpTurnNormalizer) {
+  private running(normalizer: AcpTurnNormalizer) {
     return this.isCommand ? Array.from(normalizer.runningCommands(this.isCommand)) : []
+  }
+
+  waitable(turn: CommandTurn) {
+    return [...this.running(turn.normalizer), ...this.detached.values().flatMap(({ normalizer }) => this.running(normalizer))]
+  }
+
+  setWaiting(turn: CommandTurn, id: string, waiting: boolean): void {
+    if (this.detached.has(id)) {
+      if (waiting) turn.rewaitedCommands.add(id)
+      else turn.rewaitedCommands.delete(id)
+    } else if (waiting) turn.releasedCommands.delete(id)
+    else turn.releasedCommands.add(id)
+    this.changed()
   }
 
   private outliving(normalizer: AcpTurnNormalizer) {
@@ -41,8 +57,12 @@ export class AcpBackgroundCommands {
     return Array.from(normalizer.runningCommands((toolCall) => outlivesPrompt(toolCall) || !!isCommand?.(toolCall)))
   }
 
-  holds(normalizer: AcpTurnNormalizer, released: ReadonlySet<string>): boolean {
-    return this.outliving(normalizer).some(({ id }) => !released.has(id))
+  holdsDetached({ rewaitedCommands }: CommandTurn): boolean {
+    return rewaitedCommands.values().some((id) => this.detached.has(id))
+  }
+
+  holds(turn: CommandTurn): boolean {
+    return this.holdsDetached(turn) || this.outliving(turn.normalizer).some(({ id }) => !turn.releasedCommands.has(id))
   }
 
   changed(): void {
@@ -50,8 +70,7 @@ export class AcpBackgroundCommands {
   }
 
   async waitAfterPrompt(
-    normalizer: AcpTurnNormalizer,
-    released: Set<string>,
+    turn: CommandTurn,
     signal: AbortSignal,
     connection: AcpConnection,
     agentSessionId: string,
@@ -65,7 +84,7 @@ export class AcpBackgroundCommands {
     timeout.unref()
     signal.addEventListener('abort', onAbort, { once: true })
     try {
-      while (!signal.aborted && !connection.isClosed && !timedOut && this.holds(normalizer, released)) {
+      while (!signal.aborted && !connection.isClosed && !timedOut && this.holds(turn)) {
         await new Promise<void>((resolve) => { this.checkWait = resolve })
       }
     } finally {
@@ -78,7 +97,10 @@ export class AcpBackgroundCommands {
       return 'cancelled'
     }
     if (connection.isClosed) throw new AcpConnectionClosedError('ACP connection closed while a command was running.')
-    if (timedOut) for (const { id } of this.outliving(normalizer)) released.add(id)
+    if (timedOut) {
+      for (const { id } of this.outliving(turn.normalizer)) turn.releasedCommands.add(id)
+      turn.rewaitedCommands.clear()
+    }
     return 'end_turn'
   }
 
@@ -100,6 +122,7 @@ export class AcpBackgroundCommands {
     const result = events.find((event) => event.type === 'tool_result')
     if (!result) return { events }
     this.detached.delete(call.toolCallId)
+    this.changed()
     return {
       events,
       finished: { ...command.row, content: result.content, toolStatus: result.isError ? 'error' : 'completed' },

@@ -10,6 +10,7 @@ export interface OutboxPromptPayload {
   prompt: string
   displayPrompt: string
   delivery?: string
+  goalObjective?: string
   imageAttachments?: Array<{ mimeType: string; dataUrl: string }>
   imageAttachmentRefs?: PromptImageRef[]
   fileAttachmentRefs?: PromptFileRef[]
@@ -51,6 +52,7 @@ const outboxRecordSchema = z.looseObject({
     prompt: z.string(),
     displayPrompt: z.string().catch(''),
     delivery: z.string().optional().catch(undefined),
+    goalObjective: z.string().optional().catch(undefined),
     queueAttachments: forwardCompatibleArray(queueAttachmentSchema).optional().catch(undefined),
     queueAttachmentContext: z.string().optional().catch(undefined),
     queueComposer: queuedComposerSchema.optional().catch(undefined),

@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { markSessionUnread } from '../../../data/sessions/session-states'
 import { sessionIdentityOf } from '../../../data/sessions/session-identity'
+import { followSolusApi } from '../../../data/sessions/session-lifecycle'
 import { settleFor } from '@solus/contracts/session-state'
 import { sessionRecord } from '@solus/contracts/solus-api/records'
-import { workspaceToolContext } from '../../../data/workspace/tool-context'
+import { sessionListContext } from '../../../data/workspace/tool-context'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { actorFor, ownerKeyOf } from '../../../admission/actor'
 import type { WorkspaceToolOperations } from '../../../data/workspace/tool-context'
@@ -15,7 +16,7 @@ import { findSession, getSessionController, refusalOf } from './session-tools'
 const ACTIONS = ['settle', 'unsettle', 'snooze', 'unsnooze', 'archive', 'unarchive', 'mark_unread', 'rename'] as const
 
 const DESCRIPTION =
-  "Organize a session in the user's list (default: this session). settle and unsettle; snooze until snoozed_until, and unsnooze; archive and unarchive (the user's own list); mark_unread; rename with title (empty clears it). A new prompt makes a session active again. Do not settle, snooze, or archive a session with work the user expects."
+  "Organize a session in the user's list (default: this session). settle; unsettle, which also keeps an active session open after its pull request or task ends, until the next message; snooze until snoozed_until, and unsnooze; archive and unarchive (the user's own list); mark_unread; rename with title (empty clears it). A new prompt makes a session active again. Do not settle, snooze, or archive a session with work the user expects."
 
 const fields = {
   action: z.enum(ACTIONS),
@@ -36,8 +37,8 @@ export async function organizeSession(input: OrganizeInput, callerSessionId: str
   const label = sessionId === callerSessionId ? 'This session' : `Session ${sessionId}`
   if (input.action === 'rename') return renameSession(input.title, callerSessionId, sessionId, label)
   if (input.action === 'mark_unread') return markUnread(sessionId, label)
-  const { operations, context } = await workspaceToolContext(sessionId)
-  const home = new SessionHome(operations, context, sessionId, label)
+  const { operations, context, remote } = await sessionListContext(sessionId)
+  const home = new SessionHome(operations, context, sessionId, label, remote)
   switch (input.action) {
     case 'settle': return home.setSettled(true)
     case 'unsettle': return home.setSettled(false)
@@ -72,13 +73,18 @@ class SessionHome {
     private readonly context: WorkspaceRequestContext,
     private readonly sessionId: string,
     private readonly label: string,
+    private readonly isRemote: boolean,
   ) {}
 
   async setSettled(isSettled: boolean): Promise<AgentToolResult> {
     const before = await this.isSettled()
-    if (before === isSettled) return { ok: true, text: isSettled ? `${this.label} was settled already.` : `${this.label} was not settled.` }
-    await this.operations.updateSession(this.context, this.sessionId, { settled: isSettled })
-    return { ok: true, text: isSettled ? `${this.label} is settled.` : `${this.label} is active again.` }
+    if (before && isSettled) return { ok: true, text: `${this.label} was settled already.` }
+    const session = await this.operations.updateSession(this.context, this.sessionId, { settled: isSettled })
+    if (this.isRemote && session.organizationId) {
+      await followSolusApi(this.sessionId, session.organizationId, { state: sessionRecord(session).state ?? null, ...(!isSettled && { keptOpenAt: Date.now() }) })
+    }
+    if (isSettled) return { ok: true, text: `${this.label} is settled.` }
+    return { ok: true, text: `${this.label} ${before ? 'is active again and ' : ''}stays open until its next message.` }
   }
 
   async snooze(input: OrganizeInput, now: number): Promise<AgentToolResult> {

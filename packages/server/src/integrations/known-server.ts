@@ -5,6 +5,7 @@ import type { ServerFacts, UpstreamPrompt, UpstreamTool } from './upstream-sessi
 export class KnownServer {
   facts: ServerFacts | null = null
   resources: UpstreamResourceLists | null = null
+  toolChanges = 0
   readonly process: StdioProcessState
   private toolListing: Promise<UpstreamTool[]> | null = null
   private promptListing: Promise<UpstreamPrompt[]> | null = null
@@ -35,8 +36,16 @@ export class KnownServer {
   }
 
   listTools(read: () => Promise<UpstreamTool[]>): Promise<UpstreamTool[]> {
-    this.toolListing ??= read().finally(() => { this.toolListing = null })
-    return this.toolListing
+    if (this.toolListing) return this.toolListing
+    const listing = read().finally(() => { if (this.toolListing === listing) this.toolListing = null })
+    this.toolListing = listing
+    return listing
+  }
+
+  toolsChanged(): void {
+    this.toolChanges++
+    this.facts = null
+    this.toolListing = null
   }
 
   listPrompts(read: () => Promise<UpstreamPrompt[]>): Promise<UpstreamPrompt[]> {

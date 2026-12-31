@@ -16,7 +16,10 @@
     foldersStore,
     notificationHubStore,
   } from "../../contexts";
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { toasts } from "../../lib/toasts";
+  import HostFilterGroup from "../servers/HostFilterGroup.svelte";
+  import { allHostsOption, hostOptionForId } from "../servers/lib/host-options";
   import {
     useKeybinding,
     useScope,
@@ -463,11 +466,12 @@
         footerNote="Switching keeps filters, clears search"
       />
       {#if machines.length > 1 || host}
-        <ListFilterGroup
+        <HostFilterGroup
           label="Host"
-          options={[{value: "", label: "All hosts"}, ...machines]}
+          options={[allHostsOption(""), ...hostDisplay.rows(machines, (machine) => machine.value).map((machine) => hostOptionForId(machine.value, machine.label, serversStore))]}
           selected={[host]}
-          onChange={(next) => (host = next[0])}
+          canPin
+          onSelect={(id) => (host = id)}
         />
       {/if}
       <ListFilterGroup

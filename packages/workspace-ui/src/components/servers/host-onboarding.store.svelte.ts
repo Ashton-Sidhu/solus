@@ -8,6 +8,7 @@ import { discoveredServerUrl, serversStore } from '../../contexts'
 import type { SolusAPI } from '@solus/contracts/host-api'
 import type { DiscoveredServer } from '@solus/contracts/types'
 import { pairWithoutCode } from '../fleet/add-machine'
+import { newHostSettingsStore } from '../../contexts/app/new-host-settings.store.svelte'
 import { hostSetupStore, type HostSetupSession } from './host-setup.store.svelte'
 import { messageFor } from './lib/setup-rpc'
 import { discoveredAddFailure } from './lib/add-over-ssh'
@@ -84,6 +85,7 @@ export class HostOnboardingStore {
     }
     this.reset()
     serversStore.justPairedServerId = null
+    newHostSettingsStore.startAdd()
     this.pairingTarget = server
     this.hostName = server.name
     this.phase = 'pairing'

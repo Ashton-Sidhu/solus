@@ -14,9 +14,29 @@ export interface AddMachineProgressInput {
   sshSteps: readonly SshAddProgress[]
   standing: AddMachineStanding
   error: string
+  /** The last step, once the machine is connected. */
+  settingsCopy?: SettingsCopyStep | null
+}
+
+export interface SettingsCopyStep {
+  from: string
+  standing: 'running' | 'done' | 'failed'
+  error?: string
 }
 
 export function addMachineStatusCard(input: AddMachineProgressInput): StatusCardState {
+  const { settingsCopy } = input
+  if (settingsCopy) {
+    const { settingsCopy: _copy, ...connected } = input
+    const card = addMachineStatusCard({ ...connected, standing: 'done' })
+    const isCopying = settingsCopy.standing === 'running'
+    return {
+      ...card,
+      title: `${isCopying ? 'Adding' : 'Added'} ${input.name}`,
+      status: isCopying ? 'active' : 'done',
+      steps: [...card.steps, copyStep(settingsCopy)],
+    }
+  }
   const steps = input.way === 'ssh' ? sshSteps(input) : pairSteps(input)
   return {
     id: `add-machine:${input.attemptId}`,
@@ -25,6 +45,14 @@ export function addMachineStatusCard(input: AddMachineProgressInput): StatusCard
     status: input.standing === 'running' ? 'active' : input.standing === 'done' ? 'done' : 'error',
     steps,
   }
+}
+
+function copyStep(copy: SettingsCopyStep): StatusCardStep {
+  if (copy.standing === 'running') return { id: 'settings', label: `Copying settings from ${copy.from}`, status: 'active' }
+  if (copy.standing === 'done') return { id: 'settings', label: `Copied settings from ${copy.from}`, status: 'done' }
+  const failed: StatusCardStep = { id: 'settings', label: `Could not copy settings from ${copy.from}`, status: 'warning' }
+  if (copy.error) failed.detail = copy.error
+  return failed
 }
 
 function sshSteps(input: AddMachineProgressInput): StatusCardStep[] {

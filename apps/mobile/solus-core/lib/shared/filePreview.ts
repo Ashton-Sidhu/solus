@@ -120,20 +120,42 @@ const OFFICE_MIME_TYPES = {
 
 type OfficePreviewKind = keyof typeof OFFICE_MIME_TYPES
 
+const OFFICE_ALIAS_TYPES = new Map<string, { kind: OfficePreviewKind; mime: string }>([
+  ['.docm', { kind: 'docx', mime: 'application/vnd.ms-word.document.macroenabled.12' }],
+  ['.xlsm', { kind: 'xlsx', mime: 'application/vnd.ms-excel.sheet.macroenabled.12' }],
+  ['.pptm', { kind: 'pptx', mime: 'application/vnd.ms-powerpoint.presentation.macroenabled.12' }],
+  ['.ppsx', { kind: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.slideshow' }],
+  ['.potx', { kind: 'pptx', mime: 'application/vnd.openxmlformats-officedocument.presentationml.template' }],
+  ['.ppsm', { kind: 'pptx', mime: 'application/vnd.ms-powerpoint.slideshow.macroenabled.12' }],
+  ['.potm', { kind: 'pptx', mime: 'application/vnd.ms-powerpoint.template.macroenabled.12' }],
+  ['.dotx', { kind: 'docx', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.template' }],
+  ['.xltx', { kind: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.template' }],
+])
+
+function isUndeclared(mime: string): boolean {
+  return !mime || GENERIC_MIME_TYPES.has(mime) || mime === 'text/plain'
+}
+
+function isOleContainer(mime: string): boolean {
+  return mime === 'application/x-ole-storage' || mime === 'application/cdfv2'
+}
+
 function officePreviewKind(file: {
   readonly name: string
   readonly mimeType?: string
 }): OfficePreviewKind | null {
   const mime = file.mimeType?.split(';', 1)[0]?.trim().toLowerCase() ?? ''
   if (mime === 'text/rtf') return 'rtf'
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  for (const [aliasExtension, type] of OFFICE_ALIAS_TYPES) {
+    if (mime === type.mime) return type.kind
+    if (extension === aliasExtension && (isUndeclared(mime) || isOleContainer(mime))) return type.kind
+  }
   for (const kind of Object.keys(OFFICE_MIME_TYPES) as OfficePreviewKind[]) {
     if (mime === OFFICE_MIME_TYPES[kind]) return kind
     if (
-      (!mime ||
-        GENERIC_MIME_TYPES.has(mime) ||
-        mime === 'text/plain' ||
-        ((kind === 'docx' || kind === 'xlsx' || kind === 'pptx') &&
-          (mime === 'application/x-ole-storage' || mime === 'application/cdfv2')) ||
+      (isUndeclared(mime) ||
+        ((kind === 'docx' || kind === 'xlsx' || kind === 'pptx') && isOleContainer(mime)) ||
         (kind === 'ipynb' && mime === 'application/json')) &&
       file.name.toLowerCase().endsWith(`.${kind}`)
     )
@@ -195,6 +217,7 @@ export function hostPreviewMimeTypeFromExtension(extension: string): string | nu
     BROWSER_MIME_TYPE_BY_EXTENSION.get(extension.toLowerCase()) ??
     FONT_MIME_TYPE_BY_EXTENSION.get(extension.toLowerCase()) ??
     BINARY_MIME_TYPES.get(extension.toLowerCase()) ??
+    OFFICE_ALIAS_TYPES.get(extension.toLowerCase())?.mime ??
     (Object.hasOwn(OFFICE_MIME_TYPES, extension.toLowerCase().slice(1))
       ? OFFICE_MIME_TYPES[extension.toLowerCase().slice(1) as OfficePreviewKind]
       : null) ??

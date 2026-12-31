@@ -9,7 +9,6 @@ import {
   type HostConfigPatch,
   type HostConfigSnapshot,
 } from '@solus/contracts/host-config'
-import { settingsSyncStore } from './settings-sync.store.svelte'
 
 type SaveErrors = Partial<Record<HostConfigKey, string>>
 
@@ -25,6 +24,7 @@ const UNREAD: HostSettingsRecord = { saved: null, unsaved: [], loadError: '', sa
 export class HostSettingsStore {
   private readonly records = new SvelteMap<string, HostSettingsRecord>()
   private readonly revisions = new Map<string, number>()
+  private readonly savedListeners = new Set<(serverId: string, before: HostConfig, after: HostConfig) => void>()
   private stop: (() => void) | null = null
 
   start(): () => void {
@@ -40,6 +40,12 @@ export class HostSettingsStore {
       this.stop = null
     }
     return this.stop
+  }
+
+  /** Hears only the changes that this app saved. */
+  onSaved(listener: (serverId: string, before: HostConfig, after: HostConfig) => void): () => void {
+    this.savedListeners.add(listener)
+    return () => { this.savedListeners.delete(listener) }
   }
 
   configFor(serverId: string): HostConfig | undefined {
@@ -85,12 +91,13 @@ export class HostSettingsStore {
   async update(serverId: string, patch: HostConfigPatch): Promise<boolean> {
     const record = this.records.get(serverId)
     if (!record?.saved) return false
+    const before = record.saved.config
     const keys = HOST_CONFIG_KEYS.filter((key) => patch[key] !== undefined)
     this.patchRecord(serverId, { unsaved: [...record.unsaved, patch], saveErrors: withErrors(record.saveErrors, keys, '') })
     try {
       const snapshot = await serverConnections.apiFor(serverId).configUpdate(patch)
       this.adopt(serverId, snapshot)
-      settingsSyncStore.hostConfigChanged(serverId, patch)
+      for (const listener of this.savedListeners) listener(serverId, before, snapshot.config)
       return true
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save this host’s settings.'

@@ -21,6 +21,20 @@ To move a server, open its menu (⋯):
 A move keeps the sign-in and the tool switches of the server. To make a
 command available in all projects, you must be an administrator of the host.
 
+## Edit a project's server
+
+On the project's page, open the menu of the server and select **Edit**. Each
+argument of a command has its own field, so spaces, quotes, and empty arguments
+stay exactly as you type them. A flag such as `--region` shows beside its value.
+This is only for reading: Solus always sends the arguments in the order shown.
+
+Press Enter to go to the next argument, or Shift+Enter for a new line in the
+same argument. To change the order, drag a row, or press Alt+Up or Alt+Down.
+
+Everyone in the project gets the change. Saved values stay, but each person
+approves a changed command before it starts. If you change a URL to a
+different host, each person signs in again.
+
 ## Connect a second account
 
 Add the same server again and give it a name that identifies the account. Sign in separately for each connection. Each has its own tool choices. Renaming a connection leaves its tool prefix unchanged.

@@ -1,6 +1,6 @@
 import type { Project } from '@solus/contracts/projects'
 import type { Integration, IntegrationAuthChoice, IntegrationLaunch } from '@solus/contracts/integration-types'
-import { servesProject } from '@solus/contracts/integrations/project-server'
+import { projectServerOf, sameTarget, servesProject } from '@solus/contracts/integrations/project-server'
 import type { ProjectMcpServer } from '@solus/contracts/shared-projects'
 import { ownerKeyOf, type Actor } from '../admission/actor'
 import { getHostId } from '../admission/auth'
@@ -19,7 +19,7 @@ const log = createLogger('integrations', 'project-servers.ts')
 
 export interface ProjectServersDeps {
   store: Pick<IntegrationStore, 'list' | 'projectServerName' | 'linkProjectServer'>
-  writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeAddress' | 'changeCommand' | 'remove'>
+  writes: Pick<IntegrationWrites, 'addServer' | 'addCommand' | 'changeProjectAddress' | 'changeCommand' | 'changeServer' | 'remove'>
 }
 
 let deps: ProjectServersDeps | null = null
@@ -105,13 +105,21 @@ async function sync(deps: ProjectServersDeps, actor: Actor, owner: string, proje
     const name = deps.store.projectServerName(integration.id)
     if (name !== null) linked.set(name.toLowerCase(), integration)
   }
+  const others = own.filter((integration) => deps.store.projectServerName(integration.id) === null)
   const wanted = new Set(servers.map((server) => server.name.toLowerCase()))
+  const added = servers.filter(({ name }) => !linked.has(name.toLowerCase()) && !others.some((other) => other.name.toLowerCase() === name.toLowerCase()))
   for (const [name, integration] of linked) {
     if (wanted.has(name)) continue
+    const held = projectServerOf(integration)
+    const renamed = held && added.find((server) => !linked.has(server.name.toLowerCase()) && server.kind === held.kind && sameTarget(server, held))
+    if (renamed) {
+      linked.delete(name)
+      linked.set(renamed.name.toLowerCase(), integration)
+      continue
+    }
     await deps.writes.remove(integration, actor.principal)
     log.info('project_server_removed', { projectId: project.id, integrationId: integration.id })
   }
-  const others = own.filter((integration) => deps.store.projectServerName(integration.id) === null)
   const kept = await Promise.all(servers.map(async (server) => {
     try {
       if (others.some((integration) => integration.name.toLowerCase() === server.name.toLowerCase())) return null
@@ -133,6 +141,11 @@ async function keep(deps: ProjectServersDeps, actor: Actor, owner: string, proje
     await deps.writes.remove(current, actor.principal)
     current = undefined
   }
+  if (current && deps.store.projectServerName(current.id) !== server.name) {
+    current = deps.writes.changeServer(current, { name: server.name }, actor.principal)
+    deps.store.linkProjectServer(current.id, server.name)
+    log.info('project_server_renamed', { projectId: project.id, integrationId: current.id })
+  }
   return server.kind === 'url'
     ? keepUrlServer(deps, actor, owner, place, server, current)
     : keepCommandServer(deps, actor, owner, project, place, server, current)
@@ -142,7 +155,7 @@ async function keepUrlServer(deps: ProjectServersDeps, actor: Actor, owner: stri
   const headers: IntegrationAuthChoice | undefined = server.variables.length ? { kind: 'headers', names: server.variables } : undefined
   if (!current) return linked(deps, await deps.writes.addServer(actor.principal, owner, { name: server.name, url: server.url, auth: headers }, place), server)
   if (current.url === server.url && sameNames(current.auth.kind === 'headers' ? current.auth.names : [], server.variables)) return current
-  return deps.writes.changeAddress(current, server.url, headers ?? { kind: 'automatic' }, actor.principal)
+  return deps.writes.changeProjectAddress(current, server.url, headers ?? (current.auth.kind === 'headers' ? { kind: 'automatic' } : undefined), actor.principal)
 }
 
 function keepCommandServer(deps: ProjectServersDeps, actor: Actor, owner: string, project: Project, place: { projectId: string; projectName: string }, server: Extract<ProjectMcpServer, { kind: 'command' }>, current: Integration | undefined): Integration | null | Promise<Integration> {

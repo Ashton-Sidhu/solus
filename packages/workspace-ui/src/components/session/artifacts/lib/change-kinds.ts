@@ -14,10 +14,9 @@ export function changeKindShares(changes: readonly OverviewChange[]): ChangeKind
   )
   const lines = parts.reduce((sum, part) => sum + part.additions + part.deletions, 0)
   return parts.flatMap((part) => {
-    const fileCount = changes.filter((change) => changedFileKind(change.path) === part.kind).length
-    if (fileCount === 0) return []
-    const share = lines > 0 ? (part.additions + part.deletions) / lines : fileCount / changes.length
-    return [{ kind: part.kind, label: part.label, fileCount, share }]
+    if (part.fileCount === 0) return []
+    const share = lines > 0 ? (part.additions + part.deletions) / lines : part.fileCount / changes.length
+    return [{ kind: part.kind, label: part.label, fileCount: part.fileCount, share }]
   })
 }
 

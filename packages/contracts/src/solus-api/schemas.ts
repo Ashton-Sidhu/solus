@@ -3,7 +3,7 @@ import { z } from 'zod'
 import {
   NOTIFICATION_COUNT_CAP, NOTIFICATION_EVENTS_KEPT, NOTIFICATION_PAGE_MAX, solusNotificationSchema, subjectEventSchema,
 } from '../notifications'
-import { delegatedRequestSchema, sessionExecutionPhaseSchema, sessionTurnOutcomeSchema } from '../session-execution'
+import { delegatedRequestSchema, sessionExecutionPhaseSchema, sessionTurnFailureSchema, sessionTurnOutcomeSchema } from '../session-execution'
 import { resourceRoleSchema, shareRoleSchema } from '../sharing'
 import { sessionPlaceSchema, sessionStarterSchema } from '../session-starter'
 import { sessionAttachedFolderSchema } from '../projects'
@@ -230,6 +230,7 @@ export const workspaceSessionExecutionSchema = z.object({
     outcome: sessionTurnOutcomeSchema,
     startedAt: datetime,
     endedAt: datetime,
+    failure: sessionTurnFailureSchema.optional(),
   }).nullable(),
   hasPendingQuestion: z.literal(true).optional(),
   needsUserAction: z.literal(true).optional(),

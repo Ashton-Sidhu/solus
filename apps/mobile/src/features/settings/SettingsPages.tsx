@@ -26,6 +26,7 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import * as Dialog from "../../components/ui/Dialog";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { ApplySettingsButton, ApplySettingsOverlay, type PageApply } from "./apply/ApplySettings";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -41,10 +42,12 @@ import { SYNC_STATE_LABELS } from "./settings-labels";
 
 export function SettingsPage({
   title,
+  apply,
   children,
   ...bar
 }: Pick<React.ComponentProps<typeof SettingsScreen>, "menus" | "actions" | "guardBack" | "workspaceRoot"> & {
   title: string;
+  apply?: PageApply;
   children: ReactNode;
 }) {
   return (
@@ -55,7 +58,9 @@ export function SettingsPage({
         contentContainerClassName="gap-6 px-5 pt-4 pb-12"
       >
         {children}
+        {apply ? <ApplySettingsButton apply={apply} /> : null}
       </ScreenScrollView>
+      {apply ? <ApplySettingsOverlay apply={apply} /> : null}
     </SettingsScreen>
   );
 }
@@ -143,6 +148,8 @@ export function InstructionSettings() {
   );
 }
 
+const VOICE_APPLY: PageApply = { listing: "voice" };
+
 export function SolusVoice() {
   const rawAudio = useDevicePreference(solus.devicePreferences, rawAudioPreference) ?? false;
   const rows = useListened(hostRows.changes, hostRows.rows);
@@ -152,7 +159,7 @@ export function SolusVoice() {
     solus.personal.current,
   );
   return (
-    <SettingsPage title="Voice">
+    <SettingsPage title="Voice" apply={VOICE_APPLY}>
       <SettingsSection title={settingsDefinitions["voice.section-microphone"].label}>
         <SettingsSwitchRow
           label={settingsDefinitions["voice.raw-audio"].label}
@@ -378,6 +385,14 @@ function HostNameSettings({ id, connected, label }: { id: string; connected: boo
   </>;
 }
 
+const HOST_SETTING_IDS = [
+  "host.continueSessionsAfterHostRestart",
+  "host.agentAutoUpdates",
+  "host.analyticsEnabled",
+  "host.worktreeCleanupEnabled",
+  "host.previewTunnelEnabled",
+];
+
 export function SolusHostDetail({
   route,
 }: StaticScreenProps<{
@@ -401,7 +416,7 @@ export function SolusHostDetail({
     if (isConnected) void solus.hostSettings.load(id);
   }, [id, isConnected]);
   return (
-    <SettingsPage title={host?.label ?? "Environment"}>
+    <SettingsPage title={host?.label ?? "Environment"} apply={{ hostId: id, listing: HOST_SETTING_IDS }}>
       <SettingsSection title="On this device">
         <SettingsSwitchRow label="Pin host" icon="pin" value={display.pinned.includes(id)} onValueChange={() => display.toggle("pinned", id)} />
         <SettingsSwitchRow label="Hide host" icon="eye.slash" value={display.hidden.includes(id)} onValueChange={() => display.toggle("hidden", id)} />
@@ -480,7 +495,7 @@ export function SolusHostDetail({
                 : key === "worktreeCleanupEnabled"
                   ? state.kind === "loaded" && state.worktreeCleanupUnavailable
                     ? "Available on personal hosts that are not shared."
-                    : "Remove clean, merged or unchanged worktrees. Keep their branches."
+                    : "Remove clean, merged or unchanged worktrees. Keep their branches. Worktrees with local files stay and lose only installed packages and build caches."
                   : undefined}
               disabled={!solus.connections.may(id, "host.admin")
                 || (key === "agentAutoUpdates" && !!updatesLock)

@@ -7,7 +7,7 @@
   import { toasts } from "../../lib/toasts";
   import * as Command from "../ui/command";
   import SessionLinkPicker from "./SessionLinkPicker.svelte";
-  import { matchesSearch } from "../../lib/search-match";
+  import { searchLinkRows } from "./lib/link-picker-search";
   import TaskIcon from "../ui/TaskIcon.svelte";
   import { taskPickerSections } from "../tasks/lib/task-picker-sections";
   import { taskRef } from "../tasks/lib/tasks-api";
@@ -27,8 +27,10 @@
   let query = $state("");
   const linkedIds = $derived(new Set(issuesOfTab(session, tabId).map((task) => task.id)));
   const matchingTasks = $derived(
-    session.issuesStore.tasks.filter(
-      (task) => task.category !== "done" && !linkedIds.has(task.id) && matchesSearch(`${task.title} ${task.reference ?? ""} ${task.id}`, query),
+    searchLinkRows(
+      session.issuesStore.tasks.filter((task) => task.category !== "done" && !linkedIds.has(task.id)),
+      query,
+      (task) => ({ names: [task.title, task.reference ?? "", task.id] }),
     ),
   );
   const sections = $derived(taskPickerSections(matchingTasks));

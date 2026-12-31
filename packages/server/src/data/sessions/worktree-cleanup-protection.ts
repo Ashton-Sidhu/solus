@@ -12,6 +12,12 @@ const protectionRow = z.object({
   protected: z.union([z.boolean(), z.number()]).transform(Boolean),
 })
 
+export async function sessionFoldersNamed(name: string): Promise<{ sessionId: string; cwd: string }[]> {
+  const pattern = `%${name.replace(/[\\%_]/g, '\\$&')}%`
+  return z.object({ session_id: z.string(), cwd: z.string() }).transform((row) => ({ sessionId: row.session_id, cwd: row.cwd })).array().parse(
+    await getDatabase().all(sql`SELECT session_id, cwd FROM ${session} WHERE cwd LIKE ${pattern} ESCAPE '\\'`))
+}
+
 export async function readWorktreeCleanupProtection(since: number, ownerSessionId: string | null) {
   const protects = sql`(settled_at IS NULL OR settled_at >= ${since} OR last_activity_at >= ${since}
     OR status = 'running' OR (organization_id <> ${LOCAL_ORGANIZATION_ID} AND publication = 'published'))`

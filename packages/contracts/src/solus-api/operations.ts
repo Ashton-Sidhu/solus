@@ -91,7 +91,7 @@ export const solusApiOperations = {
   admitSessionTurn: {
     method: 'post', path: '/session-admissions/:sessionId/turns', tag: 'Session admissions', summary: 'Report that a person sent a prompt to a session', scope: 'sessions:admit',
     description: 'Only a host that acts for a person uses this operation. The session becomes active again. You can send the same request again.',
-    status: 204,
+    query: queries.workspaceSessionTurnQuerySchema, status: 204,
   },
 
   startRun: {

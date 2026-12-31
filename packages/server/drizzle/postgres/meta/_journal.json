@@ -120,6 +120,13 @@
       "when": 1798207336135,
       "tag": "0016_drop_unread_shared_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798225249579,
+      "tag": "0017_session_kept_open",
+      "breakpoints": true
     }
   ]
 }

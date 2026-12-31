@@ -49,7 +49,6 @@ import type {
   AgentId,
   ModelProfile,
   AgentMetadata,
-  AgentSlashCommand,
   AgentUsageLimits,
   IpcContext,
   NormalizedEvent,
@@ -76,7 +75,7 @@ import {
   type AnnotatedPlan,
   type ScannedPlan,
 } from './claude-plan-helpers'
-import { _pluginCmdCache, PLUGIN_CMD_TTL, resolvePluginCommands } from './claude-plugin-helpers'
+import { _pluginCmdCache, PLUGIN_CMD_TTL, listSkillFolders, loadedPluginCommands } from './claude-plugin-helpers'
 import { solusPluginsDir } from '../plugins'
 import { runBounded } from '../../../lib/concurrency'
 import { getIndexedSession } from '../../../db/session-indexer'
@@ -203,7 +202,7 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
 
   private agent = new ClaudeAgent()
   private commandDiscovery = new ClaudeCommandDiscovery(
-    (target) => this.agent.supportedCommands(target),
+    (target) => this.agent.loadedCommands(target),
     PLUGIN_CMD_TTL,
   )
 
@@ -254,12 +253,6 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
       this.reportedModelsRead = null
       log.warn('claude_model_list_failed', { error: error instanceof Error ? error.message : String(error) })
     })
-  }
-
-  private builtinCommands(ctx: IpcContext, seat: ClaudeSeat | undefined, configDir: string): Promise<AgentSlashCommand[]> {
-    const cwd = resolveHomePath(ctx.session.workingDirectory)
-    const model = claudeModelId(ctx.statusBar.model, ctx.session.contextWindow)
-    return this.commandDiscovery.get({ cwd, model, seat, configDir })
   }
 
   useSessionFolders(folders: SessionFolderGate): void {
@@ -815,19 +808,28 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
     return content
   }
 
-  async listPluginCommands(workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat): Promise<PluginCommandsResult> {
-    const claudeSeat = seat ? claudeSeatOf(seat) : undefined
+  async listPluginCommands(workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat, runtime?: ProviderRuntime): Promise<PluginCommandsResult> {
+    const claudeSeat = claudeSeatForRun(seat, runtime)
     const configDir = claudeConfigDir(claudeSeat)
     const cacheKey = `claude-code:${configDir}:${workingDirectory}`
-    let result = _pluginCmdCache.get(cacheKey)
-    if (!result) {
-      result = await resolvePluginCommands(workingDirectory, configDir)
-      _pluginCmdCache.set(cacheKey, result)
+    let folders = _pluginCmdCache.get(cacheKey)
+    if (!folders) {
+      folders = await listSkillFolders(workingDirectory, configDir)
+      _pluginCmdCache.set(cacheKey, folders)
     }
 
-    if (!ctx) return result
+    if (!ctx) return folders
     this.readReportedModels()
-    const builtin = await this.builtinCommands(ctx, claudeSeat, configDir).catch((e) => {
+    try {
+      const loaded = await this.commandDiscovery.get({
+        cwd: resolveHomePath(ctx.session.workingDirectory),
+        model: claudeModelId(ctx.statusBar.model, ctx.session.contextWindow),
+        seat: claudeSeat,
+        configDir,
+        runtimeKey: runtime?.key,
+      })
+      return loadedPluginCommands(loaded, folders)
+    } catch (e) {
       log.warn('builtin_commands_failed', {
         error: e instanceof Error ? e.message : String(e),
         cwd: resolveHomePath(ctx.session.workingDirectory),
@@ -835,9 +837,8 @@ export class ClaudeBackend extends BaseAgentBackend<ClaudeRunHandle> implements 
         pluginsDir: solusPluginsDir(),
         pluginsDirExists: existsSync(solusPluginsDir()),
       })
-      return []
-    })
-    return { ...result, builtin }
+      return { ...folders, builtin: [] }
+    }
   }
 
   async refreshPluginCommands(): Promise<void> {

@@ -7,7 +7,7 @@ import {
   withSshUser,
   type AddMachineCandidate,
 } from "@solus/client-core/add-machine-candidates";
-import { addMachineStatusCard } from "@solus/client-core/add-machine-progress";
+import { addMachineStatusCard, type SettingsCopyStep } from "@solus/client-core/add-machine-progress";
 import { pairCodeSteps } from "@solus/client-core/pairing";
 import {
   addMachineOutcomeAnswers,
@@ -56,7 +56,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { AddMachineSteps } from "./AddMachineSteps";
 import { AddMachineNotice } from "./AddMachineNotice";
 import { SshDetails, useSshFields } from "./LinkRequestSshFields";
-import { SyncSettingsChoice } from "../connection/SyncSettingsRows";
+import { UseSettingsFrom, useSettingsSource } from "../connection/UseSettingsFrom";
 import { nearbyUrl } from "../connection/discovery";
 import { useListened } from "@solus-mobile/app/app-context";
 import { nearby, solus } from "../../runtime";
@@ -276,7 +276,8 @@ function useAddMachine(
   const [sshSteps, setSshSteps] = useState<readonly SshAddProgress[]>([]);
   const [sent, setSent] = useState<SentAttempt | null>(null);
   const [waiting, setWaiting] = useState<WaitingApproval | null>(null);
-  const [syncSettings, setSyncSettings] = useState(true);
+  const settingsSource = useSettingsSource(sessionHostId);
+  const [settingsCopy, setSettingsCopy] = useState<SettingsCopyStep | null>(null);
   const ssh = useSshFields(ask);
   useEffect(() => {
     if (!isOpen) return;
@@ -314,8 +315,9 @@ function useAddMachine(
       sshSteps,
       standing: "running",
       error: "",
+      settingsCopy,
     });
-  }, [sent, sshSteps, busy]);
+  }, [sent, sshSteps, busy, settingsCopy]);
   const ready =
     step !== null &&
     (step.kind !== "code" || !code.trim() || typedCodeValue(code) !== null) &&
@@ -390,6 +392,8 @@ function useAddMachine(
     const input = attemptInput(step, { requestId, checkCode, code, password, identityFile: ssh.identityFile });
     setCode("");
     setPassword("");
+    // A host that this device already has keeps its own settings.
+    const knownIds = new Set(solus.registry.hosts().map((host) => host.id));
     let ranStep = sentStep;
     let attempt = await runOnSessionHost(sentStep, input, fixKey);
     const sshStep = sshAfterJoinStep(sentStep, attempt, candidate, { typedCode: Boolean(input.code), useCode, hostUser });
@@ -398,11 +402,20 @@ function useAddMachine(
       attempt = await runOnSessionHost(sshStep, { requestId: solus.platform.uuid() }, false);
     }
     if (attempt.kind === "added") {
-      solus.settingsSync.hostAdded(attempt.outcome.hostId, syncSettings);
+      if (!knownIds.has(attempt.outcome.hostId)) await copySettings(attempt.outcome.hostId);
       await onAnswer(addMachineOutcomeAnswers(attempt.outcome));
     }
     inFlight.current = false;
     if (mounted.current) finish(attempt, ranStep);
+  };
+
+  const copySettings = async (hostId: string) => {
+    const fromId = settingsSource.sourceId;
+    if (!fromId || fromId === hostId) return;
+    const from = solus.connections.nameOf(fromId) ?? fromId;
+    setSettingsCopy({ from, standing: "running" });
+    // A failed copy leaves the machine added; the notice says what happened.
+    await solus.newHostSettings.copyTo(hostId, fromId).catch(() => {});
   };
 
   const runOnSessionHost = async (ranStep: AddMachineStep, input: AddMachineInput, fixKey: boolean) => {
@@ -470,8 +483,7 @@ function useAddMachine(
     add: () => void add(),
     fixKeyAndAdd: () => void add(true),
     setIsOpen,
-    syncSettings,
-    setSyncSettings,
+    settingsSource,
   };
 }
 
@@ -521,11 +533,9 @@ function AddMachineSheet(props: {
         ) : null}
         { }
         <AttemptMessages statusCard={flow.statusCard} error={sshStep ? null : flow.error} />
-        <SyncSettingsChoice
-          value={flow.syncSettings}
-          onValueChange={flow.setSyncSettings}
-          disabled={props.disabled}
-        />
+        {flow.candidate?.serverId ? null : (
+          <UseSettingsFrom source={flow.settingsSource} disabled={props.disabled} />
+        )}
         <Button
           label={props.disabled ? "Adding…" : flow.error !== null ? "Try again" : "Add"}
           disabled={props.disabled || !flow.ready}

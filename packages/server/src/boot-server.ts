@@ -212,7 +212,7 @@ import { resolveRoles, type SolusRole } from './host/roles'
 import { hostOperatingSystem } from './platform/host-operating-system'
 import { watchEnvironmentName } from './host/environment-name'
 import { hostDisplayName, machineDisplayName } from './platform/host-display-name'
-import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setAccountConnection, setAddressSharing, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed } from './host/settings'
+import { effectiveRemoteAccess, effectiveTrustLocalNetwork, getServerSettings, setAccountConnection, setAddressSharing, setRemoteAccess, setTrustLocalNetwork, setTailscaleServe, assertTailscaleServeAllowed, isTailscaleFunnelAllowed, isTailscaleServeDenied } from './host/settings'
 import { TailscaleServe } from './host/tailscale-serve'
 import { AddressSharing, shareableAddressOf } from './host/address-sharing'
 import { capabilityDeniedMessage } from '@solus/contracts/policy'
@@ -376,7 +376,8 @@ import { emitIssueSessionsChanged, emitSessionTasksChanged, onSessionIssuesChang
 import { onSessionPullRequestsChanged } from './data/sessions/session-pull-requests'
 import { emitSessionArtifactsChanged, onSessionArtifactsChanged } from './data/sessions/session-artifacts'
 import { onPullRequestWatchesChanged, stopSessionPullRequestWatches } from './data/sessions/pull-request-watches'
-import { onSessionReadStateChanged, onSessionStateChanged, onSessionViewChanged } from './data/sessions/session-states'
+import { onSessionStateChanged } from './data/sessions/session-lifecycle'
+import { onSessionReadStateChanged, onSessionViewChanged } from './data/sessions/session-states'
 import { onOutboxChanged } from './sync/outbox/outbox-store'
 import { registerOutboxHandlers } from './transport/handlers/outbox-handlers'
 import { registerTaskOutboxApplier } from './data/tasks/task-applier'
@@ -619,7 +620,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     void readTailscaleStatus()
       .then((status) => { if (!isShuttingDown) setOwnMagicDnsName(status?.Self?.DNSName ?? null) })
       .catch((error) => log.warn('tailscale_status_boot_failed', { error: error instanceof Error ? error.message : String(error) }))
-    if (effectiveRemoteAccess() === 'off') {
+    if (isTailscaleServeDenied() || (effectiveRemoteAccess() === 'off' && !getServerSettings().tailscaleServe.enabled)) {
       void tailscaleServe.removeMappingsToPort(port)
         .catch((error) => log.warn('tailscale_serve_cleanup_failed', { error: error instanceof Error ? error.message : String(error) }))
     }
@@ -806,6 +807,9 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onPullRequestWatchesChanged((sessionId) => {
       events.broadcast('session.pullRequestsChanged', { sessionId })
       void emitSessionArtifactsChanged(sessionId)
+      void opts.sessionRuntime.goalHolds.watchesChanged(sessionId).catch((error) => {
+        log.warn('goal_hold_update_failed', { sessionId, error: error instanceof Error ? error.message : String(error) })
+      })
     }),
     onSessionPullRequestsChanged((sessionId) => {
       events.broadcast('session.pullRequestsChanged', { sessionId })
@@ -951,7 +955,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   })
   const recordSessionEvent = (sessionId: string, event: NormalizedEvent, to?: { only?: string }) => {
     if (!to?.only && event.type === 'turn_settled') {
-      executionRecorder.settle(sessionId, event.turnId, event.outcome, event.settledAt)
+      executionRecorder.settle(sessionId, event.turnId, event.outcome, event.settledAt, event.failure)
     }
     sessionDigests.observe(sessionId, event, to)
   }
@@ -2008,9 +2012,12 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   const addressSharing = new AddressSharing({
     answer: () => getServerSettings().addressSharing,
     saveAnswer: setAddressSharing,
-    readAddress: async () => effectiveRemoteAccess() === 'off' || machineKind() !== 'personal'
-      ? { state: 'none' }
-      : shareableAddressOf(await hostAddresses.list(), getServerSettings().tailscaleServe.enabled),
+    readAddress: async () => {
+      if (isTailscaleServeDenied() || machineKind() !== 'personal') return { state: 'none' }
+      const addresses = await hostAddresses.list()
+      const shareable = effectiveRemoteAccess() === 'off' ? addresses.filter((address) => address.source === 'tailscale-serve') : addresses
+      return shareableAddressOf(shareable, getServerSettings().tailscaleServe.enabled)
+    },
     registration: () => registrar.current(),
     controlToken: () => registrar.controlToken(),
     onChanged: (state) => void events.broadcast('host.addressSharingChanged', state),
@@ -2264,17 +2271,42 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     sweepExpiredReceipts(Date.now()).catch((err) => log.warn('operation_receipts_sweep_failed', { error: err instanceof Error ? err.message : String(err) }))
   }, 60 * 60 * 1000).unref()
 
-  const wantsFunnel = (): boolean => getServerSettings().tailscaleServe.funnel
+  const wantsFunnel = (): boolean => getServerSettings().tailscaleServe.funnel && isTailscaleFunnelAllowed()
   const serveChanged = (status: TailscaleServeStatus): void => {
     hostAddresses.invalidate()
     void events.broadcast('host.tailscaleServeChanged', status)
     followHostAddress()
   }
 
+  const wantsServe = (): boolean => hostKind() !== 'cloud' && getServerSettings().tailscaleServe.enabled && !isTailscaleServeDenied()
+
+  async function publishServe(port: number, funnel: boolean): Promise<TailscaleServeStatus> {
+    const status = await tailscaleServe.enable(port, actualPort, funnel && isTailscaleFunnelAllowed())
+    return status.funnel && !isTailscaleFunnelAllowed() ? tailscaleServe.setFunnel(false, port, actualPort) : status
+  }
+
+  async function startServe(): Promise<void> {
+    const setting = getServerSettings().tailscaleServe
+    try {
+      const status = await publishServe(setting.port, setting.funnel)
+      if (wantsServe()) {
+        tailscaleServe.startRepair(setting.port, actualPort, serveChanged, wantsFunnel)
+        serveChanged(status)
+        return
+      }
+      await tailscaleServe.removeMappingsToPort(actualPort)
+    } catch (error) {
+      log.warn('tailscale_serve_start_failed', { error: error instanceof Error ? error.message : String(error) })
+    }
+    hostAddresses.invalidate()
+    followHostAddress()
+  }
+
   async function enableServe(port: number) {
     assertTailscaleServeAllowed(true, port)
     const previous = getServerSettings().tailscaleServe
-    const status = await tailscaleServe.enable(port, actualPort, previous.enabled && previous.funnel)
+    const status = await publishServe(port, previous.enabled && previous.funnel)
+    if (isTailscaleServeDenied()) await tailscaleServe.removeMappingsToPort(actualPort)
     if (previous.enabled && previous.port !== port) {
       try { await tailscaleServe.disable(previous.port, actualPort) }
       catch (error) {
@@ -2290,7 +2322,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
 
   async function setServeFunnel(enabled: boolean) {
     const setting = getServerSettings().tailscaleServe
-    if (enabled) assertTailscaleServeAllowed(true, setting.port)
+    if (enabled) {
+      assertTailscaleServeAllowed(true, setting.port)
+      if (!isTailscaleFunnelAllowed()) throw new Error('Funnel makes this host public on the internet. Change Availability from Local only first.')
+    }
     if (!setting.enabled) throw new Error('Turn on Tailscale HTTPS for this host first.')
     const status = await tailscaleServe.setFunnel(enabled, setting.port, actualPort)
     setTailscaleServe(true, setting.port, status.funnel)
@@ -2512,20 +2547,8 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     actualPort = await listening
   }
   setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
-  const serveSetting = getServerSettings().tailscaleServe
-  if (hostKind() !== 'cloud' && serveSetting.enabled && effectiveRemoteAccess() !== 'off') {
-    void tailscaleServe.enable(serveSetting.port, actualPort, serveSetting.funnel).then(async () => {
-      if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(actualPort)
-      else tailscaleServe.startRepair(serveSetting.port, actualPort, serveChanged, wantsFunnel)
-    })
-      .catch((error) => log.warn('tailscale_serve_start_failed', { error: error instanceof Error ? error.message : String(error) }))
-      .finally(() => {
-        hostAddresses.invalidate()
-        followHostAddress()
-      })
-  } else {
-    followHostAddress()
-  }
+  if (wantsServe()) void startServe()
+  else followHostAddress()
 
   if (actualPort !== port) {
     log.info('server_bound_fallback_port', { host, port: actualPort, defaultPort: port })
@@ -2597,14 +2620,23 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     })
   }
 
+  let wasServeDenied = isTailscaleServeDenied()
   async function rebind(remoteAccess: RemoteAccessMode): Promise<void> {
-    if (remoteAccess === 'off') {
+    const isServeDenied = isTailscaleServeDenied()
+    const isNewlyDenied = isServeDenied && !wasServeDenied
+    const isDenialLifted = !isServeDenied && wasServeDenied
+    wasServeDenied = isServeDenied
+    if (isServeDenied) {
       tailscaleServe.stopRepair()
       await tailscaleServe.removeMappingsToPort(actualPort)
     }
     const next = resolveEffectiveServerOptions({ host: opts.host, requireAuth: opts.requireAuth, remoteAccess, ...remoteBindOptions() })
     const nextRequireAuth = next.requireAuth
-    if (next.host === host && nextRequireAuth === requireAuth && remoteAccess === boundRemoteAccess) return
+    // A new denial always rebinds: that closes the sockets that came in through Tailscale Serve.
+    if (next.host === host && nextRequireAuth === requireAuth && remoteAccess === boundRemoteAccess && !isNewlyDenied) {
+      if (isDenialLifted && wantsServe()) void startServe()
+      return
+    }
     host = next.host
     requireAuth = nextRequireAuth
     boundRemoteAccess = remoteAccess
@@ -2615,15 +2647,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     actualPort = await listenWithRetries(http, host, actualPort)
     hostAddresses.invalidate()
     setAgentToolEndpointUrl(`http://127.0.0.1:${actualPort}/mcp`)
-    const serveSettingAfterBind = getServerSettings().tailscaleServe
-    if (remoteAccess !== 'off' && serveSettingAfterBind.enabled) {
-      void tailscaleServe.enable(serveSettingAfterBind.port, actualPort, serveSettingAfterBind.funnel)
-        .then(async () => {
-          if (effectiveRemoteAccess() === 'off') await tailscaleServe.removeMappingsToPort(actualPort)
-          else tailscaleServe.startRepair(serveSettingAfterBind.port, actualPort, serveChanged, wantsFunnel)
-        })
-        .catch((error) => log.warn('tailscale_serve_rebind_failed', { error: error instanceof Error ? error.message : String(error) }))
-    }
+    if (wantsServe()) void startServe()
     ws = attachWebSocketTransport(http, server, {
       clientEvents,
       browserFrames,
@@ -2703,7 +2727,13 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     disconnectRemoteHost: (hostId) => remoteHosts.disconnect(hostId),
     onIntroduced: meshHosts,
     setRemoteAccess: async (remoteAccess) => {
+      const isClosing = remoteAccess === 'off' && boundRemoteAccess !== 'off'
       const next = setRemoteAccess(remoteAccess)
+      if (isClosing) {
+        setTailscaleServe(false, next.tailscaleServe.port)
+        tailscaleServe.stopRepair()
+        await tailscaleServe.removeMappingsToPort(actualPort)
+      }
       await rebind(next.remoteAccess)
       if (remoteAccess === 'off' && getServerSettings().addressSharing === 'shared') void addressSharing.set(false).catch((error) => log.warn('address_withdraw_failed', { error: error instanceof Error ? error.message : String(error) }))
       else followHostAddress()
@@ -2796,7 +2826,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
       return answer.kind === 'status' && answer.status === 200 && answer.hostId === getHostId()
     })
     meshHosts()
-    stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, () => {
+    stopWorktreeCleanup = startManagedWorktreeCleanup(opts.sessionRuntime, terminals.folders, () => {
       const registration = registrar.current()
       return !registration || hostOrganizations.current()?.hostId === registration.hostId
     })

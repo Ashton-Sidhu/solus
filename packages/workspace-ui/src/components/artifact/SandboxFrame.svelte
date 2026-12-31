@@ -11,7 +11,7 @@
   import { getSettingsContext } from "../../contexts/app/settings.context.svelte";
   import { getSurfaceContext, hasSurfaceContext } from "../../contexts/app/surface-context.svelte";
   import { runtime } from "../../contexts/app/runtime.svelte";
-  import { requestInputFocus } from "../../lib/inputFocus";
+  import { FOCUS_INPUT_EVENT, requestInputFocus } from "../../lib/inputFocus";
   import { getOwnerWindow } from "../../lib/owner-window";
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { UNMEASURED_REPLY_HEIGHT } from "@solus/contracts/session-history";
@@ -34,10 +34,16 @@
   import { portal } from "../portal";
   import { scrollContainerOf } from "../../lib/scroll-container";
   import { isMac } from "../../lib/keybindings/match";
+  import { getKeybindingsContext } from "../../lib/keybindings/dispatcher.svelte";
+  import { withRenderSelection } from "../conversation/lib/citation-selection";
+  import { getRenderCiteTab, openRenderSelectionMenu } from "./lib/render-citation";
   import {
     artifactKeyMessageSchema,
     artifactLinkMessageSchema,
+    artifactSelectionMenuMessageSchema,
+    framePointInWindow,
     openRenderLink,
+    renderCiteChords,
     renderShortcutChords,
     isRenderShortcut,
   } from "./lib/render-input";
@@ -102,8 +108,16 @@
   let iframeEl = $state<HTMLIFrameElement | null>(null);
   const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
   const shortcutChords = $derived(settings ? renderShortcutChords(settings.keybindings, isMac) : []);
+  const citeTab = getRenderCiteTab();
+  const keybindings = citeTab ? getKeybindingsContext() : null;
+  const citeTabId = $derived(isApp ? null : citeTab?.() ?? null);
+  const citeChords = $derived(citeTabId && settings ? renderCiteChords(settings.keybindings, isMac) : []);
   function syncShortcuts() {
-    iframeEl?.contentWindow?.postMessage({ type: "solus-artifact-shortcuts", chords: shortcutChords }, "*");
+    iframeEl?.contentWindow?.postMessage({
+      type: "solus-artifact-shortcuts",
+      chords: [...citeChords, ...shortcutChords],
+      hasSelectionMenu: citeTabId !== null,
+    }, "*");
   }
   $effect(syncShortcuts);
   function syncTheme() {
@@ -244,8 +258,17 @@
       if (ownerWindow.document.activeElement !== frame || ownerWindow.navigator.userActivation?.isActive === false) return;
       const link = isolated ? null : artifactLinkMessageSchema.safeParse(e.data);
       if (link?.success) return openRenderLink(link.data.url, workspace);
+      const menu = citeTabId ? artifactSelectionMenuMessageSchema.safeParse(e.data) : null;
+      if (citeTabId && menu?.success) {
+        return openRenderSelectionMenu(ownerWindow, { tabId: citeTabId, text: menu.data.text, ...framePointInWindow(frame, menu.data) });
+      }
       const key = artifactKeyMessageSchema.safeParse(e.data);
-      if (!key.success || !isRenderShortcut(shortcutChords, key.data)) return;
+      if (!key.success) return;
+      const text = key.data.selection;
+      if (citeTabId && text && isRenderShortcut(citeChords, key.data)) {
+        return withRenderSelection({ tabId: citeTabId, text }, () => keybindings?.runAction("conversation.cite"));
+      }
+      if (!isRenderShortcut(shortcutChords, key.data)) return;
       const { code, key: keyName, metaKey, ctrlKey, altKey, shiftKey, repeat } = key.data;
       frame.dispatchEvent(new KeyboardEvent("keydown", {
         code, key: keyName, metaKey, ctrlKey, altKey, shiftKey, repeat, bubbles: true, cancelable: true,
@@ -298,8 +321,15 @@
         requestInputFocus();
       }
     }
+    function onFocusRequest(e: Event) {
+      if (e instanceof CustomEvent && e.detail?.tabId) expanded = false;
+    }
     ownerWindow.addEventListener("keydown", onKey);
-    return () => ownerWindow.removeEventListener("keydown", onKey);
+    window.addEventListener(FOCUS_INPUT_EVENT, onFocusRequest);
+    return () => {
+      ownerWindow.removeEventListener("keydown", onKey);
+      window.removeEventListener(FOCUS_INPUT_EVENT, onFocusRequest);
+    };
   });
 
   const colorScheme = $derived(dark ? "dark" : "light");

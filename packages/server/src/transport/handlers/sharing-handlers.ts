@@ -16,4 +16,5 @@ export function registerSharingHandlers(server: SolusServer, deps: { shares: Sha
     const request = shareSetLinkRequestSchema.parse(args[0])
     return timeShareCall('shareSetLink', request.resource, () => deps.shares.setLink(request, ctx.principal))
   })
+  server.register('shareSessionLinks', (_args, ctx) => deps.shares.sessionLinks(ctx.principal))
 }

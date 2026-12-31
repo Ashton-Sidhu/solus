@@ -32,6 +32,7 @@ export interface MessageLinkHandlers {
   ) => void;
   readonly resolveImageSource?: MarkdownImageSourceResolver;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
+  readonly sessionLinkLabel?: (href: string) => string;
   readonly linkCustomization?: (href: string) => MarkdownLinkCustomization | undefined;
 }
 

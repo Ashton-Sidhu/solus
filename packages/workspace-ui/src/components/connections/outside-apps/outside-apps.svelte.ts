@@ -28,6 +28,10 @@ class OutsideApps {
     if (connectionsStore.appTailscaleBusyServerId !== null) return
     const name = hostLabel(serverId)
     const feature = reach === 'internet' ? 'Tailscale Funnel' : 'Tailscale Serve'
+    if (reach === 'internet' && hosts.get(serverId).serverInfoRecord?.remoteAccess === 'off') {
+      toasts.error(`Could not turn on ${feature} on ${name}`, { description: 'Funnel makes this host public on the internet. Change Availability from Local only first.' })
+      return
+    }
     if (connectionsStore.appTailscaleFor(serverId)?.enabled !== true) {
       await connectionsStore.enableAppTailscaleServe(serverId)
     }

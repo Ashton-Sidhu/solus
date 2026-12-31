@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { User } from './user'
 import { hostRouteSchema } from './host-routes'
-import { sessionActionLeafSchema } from './permissions'
+import { sessionActionLeafSchema, type SessionActionLeaf } from './permissions'
 
 export const shareResourceKindSchema = z.enum(['session', 'work'])
 export type ShareResourceKind = z.infer<typeof shareResourceKindSchema>
@@ -90,7 +90,8 @@ export const shareSetLinkRequestSchema = z.object({
   actions: customActionsSchema.optional(),
   expiresInMs: linkLifetimeSchema.optional(),
   regenerate: z.boolean().optional(),
-})
+  linkId: z.string().min(1).optional(),
+}).refine((request) => request.linkId === undefined || request.role === null, { message: 'linkId names the link to end' })
 export type ShareSetLinkRequest = z.infer<typeof shareSetLinkRequestSchema>
 
 export const shareLinkSchema = z.object({
@@ -100,6 +101,22 @@ export const shareLinkSchema = z.object({
   secret: z.string().min(1),
 })
 export type ShareLink = z.infer<typeof shareLinkSchema>
+
+export interface SharedSessionLink {
+  sessionId: string
+  title: string | null
+  /** Names this link and not the session, so a stale row cannot end the link that replaced it. */
+  linkId: string
+  role: ShareRole
+  actions?: SessionActionLeaf[]
+  expiresAt: number | null
+}
+
+export interface SharedSessionLinks {
+  links: SharedSessionLink[]
+  /** Time until the next link in the list expires, by the host's clock. */
+  nextEndInMs: number | null
+}
 
 export interface ShareChangedEvent {
   resource: ShareResource

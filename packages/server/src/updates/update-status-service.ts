@@ -1,4 +1,4 @@
-import type { HostInstallKind, HostUpdateStatus } from '@solus/contracts/host-update-types'
+import { updateCheckError, type HostInstallKind, type HostUpdateStatus } from '@solus/contracts/host-update-types'
 import { isServerUpdateActive, type ServerUpdateSupport } from '@solus/contracts/server-update'
 import { FIRST_CHECK_DELAY_MS, CHECK_INTERVAL_MS } from '@solus/contracts/update-cadence'
 import type { SetupAgent } from '@solus/contracts/types'
@@ -97,7 +97,7 @@ export class UpdateStatusService {
   check(manual = true): Promise<HostUpdateStatus> {
     if (!this.canCheck()) return Promise.resolve(this.status)
     if (this.pending) return this.pending
-    if (manual && this.now() - this.lastManualCheck < 60_000) return Promise.resolve(this.status)
+    if (manual && !this.hasFailedCheck && this.now() - this.lastManualCheck < 60_000) return Promise.resolve(this.status)
     if (manual) this.lastManualCheck = this.now()
     this.pending = Promise.all([this.refreshServer(), this.refreshProviders()])
       .then(() => this.status).finally(() => { this.pending = null })
@@ -126,6 +126,10 @@ export class UpdateStatusService {
 
   private readonly canCheck = (): boolean => !this.stopped && this.deps.install !== 'cloud' && this.deps.canCheck?.() !== false
 
+  private get hasFailedCheck(): boolean {
+    return [this.status.check, ...this.status.providers.map((provider) => provider.check)].some((check) => updateCheckError(check) !== null)
+  }
+
   private publish(): void {
     if (!this.stopped) this.deps.publish(structuredClone(this.status))
   }
@@ -151,8 +155,11 @@ export class UpdateStatusService {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       log.warn('host_update_check_failed', { target: 'solus', error: message })
-      if (previous.kind === 'available') return
-      this.status.check = { kind: 'error', message, latestVersion, checkedAt: this.now() }
+      this.status.check = previous.kind === 'available'
+        ? { ...previous, checkError: message }
+        : { kind: 'error', message, latestVersion, checkedAt: this.now() }
+      this.publish()
+      return
     }
     const { install, check, serverUpdate } = this.status
     if (install === 'managed' && check.kind === 'available' && serverUpdate?.supported && !isServerUpdateActive(serverUpdate.operation)) {

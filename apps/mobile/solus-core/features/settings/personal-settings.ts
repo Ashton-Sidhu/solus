@@ -48,6 +48,8 @@ interface Profile {
   settings: PersonalSettingsDocument
 }
 
+type PersonalChangeListener = (change: PersonalSettingsChange, before: PersonalSettingsDocument) => void
+
 export type PersonalSetOutcome = 'saved' | 'invalid'
 
 export class PersonalSettingsStore {
@@ -56,7 +58,7 @@ export class PersonalSettingsStore {
   private homeId: string | null = null
   private profile: Profile
   private values: PersonalSettings
-  private readonly localChangeListeners = new Set<(change: PersonalSettingsChange) => void>()
+  private readonly localChangeListeners = new Set<PersonalChangeListener>()
 
   constructor(private readonly storage: KeyValueStore) {
     this.profile = this.load(this.accountKey) ?? { settings: {} }
@@ -100,7 +102,7 @@ export class PersonalSettingsStore {
     return structuredClone({ defaultPermissionMode, defaultModels, modelOptionsByProvider })
   }
 
-  onLocalChange(listener: (change: PersonalSettingsChange) => void): () => void {
+  onLocalChange(listener: PersonalChangeListener): () => void {
     this.localChangeListeners.add(listener)
     return () => { this.localChangeListeners.delete(listener) }
   }
@@ -128,10 +130,11 @@ export class PersonalSettingsStore {
       Object.assign(set, { [key]: parsed.data })
     }
     if (Object.keys(set).length === 0) return 'saved'
+    const before = { ...this.profile.settings }
     Object.assign(this.profile.settings, structuredClone(set))
     this.save()
     this.refresh()
-    for (const listener of this.localChangeListeners) listener({ set, reset: [] })
+    for (const listener of this.localChangeListeners) listener({ set, reset: [] }, before)
     return 'saved'
   }
 

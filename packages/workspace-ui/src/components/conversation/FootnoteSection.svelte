@@ -4,7 +4,7 @@
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
   import CodeSpan from "../ui/CodeSpan.svelte";
   import MarkdownLink from "./MarkdownLink.svelte";
-  import { jumpWithinReply, type Footnote } from "./lib/markdown-extensions";
+  import { jumpWithinReply, sessionUrlExtensions, type Footnote } from "./lib/markdown-extensions";
 
   let { footnotes }: { footnotes: Footnote[] } = $props();
 
@@ -18,7 +18,7 @@
   <ol>
     {#each footnotes as footnote (footnote.id)}
       <li data-footnote={footnote.id} tabindex="-1" class="outline-none">
-        <SvelteMarkdown source={footnote.text} isInline renderers={markdownRenderers} sanitizeUrl={markdownSanitizeUrl} />
+        <SvelteMarkdown source={footnote.text} isInline renderers={markdownRenderers} extensions={sessionUrlExtensions(footnote.text)} sanitizeUrl={markdownSanitizeUrl} />
         <button
           type="button"
           class="ml-1 inline-flex cursor-pointer items-center rounded-sm align-[-0.125rem] hover:text-(--solus-text-primary) focus-visible:outline-2 focus-visible:outline-ring"

@@ -26,10 +26,15 @@ const TRAJECTORY_WORKSPACES = 1
 const WORKSPACE_URI = 1
 const TRAJECTORY_SESSION_ID = 6
 const TRAJECTORY_WORKSPACE_URIS = 7
+const TASK_ID = /^(?:([\w-]+)\/)?(task-(\d{1,9}))$/
+const STEP_TOOL_CALL = 4
+const TOOL_CALL_ID = 1
+const TASK_DETAILS_ID = 1
 const transcriptStepSchema = z.looseObject({ type: z.string(), model: z.string().optional().catch(undefined), content: z.string().optional().catch(undefined) })
 const readReceiptsSchema = z.record(z.string(), z.boolean())
 const inboxMessageSchema = z.looseObject({ id: z.string().optional().catch(undefined), priority: z.string().optional().catch(undefined) })
 const metadataRowSchema = z.object({ data: z.instanceof(Uint8Array) })
+const taskRowSchema = z.object({ metadata: z.instanceof(Uint8Array), task: z.instanceof(Uint8Array) })
 
 export type AntigravityStorageArea = 'conversations' | 'brain' | 'annotations'
 
@@ -195,6 +200,39 @@ function readTranscriptTail(storage: string, sessionId: string, limit: number): 
   } finally {
     if (descriptor !== null) closeSync(descriptor)
   }
+}
+
+/**
+ * agy names a background command `task-N`, or `<session>/task-N`, after the step that started it.
+ * That step in the session database holds the ACP tool call ID. A subagent's task has its own session as scope.
+ */
+export function readAntigravityTaskCommand(profile: string, agentSessionId: string, taskId: string, retainedStorage?: string): string | null {
+  const [, scope = agentSessionId, name, step] = TASK_ID.exec(taskId) ?? []
+  if (!name || scope !== agentSessionId || !SESSION_ID.test(agentSessionId)) return null
+  const storage = antigravityStorageRoot(profile, 'conversations', retainedStorage)
+  const database = storage ? managedPath(storage, ['conversations', `${agentSessionId}.db`], 'file') : null
+  if (!database) return null
+  try {
+    const source = new DatabaseSync(database.path, { readOnly: true })
+    try {
+      source.exec('PRAGMA busy_timeout = 100')
+      const row = taskRowSchema.safeParse(source.prepare('SELECT metadata, task_details AS task FROM steps WHERE idx = ? AND length(metadata) <= ? AND length(task_details) <= ?')
+        .get(Number(step), MAX_METADATA_BYTES, MAX_METADATA_BYTES))
+      if (!row.success || protobufText(row.data.task, TASK_DETAILS_ID) !== `${agentSessionId}/${name}`) return null
+      const toolCall = protobufFields(row.data.metadata).find(([field]) => field === STEP_TOOL_CALL)?.[1]
+      return toolCall ? protobufText(toolCall, TOOL_CALL_ID) : null
+    } finally {
+      source.close()
+    }
+  } catch (error) {
+    log.warn('antigravity_task_unreadable', { agentSessionId, taskId, error: error instanceof Error ? error.message : String(error) })
+    return null
+  }
+}
+
+function protobufText(bytes: Uint8Array, wanted: number): string | null {
+  const value = protobufFields(bytes).find(([field]) => field === wanted)?.[1]
+  return value ? new TextDecoder().decode(value) : null
 }
 
 export async function removeAntigravityProbeSession(profile: string, agentSessionId: string, cwd: string): Promise<boolean> {

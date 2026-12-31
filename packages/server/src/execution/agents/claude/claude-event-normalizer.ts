@@ -147,6 +147,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private earlierSegmentsUsage: UsageData = {}
   private reportedCostUsd = 0
   private loginRefused = false
+  private apiError: string | undefined
 
   constructor(mcpAppTools?: ReadonlySet<string>, now?: () => number) {
     this.partialInputs = new ClaudePartialToolInputs(mcpAppTools, now)
@@ -172,7 +173,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     if (raw.type === 'assistant') {
       // SAFETY: raw.type === 'assistant' was checked above.
       const { message, parent_tool_use_id, error } = raw as AssistantEvent
-      if (!parent_tool_use_id && isClaudeLoginError(error)) this.loginRefused = true
+      if (!parent_tool_use_id) this.noteApiError(error)
       if (!parent_tool_use_id && message?.id) {
         this.advisorUsage.set(message.id, advisorUsageFrom(message.usage))
         this.messageUsage.set(message.id, normalizeClaudeUsage(message.usage))
@@ -191,9 +192,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       }
     }
     const normalized = normalize(raw, this.pendingToolInputs, thinkingBlocks, this.partialInputs)
-    if (raw.type === 'result' && this.loginRefused) {
-      for (const event of normalized) if (event.type === 'error') event.kind = 'auth'
-    }
+    if (raw.type === 'result') this.classifyFailures(normalized)
     if (raw.type === 'stream_event') {
       const frame = raw as StreamEvent
       const sub = frame.event
@@ -298,6 +297,20 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
       if (settled) events.push(settled)
     }
     return this.emit(events)
+  }
+
+  private noteApiError(error: string | undefined): void {
+    this.apiError = error
+    if (isClaudeLoginError(error)) this.loginRefused = true
+  }
+
+  private classifyFailures(events: NormalizedEvent[]): void {
+    for (const event of events) {
+      if (event.type !== 'error') continue
+      if (this.loginRefused) event.kind = 'auth'
+      if (this.apiError) event.code = this.apiError
+    }
+    this.apiError = undefined
   }
 
   private failedTurnUsage(result: ResultEvent): NormalizedEvent | null {
@@ -662,6 +675,7 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
       return [{ type: 'rate_limit', status: 'limited', resetsAt: null, rateLimitType: 'Claude', isUsingOverage: false }]
     }
     const failure: NormalizedEvent = { type: 'error', message, isError: true, sessionId: event.session_id }
+    if (event.subtype !== 'success') failure.code = event.subtype
     if (event.subtype === 'error_max_structured_output_retries') failure.kind = 'structured_output'
     else if (isAuthFailureMessage(message)) failure.kind = 'auth'
     return [failure]

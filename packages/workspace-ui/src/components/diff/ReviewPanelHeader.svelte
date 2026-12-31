@@ -123,7 +123,7 @@
 
 <div class="@container/band workspace-titlebar shrink-0" data-testid="review-panel-header">
 <div
-  class="flex min-h-(--solus-chrome-row-h,2.5rem) items-center gap-1.5 pr-3 pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))] @max-[30rem]/band:flex-col @max-[30rem]/band:items-stretch @max-[30rem]/band:gap-0 @max-[30rem]/band:p-0"
+  class="flex min-h-(--solus-chrome-row-h,2.5rem) items-center gap-1.5 @min-[30rem]/band:@max-[38rem]/band:gap-0.5 pr-3 pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))] @max-[30rem]/band:flex-col @max-[30rem]/band:items-stretch @max-[30rem]/band:gap-0 @max-[30rem]/band:p-0"
 >
   <span
     class="contents @max-[30rem]/band:order-2 @max-[30rem]/band:flex @max-[30rem]/band:h-11 @max-[30rem]/band:items-stretch @max-[30rem]/band:border-t @max-[30rem]/band:border-[var(--hairline)] @max-[30rem]/band:px-4"
@@ -204,7 +204,7 @@
               {...tooltipProps}
               variant="ghost"
               size="icon-sm"
-              class="{PAGE_PILL_ICON_BTN} @max-[30rem]/band:hidden"
+              class="{PAGE_PILL_ICON_BTN} @max-[36rem]/band:hidden"
               aria-label={treeCollapsed ? "Show file tree" : "Hide file tree"}
               aria-pressed={!treeCollapsed}
               onclick={onToggleTree}

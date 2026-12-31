@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ownerWindowOf } from "@solus/workspace-ui/lib/owner-window";
 	import Trigger from "./context-menu-trigger.svelte";
 
 	interface Props {
@@ -10,7 +11,8 @@
 	let triggerEl: HTMLDivElement | null = null;
 
 	$effect(() => {
-		const frame = requestAnimationFrame(() => {
+		const ownerWindow = triggerEl ? ownerWindowOf(triggerEl) : window;
+		const frame = ownerWindow.requestAnimationFrame(() => {
 			triggerEl?.dispatchEvent(
 				new MouseEvent("contextmenu", {
 					bubbles: true,
@@ -21,7 +23,7 @@
 				})
 			);
 		});
-		return () => cancelAnimationFrame(frame);
+		return () => ownerWindow.cancelAnimationFrame(frame);
 	});
 </script>
 

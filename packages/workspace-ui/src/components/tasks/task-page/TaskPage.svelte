@@ -294,6 +294,12 @@
     if (draftKey === submittedDraftKey) scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
   }
 
+  const searchAssignees = $derived(
+    task?.providerId === "jira" && !externalIssue
+      ? (query: string) => store.searchAssignees(taskId, query)
+      : undefined,
+  );
+
   function openAssigneeMenu(): void {
     void store.loadAssigneeCandidates(assigneeTarget).catch(() => {});
   }
@@ -344,6 +350,7 @@
       onSave={commands.save}
       onOpenExternal={(url) => void localApi.openExternal(url)}
       onOpenAssigneeMenu={openAssigneeMenu}
+      onSearchAssignees={searchAssignees}
     />
   {/if}
 {/snippet}
@@ -577,6 +584,7 @@
             onSave={commands.save}
             onOpenExternal={(url) => void localApi.openExternal(url)}
             onOpenAssigneeMenu={openAssigneeMenu}
+            onSearchAssignees={searchAssignees}
           />
         {/if}
       </div>

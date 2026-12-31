@@ -164,10 +164,10 @@ export function registerTasksHandlers(server: SolusServer, deps: { attachmentsOn
 
   server.register('issuesListAssigneeCandidates', (args, ctx) => {
     const [target] = args
-    return listTaskAssignees(ctx.actor, 'issueId' in target ? target : {
-      source: issueSourceSchema.parse(target.source),
-      query: z.string().trim().max(MAX_ASSIGNEE_QUERY_LENGTH).optional().parse(target.query),
-    })
+    const query = z.string().trim().max(MAX_ASSIGNEE_QUERY_LENGTH).optional().parse(target.query)
+    return listTaskAssignees(ctx.actor, 'issueId' in target
+      ? { issueId: target.issueId, query }
+      : { source: issueSourceSchema.parse(target.source), query })
   })
 
   server.register('issuesAttachArtifact', (args, ctx) => {

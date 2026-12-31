@@ -21,17 +21,22 @@ function LiveTurnFold({ row, env }: TurnFoldProps) {
   return <WorkFoldTimer startedAtMs={startedAtMs} rowSizing={env.rowSizing} />;
 }
 
+function foldLabel(row: TurnFoldFeedRow, duration: string | null, gt: ReturnType<typeof useGT>): string {
+  if (row.hasRunningWork) return gt("Working");
+  if (!row.isStopped) return duration ? gt("Worked for {duration}", { duration }) : gt("Worked");
+  if (row.isStoppedByYou) return duration ? gt("You stopped after {duration}", { duration }) : gt("You stopped this response");
+  if (row.stopperName === null) return duration ? gt("Stopped after {duration}", { duration }) : gt("Stopped");
+  const name = row.stopperName;
+  return duration ? gt("{name} stopped after {duration}", { name, duration }) : gt("{name} stopped this response", { name });
+}
+
 function SettledTurnFold({ row, env }: TurnFoldProps) {
   const gt = useGT();
   const messages = useMessages();
   const scope = useFeedRowScope();
   const [request, setRequest] = useState<"idle" | "loading" | "failed">("idle");
   const duration = row.durationMs === null ? null : formatDuration(row.durationMs, messages);
-  const label = row.hasRunningWork
-    ? gt("Working")
-    : duration
-      ? gt("Worked for {duration}", { duration })
-      : gt("Worked");
+  const label = foldLabel(row, duration, gt);
 
   return (
     <View className="min-w-0 flex-1">

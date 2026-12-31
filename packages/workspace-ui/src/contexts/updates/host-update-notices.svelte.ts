@@ -1,12 +1,11 @@
 import { untrack } from 'svelte'
 import { isSessionBusyStatus } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
-import { updateCheckFailureText } from '@solus/client-core/host-update-text'
 import { providerOperationText } from '@solus/client-core/provider-update-text'
 import { serverUpdateStepLabel } from '@solus/client-core/server-update-steps'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 import { hostUpdater } from './host-updater.svelte'
-import { updateNoticeText, updateProgressText, updateSummaryText, type UpdateOutcome } from './host-update-text'
+import { manualCheckText, updateNoticeText, updateProgressText, updateSummaryText, type UpdateOutcome } from './host-update-text'
 import type { createAppCore } from '../app/app-core'
 import type { ClientShellContext } from '../app/client-shell.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
@@ -32,19 +31,14 @@ function updatesKey(items: HostUpdateItem[]): string {
 export function installHostUpdateNotices(session: ReturnType<typeof createAppCore>['session'], _shell: ClientShellContext): void {
   hostUpdatesStore.start()
   $effect(() => {
-    const hosts = new Set([...hostUpdatesStore.statuses.keys(), ...hostUpdatesStore.errors.keys()])
-    for (const serverId of hosts) {
-      const outcome = hostUpdatesStore.manualCheckOutcomeFor(serverId)
-      if (!outcome) continue
-      untrack(() => {
-        hostUpdatesStore.markManualCheckReported(serverId)
-        if (outcome === 'up-to-date') toasts.success(`Checked software on ${hostLabel(serverId)} is up to date`)
-        else {
-          const status = hostUpdatesStore.hostUpdateFor(serverId)
-          toasts.error(`Update check failed on ${hostLabel(serverId)}`, { description: hostUpdatesStore.errors.get(serverId) ?? (status ? updateCheckFailureText(status) : null) ?? 'The host did not report a reason.' })
-        }
-      })
-    }
+    if (!hostUpdatesStore.manualChecks.size) return
+    const checked = [...hostUpdatesStore.manualChecks].map(([serverId, failures]) => ({ host: hostLabel(serverId), failures }))
+    untrack(() => {
+      hostUpdatesStore.manualChecks.clear()
+      const { failed, upToDate } = manualCheckText(checked)
+      if (failed) toasts.error(failed.message, { description: failed.description })
+      if (upToDate) toasts.success(upToDate)
+    })
   })
 
   let shownKey: string | null = null

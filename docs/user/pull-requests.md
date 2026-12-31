@@ -160,3 +160,10 @@ run. On desktop and web, click the line to expand the list below it: open a
 pull request or a subagent there, or stop watching a pull request. On mobile,
 tap the line to open the background work sheet. Tap a pull request to open it,
 or touch and hold it to stop watching.
+
+If the session works toward a goal, Solus pauses the goal while the session
+waits, and the goal shows **Waiting for PR**. The goal continues when the pull
+request has news, such as a failed check, a review, or a merge. It also
+continues when you send a message. A goal that you pause or stop yourself stays
+paused until you resume it. Antigravity cannot pause a goal, so its goal ends
+with the turn.

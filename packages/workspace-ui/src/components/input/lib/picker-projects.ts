@@ -1,4 +1,5 @@
 import { exactNameMatchesFirst } from '@solus/client-core/exact-name-match'
+import { byPickerOrder } from '@solus/client-core/project-picker-order'
 import type { ProjectIconSource } from '@solus/client-core/project-icon'
 import type { Project } from '@solus/contracts/projects'
 import { matchesSearch } from '../../../lib/search-match'
@@ -53,12 +54,11 @@ export function pickerRows(
   currentFolder: FolderChipOption | null,
   query: string,
 ): PickerRow[] {
-  const byId = new Map(yours.map((item) => [item.id, item]))
-  const pinned = new Set(pinnedIds)
-  const lastUsed = new Map(yours.map((item) => [item.id, sources.lastUsedAt(item)]))
-  const recent = yours.filter((item) => !pinned.has(item.id)).sort((a, b) => (lastUsed.get(b.id) ?? 0) - (lastUsed.get(a.id) ?? 0))
-  const ordered = [...pinnedIds.flatMap((id) => byId.get(id) ?? []), ...recent]
-  const rows = ordered.flatMap((item) => rowOf(item, sources) ?? [])
+  const order = byPickerOrder(pinnedIds)
+  const ordered = yours
+    .map((item) => ({ item, key: item.id, name: item.name, lastUsed: sources.lastUsedAt(item) }))
+    .sort(order)
+  const rows = ordered.flatMap(({ item }) => rowOf(item, sources) ?? [])
   if (currentFolder && !rows.some((row) => row.kind === 'folder' && row.option.key === currentFolder.key)) {
     rows.unshift({ kind: 'folder', key: `current:${currentFolder.key}`, option: currentFolder })
   }

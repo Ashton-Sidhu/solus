@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { settingVisible } from "@solus/client-core/settings-search";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { appearanceSettings as settingItems } from "./lib/settings-search-data";
@@ -29,6 +30,7 @@
   import ColorThemeTiles from "./ColorThemeTiles.svelte";
   import { colorThemePreview } from "./lib/theme-preview";
   import ThemeCssField from "./ThemeCssField.svelte";
+  import { themePageRequest } from "./lib/theme-page-request.svelte";
   import SettingsRow from "./SettingsRow.svelte";
   import InterfaceFontPreview from "./InterfaceFontPreview.svelte";
   import PromptFontPreview from "./PromptFontPreview.svelte";
@@ -50,6 +52,16 @@
   let { searchQuery = "" }: Props = $props();
 
   const theme = getSettingsContext();
+  let colorThemeTiles = $state<ReturnType<typeof ColorThemeTiles>>();
+  let themeCssField = $state<ReturnType<typeof ThemeCssField>>();
+
+  $effect(() => {
+    if (!themePageRequest.section) return;
+    const target = themePageRequest.section === "picker" ? colorThemeTiles : themeCssField;
+    if (!target) return;
+    themePageRequest.section = null;
+    void tick().then(() => target.focus());
+  });
 
   const appFontPresets = APP_FONT_FAMILIES.map(({ id, label }) => ({ id, label }));
   const codeFontPresets = APP_CODE_FONT_FAMILIES.map(({ id, label }) => ({ id, label }));
@@ -129,6 +141,7 @@
 
 <SettingsSection {...settingsDefinitions["appearance.section-color-theme"]} visible={isVisible("color-theme")} plain>
   <ColorThemeTiles
+    bind:this={colorThemeTiles}
     searching={searchQuery.trim().length > 0}
     value={theme.colorTheme}
     onSelect={(colorTheme, appearance) => {
@@ -143,7 +156,7 @@
 <SettingsSection {...settingsDefinitions["appearance.section-custom-theme"]} visible={isVisible("custom-css")}>
   <SettingsRow {...settingsDefinitions["appearance.custom-css"]} visible={isVisible("custom-css")}>
     {#snippet body()}
-      <ThemeCssField />
+      <ThemeCssField bind:this={themeCssField} />
     {/snippet}
   </SettingsRow>
 </SettingsSection>

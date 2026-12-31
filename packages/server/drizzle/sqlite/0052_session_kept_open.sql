@@ -1,0 +1,1 @@
+ALTER TABLE `session_records` ADD `kept_open_at` integer;

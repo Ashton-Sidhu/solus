@@ -8,7 +8,9 @@ import { matchSessionIndex, pageSessionMatches } from '../../../db/session-searc
 import { visibleProjectRoots, visibleSessionIds } from '../../../data/sessions/session-records'
 import { formatPendingInputReport } from '../../sessions/pending-input'
 import { plainSnippet } from '@solus/contracts/search-snippet'
-import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
+import { MODEL_PROFILES, isLegacyModel, isSessionBusyStatus } from '@solus/contracts/types'
+import { sessionExecutionStatus } from '@solus/contracts/session-execution'
+import { sessionUrl } from '@solus/contracts/session-link'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
 import type { AgentId, AgentTarget, ModelProfiles, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
@@ -235,7 +237,7 @@ const LIST_AGENT_TARGETS_DESC =
 const SEARCH_SESSIONS_DESC =
   "Full-text search over ALL your past Solus conversations (every project and its worktrees). Reach for it WHENEVER the user refers to a prior discussion — 'the X thread', 'when we talked about Y', 'like we decided before' — instead of answering from memory. Put the topic in `query` and leave `project` unset (topic and working directory routinely differ). Every result carries a clickable session link and a `session id`; call `solus_session_read` with that id and the result's `item id` as `item_id` to read the passage, then page around its position, before you answer. When you cite one of these sessions, copy its link exactly as returned."
 const READ_SESSION_DESC =
-  "Read any Solus session by id: its status, task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
+  "Read any Solus session by id: its status, `failure` if its latest turn failed or a usage limit holds it (with the reset time when known), task, pending input, and timeline (view messages or activity). Keep reads small. If the user wants a child’s reason for a decision and the transcript lacks it, ask that child with solus_session_send and forward_message='current' even if it finished. A session not on this host is looked up on your other hosts, then on your organizations' Solus APIs. Name it by its `link`."
 const SEND_SESSION_DESC =
   'Message another Solus session. For a user follow-up, pass forward_message="current" and omit message unless adding context. Queue a question or new investigation after the current turn (default). Use delivery="steer" for a change to ongoing work. It falls back to queue if unavailable. The result comes back to you with those of your other sessions; report="alone" brings it back as soon as it is ready.'
 const STOP_SESSION_DESC =
@@ -254,9 +256,7 @@ function truncate(text: string, max: number): string {
 
 export function sessionLink(meta: Pick<SessionMeta, 'provider' | 'sessionId' | 'slug' | 'cwd' | 'serverId'>): string {
   const label = meta.slug || meta.sessionId.slice(0, 8)
-  const serverId = meta.serverId ? `&serverId=${encodeURIComponent(meta.serverId)}` : ''
-  const cwd = meta.cwd ? `&cwd=${encodeURIComponent(meta.cwd)}` : ''
-  return `[${label}](session://open?provider=${meta.provider}&sessionId=${meta.sessionId}${serverId}${cwd})`
+  return `[${label}](${sessionUrl(meta)})`
 }
 
 async function resolveProject(
@@ -454,7 +454,7 @@ async function readSessionTool(args: z.infer<z.ZodObject<typeof readSessionField
   const meta = await findSession(requestedId)
   if (!meta) {
     const remote = await findOffHost(requestedId, reachCallerOf(deps.ctx))
-    if (remote) return readResult({ meta: remote.meta, status: remote.meta.status ?? 'idle', foundOn: remote.source }, await remote.load(), request)
+    if (remote) return readResult({ meta: remote.meta, status: savedStatus(remote.meta), foundOn: remote.source }, await remote.load(), request)
     const remoteHost = remoteHostOf(deps, requestedId)
     if (remoteHost) return { ok: false, text: `Session ${requestedId} runs on ${remoteHost}, which did not answer. Its report comes back here, and read_session_exchange reads it.` }
     return { ok: false, text: `Session ${requestedId} not found on this host, your other hosts, or your organizations' Solus APIs.` }
@@ -463,11 +463,29 @@ async function readSessionTool(args: z.infer<z.ZodObject<typeof readSessionField
   const messages = await controller.loadSessionTail(meta.provider, sessionId, meta.projectPath || deps.ctx?.cwd)
   return readResult({
     meta,
-    status: controller.liveStatus(sessionId) ?? meta.status ?? 'idle',
+    status: controller.liveStatus(sessionId) ?? savedStatus(meta),
     executedModel: controller.executedModel?.(sessionId),
     task: await taskSummaryForSession(sessionId),
     pendingInput: formatPendingInputReport(controller.pendingInputEvents(sessionId)),
   }, messages, request)
+}
+
+function savedStatus({ status, execution }: SessionMeta): SessionStatus {
+  return status ?? (execution ? sessionExecutionStatus(execution) : 'idle')
+}
+
+function currentFailure({ rateLimit, execution }: SessionMeta, status: SessionStatus) {
+  if (status === 'rate_limited') {
+    const resetsAt = rateLimit?.resetsAt ?? execution?.current?.rateLimitResetsAt
+    return {
+      class: 'usage_limit',
+      ...(rateLimit && { limitType: rateLimit.limitType }),
+      ...(resetsAt !== undefined && { usageLimitResetsAt: new Date(resetsAt).toISOString() }),
+    }
+  }
+  const lastTurn = execution?.lastTurn
+  if (isSessionBusyStatus(status) || !lastTurn?.failure) return null
+  return { ...lastTurn.failure, at: new Date(lastTurn.endedAt).toISOString() }
 }
 
 interface SessionReadContext {
@@ -483,11 +501,13 @@ function readResult(context: SessionReadContext, messages: readonly SessionLoadM
   const page = readTimeline(messages, request)
   const { meta } = context
   if (request.itemId !== undefined && !page.items.length) return { ok: false, text: `Session ${meta.sessionId} has no item ${request.itemId}.` }
+  const failure = currentFailure(meta, context.status)
   const session = {
     sessionId: meta.sessionId,
     link: sessionLink(meta),
     title: meta.customTitle || meta.slug || null,
     status: context.status,
+    ...(failure && { failure }),
     provider: meta.provider,
     model: meta.model ?? null,
     ...(context.executedModel !== undefined && { executedModel: context.executedModel }),

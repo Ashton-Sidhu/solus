@@ -57,6 +57,7 @@
     sessionId?: string | null;
     serverId?: string | null;
     showSplit?: boolean;
+    onMoveProject?: (target: { sessionId: string; serverId: string }) => void;
     onOpenInSplit?: () => void;
     onStartRename?: (tabId: string) => void;
     onRegenerateTitle?: () => Promise<void> | void;
@@ -85,6 +86,7 @@
     sessionId = null,
     serverId = null,
     showSplit = false,
+    onMoveProject,
     onOpenInSplit,
     onStartRename,
     onRegenerateTitle,
@@ -572,7 +574,8 @@
       <ContextMenu.Item onSelect={() => {
         const target = { sessionId: unreadSessionId!, serverId: unreadServerId! };
         onClose();
-        session.ui.sessionWorkspace = target;
+        if (onMoveProject) onMoveProject(target);
+        else session.ui.sessionWorkspace = { ...target, anchor: { x, y } };
       }}>
         <FolderInput />
         Move to project…

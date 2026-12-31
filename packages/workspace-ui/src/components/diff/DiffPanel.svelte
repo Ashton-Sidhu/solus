@@ -335,6 +335,7 @@
     revealFilteredFile(fullPath);
     await tick();
     draft.clear();
+    streamRef?.ensureExpanded(fullPath);
     streamRef?.scrollToFile(fullPath);
     syncTreeTo(fullPath);
   }

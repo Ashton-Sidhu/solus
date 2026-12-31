@@ -20,6 +20,34 @@ With a conversation in focus, press the keys to change the read status of its la
 
 You can also choose **Mark session read** or **Mark session unread** in the command palette. On mobile, you can use the command palette with a hardware keyboard or touch and hold a session in the list.
 
+## Switch the theme
+
+On desktop and web, press **Alt+Shift+8** (**Option+Shift+8** on Mac). Each press moves to the next theme: System, Light, then Dark. A message names the new theme. The change applies to your account on all devices.
+
+Press **Alt+Shift+7** (**Option+Shift+7**) to choose a color theme. Press **Alt+Shift+6** (**Option+Shift+6**) to edit the custom theme CSS. Both open **Settings → Appearance** at that section.
+
+## Control the browser panel
+
+On desktop and web, press **Alt+Shift+9** (**Option+Shift+9** on Mac) to show or hide the browser panel. Your pages stay open.
+
+These desktop shortcuts control the browser of the current session. They work while the focus is in the conversation, and in a [separate session window](./session-windows.md).
+
+| Mac | Windows and Linux | Action |
+| --- | --- | --- |
+| Cmd+Shift+L | Ctrl+Shift+L | Edit the address |
+| Cmd+Shift+R | Ctrl+Shift+R | Reload the page |
+| Cmd+Shift+= | Ctrl+Shift+= | Zoom in the page |
+| Cmd+Shift+- | Ctrl+Shift+- | Zoom out the page |
+| Cmd+Shift+0 | Ctrl+Shift+0 | Reset the page zoom |
+
+On the web, these five actions have no default keys. You can assign them in **Settings → Keybindings → Global → Browser**. Windows can use Ctrl+Shift+0 to change the input language. If the keys do nothing there, assign other keys.
+
+While the browser pane has the focus, use the [browser shortcuts](./browser.md#shortcuts).
+
+## Zoom the desktop app
+
+Press **Cmd** (**Ctrl** on Windows and Linux) with **=** or **-**. Press it with **0** to reset the zoom. While the browser pane has the focus, these keys zoom the page instead. On Windows and Linux, you can also hold **Ctrl** and turn the mouse wheel. Over an image, a PDF, or the host map, the wheel zooms that content instead. Over a browser page, the wheel does not zoom the app.
+
 ## Switch tabs in Insights and Workspace
 
 On desktop and web, press **Tab** until the selected tab has focus. Press **Left Arrow** or **Right Arrow** to open the previous or next tab.

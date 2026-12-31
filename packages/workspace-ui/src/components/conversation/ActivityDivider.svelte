@@ -79,6 +79,10 @@
   <TranscriptDivider testid="claude-auto-fallback" {skipMotion}>
     {claudeAutoFallbackText(activity.restriction)}
   </TranscriptDivider>
+{:else if activity.kind === "worktree_space_reclaimed"}
+  <TranscriptDivider testid="worktree-space-reclaimed" {skipMotion}>
+    <ActivityRow {activity} {self} />
+  </TranscriptDivider>
 {:else if activity.kind === "worktree_offered"}
   <WorktreeOfferCard offer={activity} {tabId} />
 {:else if activity.kind === "agent_switched"}

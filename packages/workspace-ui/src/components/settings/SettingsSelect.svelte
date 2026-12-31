@@ -11,17 +11,19 @@
     ariaLabel,
     disabled = false,
     compact = false,
+    placeholder = "",
   }: {
     options: ReadonlyArray<{ value: T; label: string }>;
-    value: T;
+    value: T | undefined;
     onSelect: (value: T) => void;
     ariaLabel: string;
     disabled?: boolean;
     compact?: boolean;
+    placeholder?: string;
   } = $props();
 
   const selectedLabel = $derived(
-    options.find((option) => option.value === value)?.label ?? "",
+    options.find((option) => option.value === value)?.label ?? placeholder,
   );
 </script>
 
@@ -46,7 +48,7 @@
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-max min-w-(--bits-dropdown-menu-anchor-width) max-w-80">
-    <DropdownMenu.RadioGroup {value}>
+    <DropdownMenu.RadioGroup value={value ?? ""}>
       {#each options as option (option.value)}
         <DropdownMenu.RadioItem
           value={option.value}

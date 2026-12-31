@@ -12,9 +12,10 @@ import { withPromptSenders } from '../../data/activity/prompt-senders'
 import type { Actor } from '../../admission/actor'
 import { ANY_ORGANIZATION, isAnyOrganization, recordScopeOf } from '../../admission/principal'
 import { isPlanIndexComplete, listIndexedPlans } from '../../plans/plan-index'
-import { getSessionRecord } from '../../data/sessions/session-records'
+import { getSessionRecord, organizationOfSession } from '../../data/sessions/session-records'
+import { readSessionExecution } from '../../data/sessions/session-executions'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
-import type { AgentId, AgentUsageLimits, IpcContext, PlanDescriptor, PluginCommandsResult, SessionLineageResolution, SessionMeta, SessionDescription, ThreadGoal, ThreadGoalSetRequest } from '@solus/contracts/types'
+import type { AgentId, AgentUsageLimits, IpcContext, PermissionMode, PlanDescriptor, PluginCommandsResult, SessionLineageResolution, SessionMeta, SessionDescription, ThreadGoal, ThreadGoalSetRequest } from '@solus/contracts/types'
 import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPageRequest, type SessionSubagentRequest, type ProviderHistoryPage, type SessionLoadMessage, type SessionPreviewResult } from '@solus/contracts/session-history'
 import { type TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
@@ -347,8 +348,13 @@ export class SessionHistory {
 
 
   async sessionInfoOrRecord(sessionId: string): Promise<SessionMeta | null> {
-    const meta = await this.getSessionInfo(sessionId)
-    if (meta) return meta
+    const meta = await this.getSessionInfo(sessionId) ?? await this.recordedSessionInfo(sessionId)
+    if (!meta) return null
+    const execution = await readSessionExecution(await organizationOfSession(meta.sessionId), meta.sessionId, '')
+    return execution ? { ...meta, execution } : meta
+  }
+
+  private async recordedSessionInfo(sessionId: string): Promise<SessionMeta | null> {
     const record = await getSessionRecord(ANY_ORGANIZATION, sessionId)
     return record ? sessionMetaFromRecord(record) : null
   }
@@ -391,6 +397,10 @@ export class SessionHistory {
           && this.rt.backendFor(active.backendId).isSessionRunning(runtimeAgentSessionId)
           ? 'running'
           : active.status
+      if (pendingRateLimit) {
+        meta.rateLimit = { limitType: pendingRateLimit.rateLimitType }
+        if (pendingRateLimit.resetsAt !== null) meta.rateLimit.resetsAt = pendingRateLimit.resetsAt * 1000
+      }
       meta.currentTurnStartedAt = this.rt.backendFor(active.backendId)
         .getSessionHandle(runtimeAgentSessionId)?.startedAt
       meta.lastTimestamp = new Date(active.lastActivityAt).toISOString()
@@ -440,7 +450,14 @@ export class SessionHistory {
     return this.rt.backendFor(agentId).loadPlanContent(sessionId, projectPath, planToolUseId)
   }
 
-  getThreadGoal(agentId: AgentId, threadId: string): Promise<ThreadGoal | null> {
+  async getThreadGoal(agentId: AgentId, threadId: string): Promise<ThreadGoal | null> {
+    const goal = await this.readThreadGoal(agentId, threadId)
+    // A host that stopped during a goal turn leaves the goal active, but nothing works on it.
+    if (agentId === 'codex' && goal?.status === 'active' && !this.rt.backendFor(agentId).isSessionRunning(threadId)) return { ...goal, status: 'paused' }
+    return goal && this.rt.goalHolds.shown(goal)
+  }
+
+  private readThreadGoal(agentId: AgentId, threadId: string): Promise<ThreadGoal | null> {
     if (agentId === 'claude-code') return Promise.resolve(this.rt.claudeGoals.get(threadId))
     if (agentId === 'antigravity') return Promise.resolve(this.rt.antigravityGoals.get(threadId))
     const backend = this.rt.backendFor(agentId)
@@ -448,17 +465,21 @@ export class SessionHistory {
     return backend.getThreadGoal(threadId)
   }
 
-  setThreadGoal(agentId: AgentId, request: ThreadGoalSetRequest): Promise<ThreadGoal> {
+  async setThreadGoal(agentId: AgentId, request: ThreadGoalSetRequest, origin: { actor?: Actor; permissionMode?: PermissionMode } = {}): Promise<ThreadGoal> {
     if (agentId === 'claude-code') {
       const goal = this.rt.claudeGoals.create(request)
       const sessionId = this.rt.agentSessionToSession.get(request.threadId)
       if (sessionId) this.rt.publish(sessionId, { type: 'goal_updated', goal })
-      return Promise.resolve(goal)
+      return goal
     }
     if (agentId === 'antigravity') throw new Error(ANTIGRAVITY_GOAL_CHANGE)
     const backend = this.rt.backendFor(agentId)
     if (!backend.setThreadGoal) throw new Error(`${agentId} does not support thread goals`)
-    return backend.setThreadGoal(request)
+    if (request.status) this.rt.goalHolds.release(request.threadId)
+    const { promptFollows, ...change } = request
+    const goal = this.rt.goalHolds.changed(await backend.setThreadGoal(change))
+    const isHeld = change.status === 'active' && goal.status === 'paused'
+    return isHeld && !promptFollows ? this.rt.goalHolds.continueHeld(goal, origin) : goal
   }
 
   clearThreadGoal(agentId: AgentId, threadId: string): Promise<boolean> {
@@ -466,16 +487,17 @@ export class SessionHistory {
     if (agentId === 'antigravity') throw new Error(ANTIGRAVITY_GOAL_CHANGE)
     const backend = this.rt.backendFor(agentId)
     if (!backend.clearThreadGoal) throw new Error(`${agentId} does not support thread goals`)
+    this.rt.goalHolds.release(threadId)
     return backend.clearThreadGoal(threadId)
   }
 
-  async listPluginCommands(agentId: AgentId, workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat, skillFolders: readonly string[] = []): Promise<PluginCommandsResult> {
+  async listPluginCommands(agentId: AgentId, workingDirectory: string, ctx?: IpcContext, seat?: TurnSeat, skillFolders: readonly string[] = [], runtime?: ProviderRuntime): Promise<PluginCommandsResult> {
     const backend = this.rt.backendFor(agentId)
     const workingPath = resolve(resolveHomePath(workingDirectory))
     const otherFolders = [...new Set(skillFolders)].filter((folder) => folder !== workingPath)
     const [result, ...others] = await Promise.all([
-      backend.listPluginCommands(workingDirectory, ctx, seat),
-      ...otherFolders.map((folder) => backend.listPluginCommands(folder, undefined, seat).catch((error) => {
+      backend.listPluginCommands(workingDirectory, ctx, seat, runtime),
+      ...otherFolders.map((folder) => backend.listPluginCommands(folder, undefined, seat, runtime).catch((error) => {
         log.warn('folder_plugin_commands_failed', { agentId, folder, error: error instanceof Error ? error.message : String(error) })
         return { global: [], project: [] }
       })),

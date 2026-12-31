@@ -4,6 +4,7 @@ import { useSidebarWorkspaceTabs } from "../layout/workspace/useSystemWorkspaceT
 import { useWorkspaceSearchMode, useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
 import {
+  foldUpdatesPreference,
   toolCallVisibilityPreference,
 } from "@solus-mobile/features/preferences/device-preference-fields";
 import { useNavigation } from "@react-navigation/native";
@@ -237,6 +238,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
   const savedToolCallVisibility = useDevicePreference(solus.devicePreferences, toolCallVisibilityPreference);
   const showToolCalls = useListened(solus.personal.changes, () => solus.personal.current().showToolCalls);
   const toolCallVisibility = showToolCalls === false ? "hideAll" : (savedToolCallVisibility ?? "showAll");
+  const foldsUpdates = useDevicePreference(solus.devicePreferences, foldUpdatesPreference) ?? false;
   const defaultComposerEditorRef = useRef<ComposerEditorHandle>(null);
   const composerEditorRef = props.draftMode?.editorRef ?? defaultComposerEditorRef;
   const editingRunId = queuedEdit?.runId ?? null;
@@ -377,7 +379,7 @@ function ThreadDetailBody(props: ThreadDetailScreenProps) {
     shownQuestion, shownPermission, store, gt, composer, anchorMessageId,
     setAnchorMessageId, connection, composerEditorRef, defaultComposerEditorRef,
     contentPresentationKind, scrollCoordinator, setUsageLimitsPanel, reduceMotion, threadScope,
-    draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility,
+    draftViewportHeight, pendingMessageEditBlocked, hostId, toolCallVisibility, foldsUpdates,
     composerSlotHidden, savingQueuedEdit, voiceInputSession, composerKey, selectedThreadKey,
   });
   const rawContentSideInsets = deriveContentSideInsets(nativeMetrics);

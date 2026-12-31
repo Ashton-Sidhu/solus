@@ -60,6 +60,7 @@ const AUTHORIZATION_MAX_AGE_MS = 50 * 60 * 1000
 const LEGACY_VERDICT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const STDIO_VERDICT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 const STDIO_SESSION_LIMIT = 16
+const TOOLS_CHANGED_NOTICE_MS = 300
 
 interface SessionUse {
   starter?: CommandStarter
@@ -77,6 +78,9 @@ export class IntegrationGateway {
   private readonly knownServers = new Map<string, KnownServer>()
   private readonly revisions = new Map<string, { prior: PriorDiscovery; checkedAt: number }>()
   private readonly listeners: Array<(integrationId: string) => void> = []
+  private readonly toolWatchers = new Set<(integrationId: string) => void>()
+  private readonly toolRevisions = new Map<string, number>()
+  private readonly toolNotices = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly factsListeners: Array<(integrationId: string) => void> = []
   private readonly connectNeededListeners: Array<(request: IntegrationConnectNeeded) => void> = []
   private readonly customServerNeededListeners: Array<(request: IntegrationCustomServerNeeded) => void> = []
@@ -413,11 +417,22 @@ export class IntegrationGateway {
   }
 
   async close(): Promise<void> {
+    for (const timer of this.toolNotices.values()) this.clock.clearTimeout(timer)
+    this.toolNotices.clear()
     await Promise.all([...this.sessions.keys()].map((key) => this.closeSession(key)))
   }
 
   onToolsChanged(listener: (integrationId: string) => void): void {
     this.listeners.push(listener)
+  }
+
+  toolRevision(integrationId: string): number {
+    return this.toolRevisions.get(integrationId) ?? 0
+  }
+
+  watchTools(watcher: (integrationId: string) => void): () => void {
+    this.toolWatchers.add(watcher)
+    return () => { this.toolWatchers.delete(watcher) }
   }
 
   onFactsChanged(listener: (integrationId: string) => void): void {
@@ -464,8 +479,10 @@ export class IntegrationGateway {
   }
 
   private async list(integrationId: string, personKey: string | null, allowAnonymous = false): Promise<UpstreamTool[]> {
+    const { toolChanges } = this.known(integrationId, personKey)
     const { session, listed: { tools, expiresAt } } = await this.onSession({ integrationId, personKey }, { allowAnonymous }, async (session) => ({ session, listed: await listUpstreamTools(session.client, this.clock.now()) }))
     const known = this.known(integrationId, personKey)
+    if (known.toolChanges !== toolChanges) return tools
     const previous = known.facts
     const instructions = session.client.getInstructions() ?? null
     known.facts = {
@@ -589,10 +606,11 @@ export class IntegrationGateway {
       versionNegotiation: { mode: 'auto' },
       capabilities: { elicitation: { form: {}, url: {} }, extensions: { 'io.modelcontextprotocol/ui': {}, [MCP_TASKS_EXTENSION]: {} } },
       listChanged: {
-        tools: { autoRefresh: false, onChanged: () => {
+        tools: { autoRefresh: false, debounceMs: 0, onChanged: () => {
           if (this.sessions.get(key) !== session) return
-          this.known(integrationId, personKey).facts = null
-          this.notify(integrationId)
+          this.known(integrationId, personKey).toolsChanged()
+          this.toolsMoved(integrationId)
+          this.noticeSoon(integrationId)
         } },
         prompts: { autoRefresh: false, onChanged: () => {
           if (this.sessions.get(key) !== session) return
@@ -843,6 +861,21 @@ export class IntegrationGateway {
   }
 
   private notify(integrationId: string): void {
+    this.toolsMoved(integrationId)
     for (const listener of this.listeners) listener(integrationId)
+  }
+
+  private toolsMoved(integrationId: string): void {
+    this.toolRevisions.set(integrationId, this.toolRevision(integrationId) + 1)
+    for (const watcher of this.toolWatchers) watcher(integrationId)
+  }
+
+  private noticeSoon(integrationId: string): void {
+    const waiting = this.toolNotices.get(integrationId)
+    if (waiting) this.clock.clearTimeout(waiting)
+    this.toolNotices.set(integrationId, this.clock.setTimeout(() => {
+      this.toolNotices.delete(integrationId)
+      for (const listener of this.listeners) listener(integrationId)
+    }, TOOLS_CHANGED_NOTICE_MS))
   }
 }

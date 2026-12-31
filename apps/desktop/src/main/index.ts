@@ -2,7 +2,7 @@ import { loadSummonShortcut, saveSummonShortcut } from './summon-shortcut-file'
 import { ServerForwards, serverForwardRequestSchema } from './server-forwards'
 import { registerFileDrag } from './file-drag'
 import { registerLocalFileCopy } from './local-file-copy'
-import { attachContextMenu, contextMenuItemsSchema } from './context-menu'
+import { attachContextMenu } from './context-menu'
 import { SessionWindows, sessionWindowNameSchema } from './session-windows'
 import { openApplicationMenuOnAltTap } from './application-menu'
 import { initialWindowBounds } from './window-platform'
@@ -30,8 +30,9 @@ import { registerBrowserRecordingEncoderHost } from './browser/recording-encoder
 import { registerBrowserWebviewHost } from './browser/webview-driver'
 import { forwardGuestShortcuts, preserveApplicationReloadShortcut } from './browser/guest-shortcuts'
 import { guardBrowserPartition } from './browser/guard-browser-partition'
+import { downloadFromHost } from './host-download'
 import { registerPhonePasskeys } from './browser/phone-passkeys'
-import type { GuestShortcut, LocalConnectionInfo, NativeContextMenuItem } from '@solus/contracts/host-api'
+import type { GuestShortcut, LocalConnectionInfo } from '@solus/contracts/host-api'
 import { createShutdownCoordinator } from '@solus/desktop-main/shutdown-coordinator'
 import { watchLauncher } from '@solus/desktop-main/launcher-watch'
 import { shareDialogLogSchema } from '@solus/contracts/sharing'
@@ -149,9 +150,6 @@ const bootPromise = new Promise<LocalConnection | null>((resolve, reject) => {
   rejectBoot = reject
 })
 
-let quoteContextTabId: string | null = null
-
-let contextMenuItems: NativeContextMenuItem[] = []
 let guestShortcuts: GuestShortcut[] = []
 let hiddenUntilTrayShow = false
 let startedByAppShortcut = false
@@ -390,17 +388,18 @@ function createMainWindow(): BrowserWindow {
   mainWindowHtmlFullscreen = htmlFullscreen
   mainWindow.on('leave-full-screen', () => htmlFullscreen.windowLeftFullScreen())
 
-  const takeContextMenuItems = () => {
-    const items = contextMenuItems
-    contextMenuItems = []
-    return items
+  // Chromium reports Ctrl+wheel only on Windows and Linux, and only when the page leaves the wheel event unhandled.
+  const forwardZoomRequests = (contents: WebContents): void => {
+    contents.on('zoom-changed', (_event, direction) => sendNativeEvent('solus:zoom-request', direction))
   }
+  forwardZoomRequests(mainContents)
   wslgPasteGestures?.watch(mainContents)
-  attachContextMenu(mainWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
+  attachContextMenu(mainWindow, wslgPasteGestures)
   sessionWindows.attach(mainWindow, (sessionWindow) => {
     preserveApplicationReloadShortcut(sessionWindow.webContents, reloadMain)
+    forwardZoomRequests(sessionWindow.webContents)
     wslgPasteGestures?.watch(sessionWindow.webContents)
-    attachContextMenu(sessionWindow, () => quoteContextTabId, takeContextMenuItems, mainContents, wslgPasteGestures)
+    attachContextMenu(sessionWindow, wslgPasteGestures)
   })
 
   mainWindow.once('ready-to-show', () => {
@@ -530,13 +529,12 @@ ipcMain.handle('solus:server-forward-stop', (_event, forwardId) => serverForward
 ipcMain.handle('solus:server-forward-list', () => serverForwards.list())
 app.on('will-quit', () => serverForwards.close())
 
-ipcMain.handle('solus:download-host-asset', (event, input) => {
+ipcMain.handle('solus:download-host-asset', (event, input, rawName) => {
   const parsed = externalUrlSchema.safeParse(input)
   const url = parsed.success ? URL.parse(parsed.data) : null
   if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password ||
-      url.search || url.hash || !isSignedAssetPath(url.pathname)) return false
-  event.sender.downloadURL(url.href)
-  return true
+      url.search || url.hash || !isSignedAssetPath(url.pathname)) return 'unsupported'
+  return downloadFromHost(event.sender, url.href, z.string().catch('').parse(rawName))
 })
 
 ipcMain.handle('solus:open-external', async (_event, input, options?: { hideAppAfterOpen?: boolean }) => {
@@ -650,16 +648,6 @@ ipcMain.on('solus:html-fullscreen', (event, rawFullscreen) => {
   if (!fullscreen.success) return
   const next = mainWindowHtmlFullscreen.request(fullscreen.data, mainWindow.isFullScreen())
   if (next !== null) mainWindow.setFullScreen(next)
-})
-
-ipcMain.on('solus:set-quote-context', (_event, tabId: string | null) => {
-  quoteContextTabId = tabId || null
-})
-
-ipcMain.on('solus:set-context-menu-items', (event, rawItems) => {
-  if (!isLive(mainWindow) || mainWindow.webContents !== event.sender) return
-  const items = contextMenuItemsSchema.safeParse(rawItems)
-  contextMenuItems = items.success ? items.data : []
 })
 
 const guestShortcutsSchema = z.array(z.object({

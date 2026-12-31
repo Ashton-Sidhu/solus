@@ -1,3 +1,4 @@
+import type { Component } from 'svelte'
 import { hostReadinessCopy, type HostReadinessState } from '@solus/client-core/host-readiness'
 import type { HostOperatingSystem } from '@solus/contracts/types'
 import { hostAffinityGlyph, type HostAffinityGlyph } from '../../../contexts/connections/host-affinity'
@@ -8,6 +9,7 @@ import { hostOrganizationMarks, type HostOrganizationMark } from './run-on-hosts
 export interface HostRow {
   label: string
   detail?: string | null
+  icon?: Component<{ size?: number; class?: string }>
   os?: HostOperatingSystem
   cloud?: boolean
   affinity?: HostAffinityGlyph | null

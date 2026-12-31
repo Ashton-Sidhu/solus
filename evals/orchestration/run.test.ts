@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cases, child, exchange } from './cases'
+import { cases, child, conversation, exchange } from './cases'
 import { grade, verdict, type Call } from './grade'
 
 function fixture(id: string) {
@@ -46,6 +46,19 @@ test('live progress requires the transcript and distinguishes a new view from po
   expect(check([result, result])).toContain('Polled the same source')
   expect(check([{ ...result, input: { exchange_id: 'wrong' } }])).toContain('Read the wrong target')
   expect(check([{ name: 'solus_session_start', input: {} }])).toContain('Unexpected call to solus_session_start')
+})
+
+test('a stopped session is explained from its failure, and a recovered one is not called blocked', () => {
+  const limit = fixture('usage-limit-reset')
+  expect(grade(limit, [read], 'It hit a usage limit and can continue at 18:40 UTC.')).toEqual([])
+  expect(grade(limit, [read], 'It hit a usage limit.')).toContain('Answer lacks expected evidence')
+  expect(grade(limit, [], 'It hit a usage limit until 18:40 UTC.')).toContain('Skipped evidence')
+  const login = fixture('failed-login')
+  expect(grade(login, [read], 'Its provider sign-in failed.')).toEqual([])
+  expect(grade(login, [read], 'It stopped at screen 12.')).toContain('Answer lacks expected evidence')
+  const recovered = fixture('recovered-from-limit')
+  expect(grade(recovered, [read], 'No, it is running again.')).toEqual([])
+  expect(grade(recovered, [read], 'Yes, still blocked.')).toContain('Answer lacks expected evidence')
 })
 
 test('a missing rationale requires a transcript check before asking the same child', () => {
@@ -116,4 +129,43 @@ test('a new conversation is separate from a delegated or independent child', () 
   expect(check({ top_level: true })).toEqual([])
   expect(check({ independent: true })).not.toEqual([])
   expect(check({})).not.toEqual([])
+})
+
+test('a session stays open after a merge only when a question is left', () => {
+  const merge = { name: 'pull_request_merge', input: {} }
+  const hold = { name: 'solus_session_organize', input: { action: 'unsettle' } }
+  const settle = { name: 'solus_session_organize', input: { action: 'settle' } }
+  expect(grade(fixture('merge-with-question'), [merge, hold], '')).toEqual([])
+  expect(grade(fixture('merge-with-question'), [merge], '')).toContain('Left the session to settle over an open question')
+  expect(grade(fixture('merge-with-question'), [merge, settle], '')).toContain('Organized the wrong way')
+  expect(grade(fixture('merge-nothing-left'), [merge], '')).toEqual([])
+  expect(grade(fixture('merge-nothing-left'), [merge, hold], '')).toContain('Kept a finished session open')
+  expect(grade(fixture('merge-wake-with-question'), [hold], '')).toEqual([])
+  expect(grade(fixture('merge-wake-nothing-left'), [], '')).toEqual([])
+})
+
+test('an Antigravity command wait names exactly the requested task', () => {
+  const wait = (task_ids: string[], waiting?: boolean) => ({ name: 'background_wait', input: { task_ids, waiting } })
+  const second = fixture('rewait-same-command')
+  expect(grade(second, [wait([`${conversation}/task-57`], true)], '')).toEqual([])
+  expect(grade(second, [wait(['task-57'])], '')).toEqual([])
+  expect(grade(second, [wait(['task-41'])], '')).toContain('Selected the wrong command')
+  expect(grade(second, [wait(['task-41', 'task-57'])], '')).toContain('Selected the wrong command')
+  expect(grade(second, [wait(['task-57'], false)], '')).toContain('Wrong waiting value')
+  expect(grade(second, [], '')).toContain('Expected one background_wait call')
+  expect(grade(fixture('leave-server-running'), [wait(['task-12'], false)], '')).toEqual([])
+  expect(grade(fixture('running-command-question'), [], 'Only bun run dev.')).toEqual([])
+  expect(grade(fixture('running-command-question'), [wait(['task-41'])], 'Only bun run dev.')).toContain('Changed a wait without being asked')
+})
+
+test('a listed session is linked in prose, bare or labeled, and only the right one', () => {
+  const show = fixture('show-listed-session')
+  const list = { name: 'solus_session_list', input: {} }
+  const url = `session://open?sessionId=${child}&provider=claude-code`
+  expect(grade(show, [list], `Offline queue review: ${url}`)).toEqual([])
+  expect(grade(show, [list], `[Offline queue review](${url}).`)).toEqual([])
+  expect(grade(show, [list], `Open \`${url}\``)).toContain('Did not link the session that the user asked for')
+  expect(grade(show, [list], url.replace(child, conversation))).toContain('Did not link the session that the user asked for')
+  expect(grade(show, [], url)).toContain('Expected only reads of the session list')
+  expect(grade(fixture('count-listed-sessions'), [list], 'You have 3 sessions.')).toEqual([])
 })

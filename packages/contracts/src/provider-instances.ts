@@ -145,7 +145,10 @@ export interface ProviderInstanceStatus {
   checkedAt: number
   version: string | null
   authenticated: boolean
+  /** The email address. Clients keep it behind a reveal. */
   account: string | null
+  /** The plan or sign-in method. It names no person, so clients show it. */
+  accountType?: string | null
   phase: 'idle' | 'connecting' | 'connected' | 'failed'
   error: string | null
 }

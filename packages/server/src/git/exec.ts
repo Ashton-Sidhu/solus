@@ -37,9 +37,13 @@ function projectRun(cwd: string, opts: GitExecOptions): GitRun {
   return { cwd, env: opts.env, input: opts.input, signal: opts.signal, timeout: opts.timeout ?? DEFAULT_TIMEOUT, outputLimit: opts.maxBuffer ?? DEFAULT_MAX_BUFFER }
 }
 
+export function runGitBytes(args: string[], cwd: string, opts: GitExecOptions = {}): Promise<Buffer> {
+  return runGit(projectGit, args, projectRun(cwd, opts))
+}
+
 export async function runAsync(bin: string, args: string[], cwd: string, opts: GitExecOptions = {}): Promise<string> {
   let stdout: string
-  if (bin === 'git') stdout = (await runGit(projectGit, args, projectRun(cwd, opts))).toString('utf8')
+  if (bin === 'git') stdout = (await runGitBytes(args, cwd, opts)).toString('utf8')
   else {
     const run = launchedProcess(await currentIdentity(`${bin} ${args[0] ?? ''}`.trim()).launchOptions(opts.env), bin, args)
     stdout = (await execFileAsync(run.file, run.args, {

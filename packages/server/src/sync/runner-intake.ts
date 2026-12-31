@@ -8,7 +8,8 @@ import { createLogger } from '../logger'
 import { PermanentApplyError } from './outbox/outbox-store'
 import { runnerDeliveryCursors } from './outbox/schema'
 import { getSessionRecord, moveSessionToOrganization, upsertSessionRecord } from '../data/sessions/session-records'
-import { writeReportedSessionState } from '../data/sessions/session-states'
+import { replicateSessionState } from '../data/sessions/session-lifecycle'
+import { replicateSessionView } from '../data/sessions/session-states'
 import { readSessionRepository } from '../data/sessions/session-repositories'
 import { session } from '../data/sessions/schema'
 import { applyMirrorItem } from './mirror/mirror-sinks'
@@ -70,13 +71,15 @@ async function applySessionFacts(runner: RunnerPrincipal, upsert: SessionRecordU
   if (shares && !existing && !privateToOwner) await shares.shareRunnerWrite({ kind: 'session', id: facts.sessionId }, runner, stored.ownerKey)
 }
 
-async function applyPersonalSession(runner: RunnerPrincipal, accountId: string, { record, state, view }: PersonalSessionPayload): Promise<void> {
+async function applyPersonalSession(runner: RunnerPrincipal, accountId: string, { record, view, ...reported }: PersonalSessionPayload): Promise<void> {
   const { admissionId: _admissionId, privateToOwner: _privateToOwner, execution: _execution, ...facts } = record
   const repository = await readSessionRepository(getDatabase(), formatSessionCloudScope('person', accountId), facts.sessionId)
   if (repository?.last_run_host_id && repository.last_run_host_id !== runner.hostId) return
   await upsertSessionRecord(runner.organizationId, { ...facts, runnerHostId: runner.hostId }, { organizationId: runner.organizationId, ownerKey: accountId })
   if (!await getSessionRecord(runner.organizationId, facts.sessionId)) return
-  await writeReportedSessionState({ sessionId: facts.sessionId, organizationId: runner.organizationId, personKey: accountId }, state, view)
+  const copy = { sessionId: facts.sessionId, organizationId: runner.organizationId }
+  await replicateSessionState(copy, reported)
+  await replicateSessionView({ ...copy, personKey: accountId }, view)
 }
 
 const PERSONAL_KINDS: ReadonlySet<DeliveryKind> = new Set(['personal-session', 'transcript', 'turn-diff', 'activity'])

@@ -70,17 +70,13 @@ export function readTrigger(
   if (/^\s/.test(rest)) return null;
 
   if (char === "#") {
-    if (/\s/.test(rest)) return null;
     const separator = rest.indexOf("/");
     if (separator >= 0) {
       const kind = kindForSlug(rest.slice(0, separator));
-      if (kind)
-        return {
-          char,
-          anchor,
-          path: [kind.key],
-          query: rest.slice(separator + 1),
-        };
+      if (kind) {
+        const query = rest.slice(separator + 1);
+        return /^\s/.test(query) ? null : { char, anchor, path: [kind.key], query };
+      }
     }
   }
   if (char === "." || char === "~") return null;

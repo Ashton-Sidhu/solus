@@ -1,5 +1,5 @@
-import { readAgentLinkedPullRequests, readAgentPullRequestSummary, readAgentPullRequestConversation, readAgentPullRequestList, readAgentPullRequestNumberForHead, readAgentReviewThreadComments } from './agent-pull-requests'
-import type { AgentPullRequestConversationInput, AgentPullRequestListInput } from '../types'
+import { readAgentLinkedPullRequests, readAgentPullRequestSummary, readAgentPullRequestConversation, readAgentPullRequestList, readAgentPullRequestsForHead, readAgentReviewThreadComments } from './agent-pull-requests'
+import type { AgentPullRequestConversationInput, AgentPullRequestFilePage, AgentPullRequestListInput } from '../types'
 import type { CheckItem } from '@solus/contracts/checks-types'
 import { readActionsCheckLog, rerunActionsChecks } from './check-runs'
 import { githubCredentials } from './credentials'
@@ -66,6 +66,7 @@ import { canonicalRepoRef } from './canonical-repo'
 import { readGithubPullRequestCommits, readGithubPullRequestDetail } from './pull-request-detail'
 import { GITHUB_REACTION_FIELDS, toPrReactions, type GqlReactionFields } from './pr-social'
 import { readGithubPullRequestDiff, withheldGithubDiffPatch } from './pull-request-diff'
+import { listedFiles, patchFiles, type GithubDiffFile } from './pull-request-files'
 import { canReadOpenInbox, readOpenInbox, readPriorityNumbers, readPullRequestPages } from './pull-request-search'
 import { checkRows, normalizeChecksResponse, uniquePrNumbers } from './checks'
 import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
@@ -119,16 +120,6 @@ interface PullRequestFileStatsResponse {
       } | null
     } | null
   } | null
-}
-
-interface GithubDiffFile {
-  filename: string
-  previous_filename?: string
-  status: string
-  patch?: string
-  changes?: number
-  additions?: number
-  deletions?: number
 }
 
 function diffPath(path: string): string {
@@ -497,6 +488,12 @@ async function accessFor(client: GitHubClient, repo: RepoRef, author: string): P
   return githubPullRequestAccessFor(client, repo, undefined, author)
 }
 
+function diffPage(cursor: string | undefined): number {
+  const page = cursor === undefined ? 1 : Number(cursor)
+  if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid pull request diff cursor.')
+  return page
+}
+
 function diffBaseKey(repo: RepoRef, pr: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>): string {
   return `${repo.host}/${repo.owner}/${repo.repo}:${pr.number}:${pr.baseSha}:${pr.headSha}`
 }
@@ -688,8 +685,7 @@ export class GitHubProvider implements ReviewProvider {
     if (detail.headSha !== request.headSha) {
       throw new Error('This pull request changed. Refresh it before reviewing the new diff.')
     }
-    const page = request.path !== undefined || request.cursor === undefined ? 1 : Number(request.cursor)
-    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid pull request diff cursor.')
+    const page = request.path !== undefined ? 1 : diffPage(request.cursor)
     return this.withClient('get_pull_request_diff', repo, async (client) => {
       const { rest } = client
       if (request.commitSha && !COMMIT_SHA_PATTERN.test(request.commitSha)) {
@@ -723,30 +719,47 @@ export class GitHubProvider implements ReviewProvider {
           nextCursor: hasNextPage ? String(page + 1) : null,
         }
       }
-      const [diffBaseSha, whole] = await Promise.all([
-        this.getPullRequestDiffBase(repo, detail),
-        page === 1 ? readGithubPullRequestDiff(client, repo, request.number) : null,
-      ])
-      if (diffBaseSha !== request.baseSha) {
-        throw new Error('This pull request base changed. Refresh it before reviewing the new diff.')
-      }
-      if (whole?.status === 'loaded') {
-        return { patch: whole.patch, truncated: whole.truncated, nextCursor: null }
-      }
-      const response = await rest.pulls.listFiles({
-        owner: repo.owner,
-        repo: repo.repo,
-        pull_number: request.number,
-        page,
-        per_page: 100,
-      })
-      const converted = githubFilesToUnifiedPatch(response.data)
-      const hasNextPage = /<[^>]+>;\s*rel="next"/.test(response.headers.link ?? '')
+      const read = await this.readDiffPage(client, repo, detail, request, page)
+      if ('patch' in read) return { patch: read.patch, truncated: read.truncated, nextCursor: null }
       return {
-        ...converted,
-        ...(whole?.status === 'too-large' && { withheldFilesReadable: true }),
-        nextCursor: hasNextPage ? String(page + 1) : null,
+        ...githubFilesToUnifiedPatch(read.files),
+        ...(read.tooLarge && { withheldFilesReadable: true }),
+        nextCursor: read.nextCursor,
       }
+    })
+  }
+
+  private async readDiffPage(
+    client: GitHubClient, repo: RepoRef, detail: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>, request: PrDiffRequest, page: number,
+  ) {
+    const [diffBaseSha, whole] = await Promise.all([
+      this.getPullRequestDiffBase(repo, detail),
+      page === 1 ? readGithubPullRequestDiff(client, repo, request.number) : null,
+    ])
+    if (diffBaseSha !== request.baseSha) {
+      throw new Error('This pull request base changed. Refresh it before reviewing the new diff.')
+    }
+    if (whole?.status === 'loaded') return whole
+    const response = await client.rest.pulls.listFiles({
+      owner: repo.owner,
+      repo: repo.repo,
+      pull_number: request.number,
+      page,
+      per_page: 100,
+    })
+    const hasNextPage = /<[^>]+>;\s*rel="next"/.test(response.headers.link ?? '')
+    return { files: response.data, tooLarge: whole?.status === 'too-large', nextCursor: hasNextPage ? String(page + 1) : null }
+  }
+
+  async agentPullRequestFiles(
+    repo: RepoRef, detail: Pick<PullRequest, 'number' | 'baseSha' | 'headSha'>, request: PrDiffRequest,
+  ): Promise<AgentPullRequestFilePage> {
+    const page = diffPage(request.cursor)
+    return this.withClient('agent_pull_request_files', repo, async (client) => {
+      const read = await this.readDiffPage(client, repo, detail, request, page)
+      return 'patch' in read
+        ? { files: patchFiles(read.patch), partial: false, nextCursor: null }
+        : { files: listedFiles(read.files), partial: true, nextCursor: read.nextCursor }
     })
   }
 
@@ -820,8 +833,8 @@ export class GitHubProvider implements ReviewProvider {
     return this.withClient('agent_review_thread_comments', repo, client => readAgentReviewThreadComments(client, thread))
   }
 
-  async agentPullRequestNumberForHead(repo: RepoRef, head: PullRequestHead, fresh: boolean) {
-    return this.withClient('agent_pull_request_number_for_head', repo, client => readAgentPullRequestNumberForHead(client, repo, head, fresh))
+  async agentPullRequestsForHead(repo: RepoRef, head: PullRequestHead, fresh: boolean) {
+    return this.withClient('agent_pull_requests_for_head', repo, client => readAgentPullRequestsForHead(client, repo, head, fresh))
   }
 
   async agentMergePullRequest(repo: RepoRef, pr: PullRequest, method: MergeMethod, auto: boolean): Promise<PullRequest['state']> {

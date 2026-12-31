@@ -9,13 +9,13 @@ export function quotedReplyDraft(text: string): string {
 
 type QuoteSelectionListener = (text: string, sourceTabId: string) => void
 
-const browserListeners = new Set<QuoteSelectionListener>()
+const listeners = new Set<QuoteSelectionListener>()
 
-export function onBrowserQuoteSelection(listener: QuoteSelectionListener): () => void {
-  browserListeners.add(listener)
-  return () => { browserListeners.delete(listener) }
+export function onQuoteSelection(listener: QuoteSelectionListener): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
 }
 
-export function quoteBrowserSelection(text: string, sourceTabId: string): void {
-  for (const listener of browserListeners) listener(text, sourceTabId)
+export function quoteSelection(text: string, sourceTabId: string): void {
+  for (const listener of listeners) listener(text, sourceTabId)
 }

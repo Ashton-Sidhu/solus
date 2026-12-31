@@ -1,6 +1,7 @@
 <script lang="ts">
   import ContentSkeleton from "../../ui/ContentSkeleton.svelte";
-  import type { IssueAssigneeCandidate } from "@solus/contracts/task-types";
+  import { MAX_ASSIGNEE_QUERY_LENGTH } from "@solus/contracts/task-sources";
+  import { assigneeKey, type IssueAssigneeCandidate } from "@solus/contracts/task-types";
   import { Check as CheckIcon, User as UserIcon } from "@lucide/svelte";
   import * as Command from "../../ui/command";
   import { ListAvatar, personFrom } from "../../ui/list-page";
@@ -10,7 +11,7 @@
   interface Props {
     assignee?: string;
     assignees?: IssueAssigneeCandidate[];
-    onSelectMany?: (logins: string[]) => void;
+    onSelectMany?: (keys: string[]) => void;
     assigneeAvatarUrl?: string;
     candidates: IssueAssigneeCandidate[];
     loading: boolean;
@@ -19,6 +20,7 @@
     align?: "start" | "end";
     triggerClass: string;
     onOpen: () => void;
+    onSearch?: (query: string) => Promise<IssueAssigneeCandidate[]>;
     onSelect: (assignee: string | null) => void;
   }
 
@@ -34,32 +36,60 @@
     align = "end",
     triggerClass,
     onOpen,
+    onSearch,
     onSelect,
   }: Props = $props();
 
   let open = $state(false);
   let query = $state("");
+  let found = $state<IssueAssigneeCandidate[]>([]);
+  let searching = $state(false);
+  let searchError = $state<string | null>(null);
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  const assignedKeys = $derived(assignees.map(assigneeKey));
   const visibleCandidates = $derived.by(() => {
     const needle = query.trim().toLowerCase();
-    return needle
-      ? candidates.filter((candidate) => candidate.login.toLowerCase().includes(needle))
-      : candidates;
+    if (!needle) return candidates;
+    const matches = candidates.filter((candidate) => candidate.login.toLowerCase().includes(needle));
+    return [...new Map([...matches, ...found].map((person) => [assigneeKey(person), person])).values()];
   });
+  const problem = $derived(query.trim() && onSearch ? searchError : error);
+
+  function setQuery(next: string): void {
+    if (next === query) return;
+    query = next;
+    clearTimeout(searchTimer);
+    found = [];
+    searchError = null;
+    const text = next.trim().slice(0, MAX_ASSIGNEE_QUERY_LENGTH);
+    searching = !!onSearch && !!text;
+    if (searching) searchTimer = setTimeout(() => void search(next, text), 250);
+  }
+
+  async function search(typed: string, text: string): Promise<void> {
+    try {
+      const people = (await onSearch?.(text)) ?? [];
+      if (query === typed) found = people;
+    } catch (cause) {
+      if (query === typed) searchError = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      if (query === typed) searching = false;
+    }
+  }
 
   function handleOpenChange(next: boolean): void {
     open = next;
     if (next) onOpen();
-    else query = "";
+    else setQuery("");
   }
 
   function select(next: string | null): void {
     if (onSelectMany) {
-      const logins = assignees.map((person) => person.login);
-      onSelectMany(next === null ? [] : logins.includes(next) ? logins.filter((login) => login !== next) : [...logins, next]);
+      onSelectMany(next === null ? [] : assignedKeys.includes(next) ? assignedKeys.filter((key) => key !== next) : [...assignedKeys, next]);
     } else {
       open = false;
-      query = "";
-      onSelect(next);
+      setQuery("");
+      if (next === null || !assignedKeys.includes(next)) onSelect(next);
     }
   }
 </script>
@@ -87,11 +117,11 @@
     aria-label="Assign the issue"
   >
     <Command.Root shouldFilter={false}>
-      <MenuSearch bind:value={query} placeholder="Search people" />
+      <MenuSearch bind:value={() => query, setQuery} placeholder="Search people" />
       <Command.List
         class="max-h-[min(17.5rem,calc(var(--bits-popover-content-available-height,20rem)-3rem))] overflow-y-auto p-1.5"
       >
-        {#if assignee}
+        {#if assignee && !query.trim()}
           <Command.Item value="unassigned" onSelect={() => select(null)}>
             <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--wash-3)] text-muted-foreground">
               <UserIcon size={12} aria-hidden="true" />
@@ -101,29 +131,27 @@
           <div class="mx-1 my-1.5 h-px bg-(--solus-menu-hairline)"></div>
         {/if}
 
-        {#if loading}
-          <ContentSkeleton label="Loading people" />
-        {:else if error}
-          <p class="px-2.5 py-2 text-xs text-(--solus-text-tertiary)">{error}</p>
+        {#each visibleCandidates as candidate (assigneeKey(candidate))}
+          {@const key = assigneeKey(candidate)}
+          {@const current = assignedKeys.includes(key)}
+          <Command.Item value={key} onSelect={() => select(key)} data-menu-current={current ? "" : undefined}>
+            <ListAvatar person={personFrom(candidate.login, undefined, candidate.avatarUrl)} size={20} />
+            <span class="min-w-0 flex-1 truncate">{candidate.login}</span>
+            {#if current}
+              <CheckIcon size={12} class="shrink-0 text-(--solus-accent)" />
+            {/if}
+          </Command.Item>
+        {/each}
+        {#if problem}
+          <p class="px-2.5 py-2 text-xs text-(--solus-text-tertiary)">{problem}</p>
         {:else if visibleCandidates.length === 0}
-          <p class="px-2.5 py-3 text-center text-xs text-(--solus-text-tertiary)">
-            {query ? "No matching people" : "No people available"}
-          </p>
-        {:else}
-          {#each visibleCandidates as candidate (candidate.login)}
-            {@const current = onSelectMany ? assignees.some((person) => person.login === candidate.login) : candidate.login === assignee}
-            <Command.Item
-              value={candidate.login}
-              onSelect={() => select(candidate.login)}
-              data-menu-current={current ? "" : undefined}
-            >
-              <ListAvatar person={personFrom(candidate.login, undefined, candidate.avatarUrl)} size={20} />
-              <span class="min-w-0 flex-1 truncate">{candidate.login}</span>
-              {#if current}
-                <CheckIcon size={12} class="shrink-0 text-(--solus-accent)" />
-              {/if}
-            </Command.Item>
-          {/each}
+          {#if loading || searching}
+            <ContentSkeleton label="Loading people" />
+          {:else}
+            <p class="px-2.5 py-3 text-center text-xs text-(--solus-text-tertiary)">
+              {query ? "No matching people" : "No people available"}
+            </p>
+          {/if}
         {/if}
       </Command.List>
     </Command.Root>

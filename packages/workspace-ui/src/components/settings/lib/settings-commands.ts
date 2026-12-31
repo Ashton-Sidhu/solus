@@ -37,7 +37,7 @@ export function sharingAccessCommands(shell: { showSettings(tab: SettingsTab, vi
     label: 'Sharing & access',
     group: 'General',
     icon: Share2,
-    keywords: ['sharing', 'access', 'availability', 'local only', 'reachable', 'mcp', 'outside apps', 'connected apps', 'authorized clients', 'paired devices', 'pairing', 'revoke', 'pair code'],
+    keywords: ['sharing', 'access', 'shared sessions', 'guest links', 'stop sharing', 'availability', 'local only', 'reachable', 'mcp', 'outside apps', 'connected apps', 'authorized clients', 'paired devices', 'pairing', 'revoke', 'pair code'],
     run: () => shell.showSettings('sharing', 'palette'),
   }, {
     id: 'open-solus-cloud',

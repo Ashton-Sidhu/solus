@@ -6,8 +6,14 @@ export type UpdateCheckState =
   | { kind: 'idle'; reason: string | null }
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
-  | { kind: 'available'; latestVersion: string; checkedAt: number }
+  /** `checkError`: the last check failed, and `latestVersion` comes from an earlier one. */
+  | { kind: 'available'; latestVersion: string; checkedAt: number; checkError?: string }
   | { kind: 'error'; message: string; latestVersion: string | null; checkedAt: number }
+
+export function updateCheckError(check: UpdateCheckState): string | null {
+  if (check.kind === 'error') return check.message
+  return check.kind === 'available' ? check.checkError ?? null : null
+}
 
 export interface ProviderUpdateStatus {
   agent: SetupAgent

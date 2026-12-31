@@ -1,9 +1,10 @@
-function preference(key: string) {
+function preference(key: string, fallback = true) {
   function read() {
     try {
-      return globalThis.localStorage?.getItem(key) !== 'false'
+      const stored = globalThis.localStorage?.getItem(key) ?? null
+      return stored === null ? fallback : stored !== 'false'
     } catch {
-      return true
+      return fallback
     }
   }
 
@@ -28,4 +29,5 @@ export const chatPreferences = {
   fileDialog: preference('solus-chat-file-dialog'),
   selectCode: preference('solus-chat-select-code'),
   copyFile: preference('solus-chat-copy-file'),
+  foldUpdates: preference('solus-chat-fold-updates', false),
 }

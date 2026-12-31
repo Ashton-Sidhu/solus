@@ -2,7 +2,7 @@ import type { RepoRef } from '@solus/contracts/providers'
 import { GraphqlResponseError } from '@octokit/graphql'
 import { z } from 'zod'
 import { repositoryKeyOf, type PullRequestHead } from '@solus/contracts/repository-key'
-import type { AgentLinkedPullRequest, AgentPullRequestConversationInput, AgentPullRequestConversationPage, AgentPullRequestListInput, AgentPullRequestListRow, AgentPullRequestSummary, AgentReviewThread } from '../types'
+import type { AgentLinkedPullRequest, AgentPullRequestConversationInput, AgentPullRequestConversationPage, AgentPullRequestListInput, AgentPullRequestListRow, AgentPullRequestSummary, AgentReviewThread, HeadPullRequest } from '../types'
 import { agentCheckRuns, githubCheckRollupFields, type GqlChecksPullRequest } from './checks'
 import { HostBatches, pullRequestByNumber } from './host-batches'
 import { STACK_MEMBERSHIP_FIELDS, stackMembershipOf, type GqlStackMembership } from './stacks'
@@ -63,7 +63,7 @@ const summaries = new CredentialReads<AgentPullRequestSummary>()
 const checkSummaries = new CredentialReads<AgentPullRequestSummary>()
 const activities = new CredentialReads<AgentPullRequestConversationPage>()
 const listings = new CredentialReads<Awaited<ReturnType<typeof loadList>>>()
-const branchNumbers = new CredentialReads<number | undefined>()
+const headPullRequests = new CredentialReads<HeadPullRequest[]>()
 const linked = new CredentialReads<AgentLinkedPullRequest | null>()
 const linkedRows = new HostBatches<GqlStackMembership & {
   headRefName: string; baseRefName: string; headRepository: { nameWithOwner: string } | null
@@ -78,34 +78,36 @@ export function invalidateAgentPullRequestReads(repo: RepoRef): void {
   checkSummaries.invalidate(repo)
   activities.invalidate(repo)
   listings.invalidate(repo)
-  branchNumbers.invalidate(repo)
+  headPullRequests.invalidate(repo)
   linked.invalidate(repo)
 }
 
-export function readAgentPullRequestNumberForHead(client: GitHubClient, repo: RepoRef, head: PullRequestHead, fresh: boolean) {
+export function readAgentPullRequestsForHead(client: GitHubClient, repo: RepoRef, head: PullRequestHead, fresh: boolean) {
   const load = async () => {
     interface BranchRow {
       number: number
+      url: string
       state: SummaryRow['state']
+      baseRefName: string
       headRepository: { nameWithOwner: string } | null
       isCrossRepository: boolean
     }
     const answer = await client.graphql<{ repository: { pullRequests: { nodes: BranchRow[] } } | null }>(`
-      query AgentPullRequestNumberForHead($owner: String!, $repo: String!, $branch: String!) {
+      query AgentPullRequestsForHead($owner: String!, $repo: String!, $branch: String!) {
         repository(owner: $owner, name: $repo) {
           pullRequests(headRefName: $branch, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
-            nodes { number state isCrossRepository headRepository { nameWithOwner } }
+            nodes { number url state baseRefName isCrossRepository headRepository { nameWithOwner } }
           }
         }
       }`, { owner: repo.owner, repo: repo.repo, branch: head.branch })
     const scope = repositoryKeyOf(head.repository)
-    const matches = answer.repository?.pullRequests.nodes.filter(row => {
+    const matches = (answer.repository?.pullRequests.nodes ?? []).filter(row => {
       if (row.headRepository) return `${repo.host}/${row.headRepository.nameWithOwner}`.toLowerCase() === scope
       return !row.isCrossRepository && repositoryKeyOf(repo) === scope
     })
-    return (matches?.find(row => row.state === 'OPEN') ?? matches?.[0])?.number
+    return matches.map(row => ({ number: row.number, url: row.url, state: stateOf(row.state), baseRef: row.baseRefName }))
   }
-  return fresh ? load() : branchNumbers.read(client, repo, head.key, undefined, load, () => 30_000)
+  return fresh ? load() : headPullRequests.read(client, repo, head.key, undefined, load, () => 30_000)
 }
 
 export async function readAgentLinkedPullRequests(client: GitHubClient, repo: RepoRef, numbers: number[]) {
@@ -131,7 +133,7 @@ const SUMMARY_QUERY = `
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
         ${IDENTITY}
-        headRefOid baseRefOid mergeable autoMergeRequest { enabledAt }
+        headRefOid baseRefOid changedFiles mergeable autoMergeRequest { enabledAt }
         body @include(if: $body)
         baseRef @include(if: $threads) { compare(headRef: $headRef) { behindBy } }
         reviewThreads(first: 100) @include(if: $threads) { totalCount nodes { isResolved } }
@@ -150,6 +152,7 @@ interface SummaryRow extends GqlChecksPullRequest {
   headRefName: string
   baseRefName: string
   baseRefOid: string
+  changedFiles: number
   baseRef?: { compare: { behindBy: number } | null } | null
   mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN'
   autoMergeRequest: { enabledAt: string } | null
@@ -186,6 +189,7 @@ async function loadSummary(client: GitHubClient, repo: RepoRef, number: number, 
     checksIncomplete: !!rollup && rollup.contexts.totalCount > rollup.contexts.nodes.length,
     unresolvedThreads: threads?.nodes.filter(thread => !thread.isResolved).length ?? 0,
     unresolvedThreadsTruncated: !!threads && threads.totalCount > threads.nodes.length,
+    changedFiles: row.changedFiles,
     body: row.body,
   }
 }

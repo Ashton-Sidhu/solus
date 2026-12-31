@@ -264,7 +264,7 @@ export class PromptDispatch {
         provider: model.provider, reasoningEffort: model.reasoningEffort, fastMode: false,
       })
     }
-    if (input.provider === 'claude-code' && promptOrigin.via === 'session-report' && reportExchangeIds?.length) {
+    if ((input.provider === 'claude-code' || input.provider === 'antigravity') && promptOrigin.via === 'session-report' && reportExchangeIds?.length) {
       delivery = 'steer'
     }
     await this.rt.seatForTurn(actor, input.provider, exchangeIds)

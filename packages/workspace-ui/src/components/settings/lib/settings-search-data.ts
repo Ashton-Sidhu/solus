@@ -28,6 +28,11 @@ const interactions = [
     description: "Paste a local or remote file into other apps from chat or Files.",
     keywords: ["clipboard", "right-click", "download"],
   },
+  {
+    id: "foldUpdates",
+    ...settingsDefinitions["chat.fold-updates"],
+    keywords: ["collapse", "hide", "subagent", "sub-agent", "child session", "pull request", "watch", "worked for"],
+  },
 ] satisfies (SettingItem & { id: keyof typeof chatPreferences })[];
 
 export const chatInteractions = interactions.filter((item) =>
@@ -328,7 +333,7 @@ export const webhooksSearchWords = ["webhook", "hook", "github", "sender", "deli
 
 export const vaultSearchWords = ["vault", "secret", "secrets", "credential", "credentials", "password", "passwords", "token", "api key", "1password", "onepassword", "import", "csv", "keychain", "keyring"];
 
-export const sharingSearchWords = ["sharing", "access", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
+export const sharingSearchWords = ["sharing", "access", "shared sessions", "guest links", "share link", "stop sharing", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
 
 export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "cloud machine", "team access"];
 

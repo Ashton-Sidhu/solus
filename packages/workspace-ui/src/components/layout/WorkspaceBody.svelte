@@ -11,7 +11,11 @@
 
 {#if session.ui.sessionWorkspace}
   {#key session.ui.sessionWorkspace}
-    <SessionWorkspaceDialog target={session.ui.sessionWorkspace} onClose={() => session.ui.sessionWorkspace = null} />
+    {@const target = session.ui.sessionWorkspace}
+    <SessionWorkspaceDialog {target} onClose={() => {
+      session.ui.sessionWorkspace = null;
+      requestInputFocus({ tabId: session.tabIdForHostSession(target.sessionId, target.serverId) ?? undefined });
+    }} />
   {/key}
 {/if}
 

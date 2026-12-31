@@ -56,6 +56,8 @@ export interface ActiveTurn {
   prompt: AcpPrompt
   steers: AcpSteerOrder
   releasedCommands: Set<string>
+  /** Commands from an earlier turn that this turn waits for again. */
+  rewaitedCommands: Set<string>
 }
 
 export interface LiveSession {

@@ -62,6 +62,15 @@ export function changeModelPreference(instance: ProviderInstance, modelId: strin
   return { ...instance, modelOrder: order }
 }
 
+export function setModelsHidden(instance: ProviderInstance, modelIds: readonly string[], isHidden: boolean): ProviderInstance {
+  const hidden = new Set(instance.hiddenModels)
+  for (const id of modelIds) {
+    if (isHidden) hidden.add(id)
+    else hidden.delete(id)
+  }
+  return { ...instance, hiddenModels: [...hidden] }
+}
+
 export function modelNeighbor(modelProfiles: Record<string, ModelProfile>, order: readonly string[], modelId: string, direction: 'up' | 'down'): number {
   const group = (id: string) => modelProfiles[id]?.isLegacy === true
   const own = group(modelId)

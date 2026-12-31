@@ -23,6 +23,7 @@ import {
 import { ThreadArrangementHost } from "./features/threads/ThreadArrangementSheet";
 import * as Dialog from "./components/ui/Dialog";
 import { ConnectDeviceApprovalCoordinator } from "./features/connection/ConnectDeviceApprovalCoordinator";
+import { NewHostNotice } from "./features/connection/NewHostNotice";
 import {
   presentPendingIncomingShare,
   pruneIncomingShareImports,
@@ -277,6 +278,7 @@ function AppContent() {
                 <ConnectDeviceApprovalCoordinator />
                 <AppSignInCoordinator />
                 <ThreadArrangementHost />
+                <NewHostNotice />
               </NativeLayoutMetricsProvider>
             </GlobalVoiceInputControl>
             <OverlayPortalHost />

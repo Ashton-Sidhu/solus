@@ -5,10 +5,13 @@
     RefreshCw as RotateIcon,
     ShieldAlert as ShieldAlertIcon,
   } from "@lucide/svelte";
+  import { serversStore } from "../../contexts";
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { webhooksStore } from "../../contexts/webhooks/webhooks.store.svelte";
   import { toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
-  import SettingsSelect from "../settings/SettingsSelect.svelte";
+  import HostCombobox from "../servers/HostCombobox.svelte";
+  import { hostOptionForId } from "../servers/lib/host-options";
   import WebhookEditor from "./WebhookEditor.svelte";
   import WebhookDeliveries from "./WebhookDeliveries.svelte";
   import WebhookDryRun from "./WebhookDryRun.svelte";
@@ -169,11 +172,13 @@
       {#if target.kind === "new" && connectedHosts.length > 1 && serverId}
         <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
           on
-          <SettingsSelect
+          <HostCombobox
             compact
-            ariaLabel="Host"
-            options={connectedHosts.map((host) => ({ value: host.serverId, label: host.label }))}
-            value={serverId}
+            label="Host"
+            align="start"
+            options={hostDisplay.rows(connectedHosts, (host) => host.serverId).map((host) => hostOptionForId(host.serverId, host.label, serversStore))}
+            selected={[serverId]}
+            canPin
             onSelect={(next) => (chosenServerId = next)}
           />
         </span>

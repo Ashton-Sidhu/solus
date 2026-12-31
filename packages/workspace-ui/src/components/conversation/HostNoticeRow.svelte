@@ -6,6 +6,7 @@
   import ActivityRow from "./ActivityRow.svelte";
   import { getTranscriptDisclosure } from "./lib/transcript-disclosure.svelte";
   import { markdownSanitizeUrl } from "../../lib/markdownSanitize";
+  import { sessionUrlExtensions } from "./lib/markdown-extensions";
   import MarkdownLink from "./MarkdownLink.svelte";
   import MarkdownText from "./MarkdownText.svelte";
   import CodeSpan from "../ui/CodeSpan.svelte";
@@ -48,7 +49,7 @@
       {@render detail()}
     {:else}
       <div class="prose prose-user">
-        <SvelteMarkdown source={message.content} renderers={markdownRenderers} sanitizeUrl={markdownSanitizeUrl} />
+        <SvelteMarkdown source={message.content} renderers={markdownRenderers} extensions={sessionUrlExtensions(message.content)} sanitizeUrl={markdownSanitizeUrl} />
       </div>
     {/if}
   </div>

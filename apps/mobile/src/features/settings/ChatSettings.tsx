@@ -1,5 +1,5 @@
 import { useDevicePreference } from "@solus-mobile/app/use-device-preference";
-import { resizeImageAttachmentsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
+import { foldUpdatesPreference, resizeImageAttachmentsPreference } from "@solus-mobile/features/preferences/device-preference-fields";
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import { useListened } from "@solus-mobile/app/app-context";
 import { solus as app } from "../../runtime";
@@ -14,6 +14,7 @@ import {
 
 export function SolusChatSections() {
   const resizeImages = useDevicePreference(app.devicePreferences, resizeImageAttachmentsPreference) ?? true;
+  const foldsUpdates = useDevicePreference(app.devicePreferences, foldUpdatesPreference) ?? false;
   const settings = useListened(app.personal.changes, app.personal.current);
   return (
     <>
@@ -61,6 +62,12 @@ export function SolusChatSections() {
           subtitle={settingsDefinitions["chat.open-at-last-message"].description}
           value={settings.openAtLastMessage}
           onValueChange={(value) => app.personal.set({ openAtLastMessage: value })}
+        />
+        <SettingsSwitchRow
+          label={settingsDefinitions["chat.fold-updates"].label}
+          subtitle={settingsDefinitions["chat.fold-updates"].description}
+          value={foldsUpdates}
+          onValueChange={(value) => app.devicePreferences.set(foldUpdatesPreference, value)}
         />
         <SettingsSwitchRow
           label={settingsDefinitions["chat.turn-diff-summary"].label}

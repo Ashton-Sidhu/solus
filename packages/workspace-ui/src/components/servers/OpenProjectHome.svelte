@@ -1,12 +1,13 @@
 <script lang="ts">
   import Icon from "@iconify/svelte";
-  import { Check as CheckIcon, CornerDownLeft as ReturnIcon, Folder as FolderIcon, FolderPlus as FolderPlusIcon, Link2 as LinkIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
+  import { Check as CheckIcon, CornerDownLeft as ReturnIcon, Folder as FolderIcon, FolderPlus as FolderPlusIcon, LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { repositoryFromUrl } from "../../contexts/projects/project-drafts";
   import { abbreviateHome } from "../../lib/paths";
   import { relativeTime } from "../../lib/relative-time";
   import type { NewProjectState } from "../projects/lib/new-project.svelte";
   import { Button } from "../ui/button";
   import { MiddleTruncate } from "../ui/middle-truncate";
+  import CloneRepositoryPreview from "./CloneRepositoryPreview.svelte";
   import type { HomeRow } from "./lib/open-project-home";
   import type { OpenProjectStore } from "./open-project.store.svelte";
 
@@ -79,7 +80,7 @@
       aria-selected={project ? choice.isChosen : selected}
       aria-disabled={choice.holder !== null}
       tabindex={-1}
-      class="flex h-9 w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-left text-[0.8125rem] pointer-coarse:h-11
+      class="flex w-full items-center gap-3 overflow-hidden rounded-lg px-3 text-left text-[0.8125rem] {row.kind === 'repository' && row.origin === 'url' ? 'py-2' : 'h-9 pointer-coarse:h-11'}
         [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
         {selected ? 'bg-[var(--wash-3)]' : 'hover:bg-[var(--wash-1)]'} {choice.holder ? 'text-muted-foreground' : ''}"
       onmousedown={(event) => event.preventDefault()}
@@ -97,25 +98,24 @@
       {:else if row.kind === "repository"}
         {@const repository = row.repository}
         {#if row.origin === "url"}
-          <LinkIcon size={16} class="shrink-0 text-primary" />
-          <span class="min-w-0 flex-1 truncate">{repository.name}</span>
+          <CloneRepositoryPreview {store} {repository} compact />
         {:else}
           <Icon icon="simple-icons:github" width={16} class="shrink-0 text-muted-foreground" />
           <span class="min-w-0 flex-1 truncate"><span class="text-muted-foreground">{repository.owner}/</span>{repository.name}</span>
         {/if}
-        <span class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">
-          {#if choice.holder}
-            In {choice.holder}
-          {:else if choice.isChosen && !repository.folderPath}
-            Clones to {abbreviateHome(store.inProjectsRoot(repository.name))}
-          {:else if repository.folderPath}
-            {abbreviateHome(repository.folderPath)}
-          {:else if row.origin === "url"}
-            {repository.owner}
-          {:else if repository.updatedAt}
-            {relativeTime(Date.parse(repository.updatedAt))}
-          {/if}
-        </span>
+        {#if row.origin !== "url" || choice.holder || choice.isChosen}
+          <span class="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">
+            {#if choice.holder}
+              In {choice.holder}
+            {:else if choice.isChosen && !repository.folderPath}
+              Clones to {abbreviateHome(store.inProjectsRoot(repository.name))}
+            {:else if repository.folderPath}
+              {abbreviateHome(repository.folderPath)}
+            {:else if repository.updatedAt}
+              {relativeTime(Date.parse(repository.updatedAt))}
+            {/if}
+          </span>
+        {/if}
       {:else if row.kind === "new-folder"}
         <FolderPlusIcon size={16} class="shrink-0 text-primary" />
         <span class="min-w-0 flex-1 truncate">New folder “{row.name}”</span>

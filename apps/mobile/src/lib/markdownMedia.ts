@@ -26,10 +26,19 @@ const DOCUMENT_MIME_TYPES: Readonly<Record<string, string>> = {
   ".tsv": "text/tab-separated-values",
   ".doc": "application/msword",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".docm": "application/vnd.ms-word.document.macroenabled.12",
+  ".dotx": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xlsm": "application/vnd.ms-excel.sheet.macroenabled.12",
+  ".xltx": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
   ".ppt": "application/vnd.ms-powerpoint",
   ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".pptm": "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+  ".ppsx": "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+  ".potx": "application/vnd.openxmlformats-officedocument.presentationml.template",
+  ".ppsm": "application/vnd.ms-powerpoint.slideshow.macroenabled.12",
+  ".potm": "application/vnd.ms-powerpoint.template.macroenabled.12",
 };
 
 export function resolveMarkdownMediaPreview(

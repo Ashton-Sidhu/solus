@@ -24,6 +24,10 @@ export function sameTarget(left: ProjectMcpServer, right: ProjectMcpServer): boo
   return serverTarget(left).replace(/\/+$/, '') === serverTarget(right).replace(/\/+$/, '')
 }
 
+export function isSameAddressOrigin(left: string, right: string): boolean {
+  return URL.canParse(left) && URL.canParse(right) && new URL(left).origin === new URL(right).origin
+}
+
 export function servesProject(integration: Integration, server: ProjectMcpServer): boolean {
   if (integration.folderKey !== undefined || integration.projectId !== undefined) return false
   const own = projectServerOf(integration)

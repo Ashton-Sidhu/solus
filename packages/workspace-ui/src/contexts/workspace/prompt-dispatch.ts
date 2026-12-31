@@ -178,6 +178,7 @@ export class PromptDispatch {
           prompt: options.prompt,
           displayPrompt: options.displayPrompt,
           delivery: options.delivery,
+          goalObjective: options.goalObjective,
           imageAttachments: options.imageAttachments,
           imageAttachmentRefs: options.imageAttachmentRefs,
           fileAttachmentRefs: options.fileAttachmentRefs,
@@ -258,6 +259,7 @@ export class PromptDispatch {
       displayPrompt: record.payload.displayPrompt || record.text,
       clientPromptId: record.clientPromptId,
       delivery: record.payload.delivery === 'steer' ? 'steer' : 'queue',
+      goalObjective: record.payload.goalObjective,
       imageAttachments: record.payload.imageAttachments,
       imageAttachmentRefs: record.payload.imageAttachmentRefs,
       fileAttachmentRefs: record.payload.fileAttachmentRefs,
@@ -521,7 +523,7 @@ export class PromptDispatch {
     }
 
     const promptTaskId = ownedTaskId(this.workspace.issuesStore, session)
-    const goalObjective = isFirstMessage ? session.pendingGoalObjective ?? undefined : undefined
+    const goalObjective = session.pendingGoalObjective ?? undefined
     const send = () => {
       const fullPrompt = this.workspace.promptComposer.compose(prompt, sent, session)
       const runServerId = serverConnections.resolveId(runHost(session.run))
@@ -737,7 +739,7 @@ export class PromptDispatch {
     session.terminalFailure = null
 
     const retry = this.sendContext(tabId)
-      .then((ctx) => this.workspace.apiFor(tabId).retry(ctx, { prompt: lastUserMsg?.content ?? '' }))
+      .then((ctx) => this.workspace.apiFor(tabId).retry(ctx, { prompt: lastUserMsg?.content ?? '', goalObjective: session.pendingGoalObjective ?? undefined }))
 
     retry.catch((err: Error) => {
       this.workspace.eventReducer.handleError(session.id, { message: err.message, stderrTail: [], exitCode: null, elapsedMs: 0, toolCallCount: 0 })

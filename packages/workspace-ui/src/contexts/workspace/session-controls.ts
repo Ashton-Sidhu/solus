@@ -18,7 +18,6 @@ type SessionControlsWorkspace = Pick<WorkspaceContext,
   | 'ctxFor'
   | 'dispatch'
   | 'eventReducer'
-  | 'goalSync'
   | 'sessionFor'
   | 'tabs'
 >
@@ -145,7 +144,6 @@ export class SessionControls {
   }
 
   interruptSession(sessionId: string, opts: { notice?: boolean } = {}): void {
-    if (opts.notice !== false) this.workspace.goalSync.pauseForInterrupt(sessionId)
     this.workspace.eventReducer.interruptSession(sessionId, opts)
     track('session_interrupted', {})
   }

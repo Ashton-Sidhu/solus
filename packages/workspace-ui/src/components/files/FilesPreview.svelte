@@ -5,6 +5,7 @@
   import FilesPaneSkeleton from "./FilesPaneSkeleton.svelte";
   import HtmlFilePreview from "./HtmlFilePreview.svelte";
   import NotebookFilePreview from "./NotebookFilePreview.svelte";
+  import TableFilePreview from "./TableFilePreview.svelte";
   import LargeMarkdownFilePreview from "./LargeMarkdownFilePreview.svelte";
   import LargeTextFilePreview from "./LargeTextFilePreview.svelte";
   import MarkdownFileSurface from "./MarkdownFileSurface.svelte";
@@ -79,7 +80,7 @@
   }
 </script>
 
-<section data-file-editor-pane class="flex h-full min-h-0 min-w-0 flex-col">
+<section data-file-editor-pane class="bg-background flex h-full min-h-0 min-w-0 flex-col">
   {#if showSkeleton}
     <FilesPaneSkeleton variant="editor" />
   {:else if fileLoading}
@@ -129,6 +130,8 @@
     {:else}
       {#if showsRenderedPreview && renderedKind === "notebook"}
         <NotebookFilePreview contents={renderedContents} title={selectedPath} />
+      {:else if showsRenderedPreview && renderedKind === "table"}
+        <TableFilePreview contents={renderedContents} title={selectedPath} positionKey={selectedPositionKey} />
       {:else if showsRenderedPreview}
         <HtmlFilePreview contents={renderedContents} title={selectedPath} />
       {/if}

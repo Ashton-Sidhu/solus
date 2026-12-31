@@ -40,12 +40,9 @@ export interface PersonSettingsAccount {
 }
 
 const copies = new Map<string, Copy>()
-const syncSwitches = new Map<string, boolean>()
 const writes = new Map<string, Promise<void>>()
 let account: PersonSettingsAccount | null = null
 
-
-const syncSwitchSchema = z.object({ syncSettings: z.boolean() })
 
 const patchSchema = z.object({
   set: sentPersonalSettingsSchema.default({}),
@@ -62,23 +59,10 @@ export function usePersonSettingsAccount(next: PersonSettingsAccount | null): vo
 
 export async function loadPersonSettings(): Promise<void> {
   copies.clear()
-  syncSwitches.clear()
-  for (const row of await listPersonalDocuments(SCOPE, 'settings-sync')) {
-    syncSwitches.set(row.personKey, readSyncSwitch(row.content))
-  }
   for (const row of await listPersonalDocuments(SCOPE, 'settings')) {
     const { settings, ignored } = knownPersonalSettings(parseContent(row.content))
     if (ignored.length) log.info('person_settings_stored_keys_ignored', { keys: ignored })
     copies.set(row.personKey, { settings, accountVersion: row.accountVersion, updatedAt: row.updatedAt })
-  }
-}
-
-function readSyncSwitch(content: string): boolean {
-  try {
-    const parsed = syncSwitchSchema.safeParse(JSON.parse(content))
-    return parsed.success ? parsed.data.syncSettings : true
-  } catch {
-    return true
   }
 }
 
@@ -105,7 +89,6 @@ function snapshotOf(personKey: string): HostPersonalSettings {
     followsAccount: account?.userFor(personKey) != null,
     accountVersion: copy?.accountVersion ?? null,
     updatedAt: copy?.updatedAt ?? null,
-    syncSettings: syncSwitches.get(personKey) ?? true,
   }
 }
 
@@ -144,21 +127,6 @@ export async function patchActingPersonalSettings(sent: PersonalSettingsPatch | 
   await store(personKey, { settings, accountVersion: null, updatedAt: Date.now() })
   if (ignored.length) log.info('person_settings_keys_ignored', { keys: [...new Set(ignored)].sort(), source: 'client' })
   return { settings: snapshotOf(personKey), ignored: [...new Set(ignored)].sort() }
-}
-
-export async function setActingSettingsSync(sent: boolean | undefined): Promise<HostPersonalSettings> {
-  const personKey = actingPersonKey()
-  const syncSettings = z.boolean().parse(sent)
-  syncSwitches.set(personKey, syncSettings)
-  await writePersonalDocument(SCOPE, {
-    personKey,
-    kind: 'settings-sync',
-    content: JSON.stringify({ syncSettings }),
-    accountVersion: null,
-    updatedAt: Date.now(),
-  })
-  log.info('person_settings_sync_changed', { syncSettings })
-  return snapshotOf(personKey)
 }
 
 export async function pullActingPersonalSettings(): Promise<HostPersonalSettings> {

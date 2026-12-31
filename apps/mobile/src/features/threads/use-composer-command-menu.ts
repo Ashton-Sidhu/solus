@@ -1,4 +1,5 @@
 import type { AgentId } from "@solus/contracts/types";
+import { fileNameQuery, isProseQuery, nameSearchFilter } from "@solus/client-core/composer-name-search";
 import { mcpListPlace } from "@solus/client-core/mcp-scope";
 import { skillCommandLine, type IntegrationSkill } from "@solus/contracts/integrations/skills";
 import { projectFolderMarkdown } from "@solus/contracts/project-folder-reference";
@@ -22,7 +23,7 @@ import {
   type ComposerTrigger,
 } from "@solus-mobile/lib/shared/composerTrigger";
 import { msg, useGT, useMessages } from "gt-react-native";
-import { useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerEditorHandle, ComposerEditorSelection } from "../../components/ComposerEditor";
@@ -51,9 +52,30 @@ import { useComposerPathSearch } from "./composer-path-search";
 const NO_ROWS: readonly SessionRow[] = [];
 const USAGE_LIMITS_COMMAND = "usage-limits";
 
-export function detectComposerMenuTrigger(text: string, cursor: number) {
-  const trigger = detectComposerTrigger(text, cursor);
+interface ShownTrigger {
+  readonly text: string;
+  readonly trigger: ComposerTrigger;
+}
+
+/**
+ * The trigger at the caret. An `@` search that is already open stays open across spaces.
+ * An older `@` in the prose never opens again.
+ */
+export function detectComposerMenuTrigger(text: string, caret: number, shown?: ShownTrigger) {
+  const open = shown?.trigger.kind === "path" ? shown : undefined;
+  // React Native reports the text before the caret. Until then, an edit at the open search moves the caret with it.
+  const after = open?.text.slice(open.trigger.rangeEnd);
+  const cursor =
+    after !== undefined && text !== open?.text && text.endsWith(after) ? text.length - after.length : caret;
+  const trigger = detectComposerTrigger(text, cursor) ?? (open ? continuedSearch(text, cursor, open) : null);
   return trigger && !isInsideMarkdownCode(text, cursor) ? trigger : null;
+}
+
+function continuedSearch(text: string, cursor: number, { text: before, trigger }: ShownTrigger): ComposerTrigger | null {
+  const { rangeStart } = trigger;
+  if (cursor <= rangeStart || !text.startsWith(before.slice(0, rangeStart + 1))) return null;
+  const query = text.slice(rangeStart + 1, cursor);
+  return /^\s|[\n\r]/.test(query) ? null : { kind: "path", query, rangeStart, rangeEnd: cursor };
 }
 
 const PULL_REQUEST_STATE_LABELS = {
@@ -120,23 +142,26 @@ export function resolveComposerCommandSelection(input: {
 
 export type ComposerCommandMenuInput = Parameters<typeof useComposerCommandMenu>[0];
 
-const shownTriggers = new Map<string, ComposerTrigger>();
+const shownTriggers = new Map<string, ShownTrigger>();
 
-function shownTrigger(ownerKey: string, trigger: ComposerTrigger | null): ComposerTrigger | null {
+function shownTrigger(ownerKey: string, text: string, caret: { start: number; end: number }): ComposerTrigger | null {
+  const previous = shownTriggers.get(ownerKey);
+  const trigger = caret.start === caret.end ? detectComposerMenuTrigger(text, caret.end, previous) : null;
   if (trigger === null) {
     shownTriggers.delete(ownerKey);
     return null;
   }
-  const shown = shownTriggers.get(ownerKey);
+  const shown = previous?.trigger;
   if (
     shown?.kind === trigger.kind &&
     shown.query === trigger.query &&
     shown.rangeStart === trigger.rangeStart &&
     shown.rangeEnd === trigger.rangeEnd
   ) {
+    if (previous?.text !== text) shownTriggers.set(ownerKey, { text, trigger: shown });
     return shown;
   }
-  shownTriggers.set(ownerKey, trigger);
+  shownTriggers.set(ownerKey, { text, trigger });
   return trigger;
 }
 
@@ -205,9 +230,7 @@ export function useComposerCommandMenu({
   const messages = useMessages();
   const [now] = useState(() => Date.now());
   const trigger = useComposerDraftCaret(enabled ? ownerKey : null, (text, caret) =>
-    ownerKey === null
-      ? null
-      : shownTrigger(ownerKey, caret.start === caret.end ? detectComposerMenuTrigger(text, caret.end) : null),
+    ownerKey === null ? null : shownTrigger(ownerKey, text, caret),
   );
   const mentions = trigger?.kind === "path";
   const sessionRows = useListened(solus.sessionList.changes, () =>
@@ -288,6 +311,7 @@ export function useComposerCommandMenu({
     }
 
     if (trigger.kind === "path") {
+      const files = nameSearchFilter(fileNameQuery(trigger.query));
       return [
         ...matchSessionItems({
           rows: sessionRows,
@@ -301,7 +325,7 @@ export function useComposerCommandMenu({
           repositories,
           query: trigger.query,
         }),
-        ...pathSearch.entries.map((entry) => {
+        ...pathSearch.entries.filter((entry) => files(entry.label ?? entry.path, entry.path)).map((entry) => {
           const parts = (entry.label ?? entry.path).normalize("NFC").split("/");
           return {
             id: `path:${entry.path}`,
@@ -317,6 +341,15 @@ export function useComposerCommandMenu({
 
     return [];
   })();
+
+  const lastFound = useRef("");
+  const hasItems = items.length > 0;
+  const isSearching = pathSearch.isPending;
+  useEffect(() => {
+    if (ownerKey === null || trigger?.kind !== "path") return;
+    if (hasItems) lastFound.current = trigger.query;
+    else if (!isSearching && isProseQuery(trigger.query, lastFound.current)) shownTriggers.delete(ownerKey);
+  }, [ownerKey, trigger, hasItems, isSearching]);
 
   if (trigger?.kind === "skill-text") {
     return {

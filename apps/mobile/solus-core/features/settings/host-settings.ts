@@ -19,7 +19,7 @@ export class HostSettings {
 
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
-    private readonly onWritten: (hostId: string, patch: HostConfigPatch) => void = () => {},
+    private readonly onWritten: (hostId: string, before: HostConfig, after: HostConfig) => void = () => {},
   ) {}
 
   stateOf = (hostId: string): HostSettingsState => this.states.get(hostId) ?? IDLE
@@ -51,7 +51,7 @@ export class HostSettings {
       const snapshot = await connection.api.configUpdate(patch)
       if (this.connectionFor(hostId) !== connection) return
       this.set(hostId, { kind: 'loaded', settings: snapshot.config, worktreeCleanupUnavailable: snapshot.worktreeCleanupUnavailable })
-      this.onWritten(hostId, patch)
+      this.onWritten(hostId, current.settings, snapshot.config)
     } catch (error) {
       await this.load(hostId)
       throw error

@@ -9,6 +9,8 @@
   import { requestInputFocus } from '../../lib/inputFocus';
   import { useScope } from '../../lib/keybindings/use-keybinding.svelte';
   import { Button } from '../ui/button';
+  import HostCombobox from '../servers/HostCombobox.svelte';
+  import { hostOptionOf } from '../servers/lib/host-options';
 
   let { preferredHostId, onClose }: { preferredHostId: string; onClose: () => void } = $props();
   let hostId = $state('');
@@ -28,6 +30,10 @@
     hostSettingsStore.configFor(host.id)?.previewTunnelEnabled !== false
   ));
   const selectedHostId = $derived(hostId || eligibleHosts.find((host) => host.id === preferredHostId)?.id || eligibleHosts[0]?.id || '');
+  const hostOptions = $derived(hostDisplay.rows(remoteHosts, (host) => host.id).map((host) => ({
+    ...hostOptionOf(host, serversStore),
+    disabled: !eligibleHosts.includes(host),
+  })));
   const canStart = $derived(eligibleHosts.some((host) => host.id === selectedHostId));
   const discovered = $derived(runningServers.stores.flatMap((store) => store.servers.flatMap((server) =>
     server.endpoints.flatMap((endpoint) => {
@@ -85,19 +91,19 @@
       {#if remoteHosts.length}
         <form class="flex flex-col gap-3" onsubmit={start}>
           <div class="flex flex-wrap items-end gap-2">
-            <label class="flex min-w-32 flex-1 flex-col gap-1">
-              <span>Host</span>
-              <select value={selectedHostId} onchange={(event) => { hostId = event.currentTarget.value; }} disabled={busy} class="h-8 rounded-md border border-(--solus-tool-border) bg-(--solus-container-bg) px-2">
-                {#if !selectedHostId}
-                  <option value="" disabled>Select a host</option>
-                {:else if hostDisplay.has("hidden", selectedHostId)}
-                  <option value={selectedHostId} hidden>{serversStore.hostFor(selectedHostId)?.label ?? selectedHostId}</option>
-                {/if}
-                {#each hostDisplay.rows(remoteHosts, (host) => host.id) as host (host.id)}
-                  <option value={host.id} disabled={!eligibleHosts.includes(host)}>{host.label}</option>
-                {/each}
-              </select>
-            </label>
+            <div class="flex min-w-32 flex-1 flex-col gap-1">
+              <span aria-hidden="true">Host</span>
+              <HostCombobox
+                label="Host"
+                align="start"
+                options={hostOptions}
+                selected={selectedHostId ? [selectedHostId] : []}
+                placeholder={selectedHostId ? hostName(selectedHostId) : "Select a host"}
+                canPin
+                disabled={busy}
+                onSelect={(id) => (hostId = id)}
+              />
+            </div>
             <label class="flex w-24 flex-col gap-1">
               <span>Remote port</span>
               <input bind:this={portEl} bind:value={port} type="number" min="1" max="65535" step="1" required placeholder="5432" disabled={busy} class="h-8 rounded-md border border-(--solus-tool-border) bg-(--solus-container-bg) px-2 tabular-nums" />

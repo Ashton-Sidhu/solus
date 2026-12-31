@@ -19,6 +19,8 @@ import { isMac } from "@solus/workspace-ui/lib/keybindings/match";
 import { requestInputFocus } from "@solus/workspace-ui/lib/inputFocus";
 import { copyPaneTarget } from "@solus/workspace-ui/components/layout/lib/copy-pane-target";
 import { activeSurface } from "@solus/workspace-ui/contexts/workspace/routing/location";
+import { installThemeShortcuts } from "@solus/workspace-ui/components/settings/lib/theme-commands";
+import { installBrowserShortcuts } from "@solus/workspace-ui/components/browser/lib/page-shortcuts";
 import { requestPrReview } from "@solus/workspace-ui/components/pr-review/lib/review-pr-palette.svelte";
 import { openChatDraft } from "@solus/workspace-ui/contexts/workspace/new-chat";
 
@@ -81,7 +83,7 @@ export function installDesktopKeybindings(
     startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "local" });
   });
   useKeybinding("global.select-project", () => {
-    startOpenProject({ tabId: session.focusedSourceId ?? undefined });
+    startOpenProject({ tabId: session.focusedSourceId ?? undefined, source: "palette" });
   });
   useKeybinding("global.new-session", () => {
     session.drafts.openSessionDraft({ freshTask: true, via: "keybinding" });
@@ -270,26 +272,33 @@ export function installDesktopKeybindings(
       },
     },
   );
+  installBrowserShortcuts(session);
+  installThemeShortcuts(session);
   const zoomAvailable = localApi.setZoomFactor !== undefined;
   const showZoomToast = () => {
     toasts.info(`Zoom ${Math.round(settings.zoomFactor * 100)}%`, {
       id: "ui-zoom",
     });
   };
+  const zoomIn = () => {
+    settings.zoomIn();
+    showZoomToast();
+  };
+  const zoomOut = () => {
+    settings.zoomOut();
+    showZoomToast();
+  };
+  $effect(() =>
+    window.solusNative?.onZoomRequest((direction) => (direction === "in" ? zoomIn() : zoomOut())),
+  );
   useKeybinding(
     "global.zoom-in",
-    () => {
-      settings.zoomIn();
-      showZoomToast();
-    },
+    zoomIn,
     { enabled: () => zoomAvailable },
   );
   useKeybinding(
     "global.zoom-out",
-    () => {
-      settings.zoomOut();
-      showZoomToast();
-    },
+    zoomOut,
     { enabled: () => zoomAvailable },
   );
   useKeybinding(

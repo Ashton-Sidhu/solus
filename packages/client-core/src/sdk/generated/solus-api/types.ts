@@ -1501,6 +1501,15 @@ export const sessionExecutionLastTurnOutcomeEnum = {
 
 export type SessionExecutionLastTurnOutcomeEnumKey = (typeof sessionExecutionLastTurnOutcomeEnum)[keyof typeof sessionExecutionLastTurnOutcomeEnum]
 
+export const sessionExecutionLastTurnFailureClassEnum = {
+  auth: 'auth',
+  structured_output: 'structured_output',
+  provider_error: 'provider_error',
+  run_error: 'run_error',
+} as const;
+
+export type SessionExecutionLastTurnFailureClassEnumKey = (typeof sessionExecutionLastTurnFailureClassEnum)[keyof typeof sessionExecutionLastTurnFailureClassEnum]
+
 export const sessionExecutionDelegatedRequestEnum = {
   question: 'question',
   permission: 'permission',
@@ -1543,6 +1552,16 @@ export type SessionExecution = {
      * Format: `date-time`
      */
     endedAt: string;
+    failure?: {
+      /**
+       * @description `provider_error` is any other failure that the provider reported. `run_error` is a run that broke without a report from the provider.
+       */
+      class: SessionExecutionLastTurnFailureClassEnumKey;
+      /**
+       * @description The code that the provider gave, unchanged.
+       */
+      code?: string;
+    };
   } | null;
   hasPendingQuestion?: true;
   needsUserAction?: true;
@@ -5420,6 +5439,13 @@ export type AdmitSessionTurnPath = {
   sessionId: Id;
 }
 
+export type AdmitSessionTurnQuery = {
+  /**
+   * @description The turn reports the end of a pull request, so that pull request can still settle the session after the turn.
+   */
+  wake?: 'pull-request-ended';
+}
+
 export type AdmitSessionTurnHeaders = {
   /**
    * @description The id of the organization that the request works in. Send it when the access token has more than one organization.
@@ -5500,7 +5526,7 @@ export type AdmitSessionTurnStatus503Headers = AdmitSessionTurnStatus429Headers
 export type AdmitSessionTurnOptions = {
   body?: never;
   path: AdmitSessionTurnPath;
-  query?: never;
+  query?: AdmitSessionTurnQuery;
   headers?: AdmitSessionTurnHeaders;
 }
 

@@ -43,6 +43,7 @@ import { Projects } from '../features/projects/projects'
 import { NativeDevices } from '../features/devices/native-devices'
 import { NativeBrowser } from '../features/browser/native-browser'
 import { HostAccess } from '../features/settings/host-access'
+import { HostAvailabilityChanges } from '../features/hosts/host-availability-changes'
 import { PairApprovals } from '../features/settings/pair-approvals'
 import { AppSignIns } from '../features/settings/app-sign-in'
 import { continuedKey } from '../features/conversation/lib/session-continuation'
@@ -51,7 +52,8 @@ import { DevicePreferences } from '../features/preferences/device-preferences'
 import { PersonalSettingsStore } from '../features/settings/personal-settings'
 import { answerAgentPersonalRequests } from '@solus/client-core/agent-personal-requests'
 import { followPersonalDocumentHosts } from '../features/settings/personal-document-hosts'
-import { SettingsSync } from '../features/settings/settings-sync'
+import { ApplySettings } from '../features/settings/apply-settings'
+import { NewHostSettings } from '../features/settings/new-host-settings'
 import { AgentProfileLocalStore } from '../features/settings/agent-profile-local'
 import { AccountSync, timerClock, type ReachableHost } from '../features/account/account-sync'
 import { PullRequestDirectory } from '../features/prs/pull-request-directory'
@@ -179,8 +181,10 @@ export class SolusApp {
   readonly agentProfile: AgentProfileLocalStore
   readonly accountSync: AccountSync
   readonly hostSettings: HostSettings
-  readonly settingsSync: SettingsSync
+  readonly applySettings: ApplySettings
+  readonly newHostSettings: NewHostSettings
   readonly hostAccess: HostAccess
+  readonly hostAvailability: HostAvailabilityChanges
   readonly hostReach: HostReach
   readonly pairApprovals: PairApprovals
   readonly appSignIns: AppSignIns
@@ -343,16 +347,8 @@ export class SolusApp {
       clock: timerClock,
     }, () => this.reachableHosts())
     this.account.changes.subscribe(() => this.followAccount())
-    this.settingsSync = new SettingsSync({
-      hostIds: () => this.registry.hosts().map((host) => host.id),
-      readyConnections: () => this.connections.readyConnections(),
-      connectionChanges: this.connections.changes,
-      mayWriteHostConfig: (hostId) => this.connections.may(hostId, 'host.admin'),
-      isSignedIn: () => this.personal.isSignedIn,
-      homeHostId: () => this.registry.hosts()[0]?.id ?? null,
-      storage,
-    })
-    this.accountSync.settingsCopyChanges.subscribe(() => this.settingsSync.refresh())
+    this.applySettings = new ApplySettings({ registry: this.registry, connections: this.connections, personal: this.personal, devicePreferences: this.devicePreferences })
+    this.newHostSettings = new NewHostSettings({ connections: this.connections, personal: this.personal })
     followPersonalDocumentHosts({
       personal: this.personal,
       agentProfile: this.agentProfile,
@@ -361,12 +357,17 @@ export class SolusApp {
       defaultHostId: () => this.registry.hosts()[0]?.id ?? null,
       settingsCopyChanges: this.accountSync.settingsCopyChanges,
       storage,
-      onPersonalChange: (fromHostId, change) => this.settingsSync.personalChanged(fromHostId, change),
+      onPersonalChange: (hostId, before) => this.applySettings.recordPersonal(hostId, before),
     })
-    this.hostSettings = new HostSettings((hostId) => this.connections.connection(hostId), (hostId, patch) => this.settingsSync.hostConfigChanged(hostId, patch))
+    this.hostSettings = new HostSettings((hostId) => this.connections.connection(hostId), (hostId, before, after) => this.applySettings.recordHost(hostId, before, after))
     this.devices = new NativeDevices((hostId) => this.connections.connection(hostId))
     this.browser = new NativeBrowser((hostId) => this.connections.connection(hostId), platform.attachmentIo?.uploadFile ?? null)
     this.hostAccess = new HostAccess(this.connections.existing)
+    this.hostAvailability = new HostAvailabilityChanges({
+      connections: this.connections,
+      hostOf: (hostId) => this.registry.host(hostId),
+      accessTokenFor: (host) => this.account.hostAccessToken(host),
+    })
     this.hostReach = new HostReach({
       connectionFor: (hostId) => this.connections.connection(hostId),
       isOwner: (hostId) => {
@@ -635,7 +636,7 @@ export class SolusApp {
     return previewHost(this.platform.nativeGet ?? this.platform.fetch, url)
   }
 
-  async pair(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, pairToken: string | undefined, serverLabel?: string, syncSettings: boolean | null = null): Promise<PairOutcome> {
+  async pair(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, pairToken: string | undefined, serverLabel?: string, settingsFrom: string | null = null): Promise<PairOutcome> {
     const paired = await pairServer({
       url: preview.url,
       pairToken,
@@ -645,10 +646,10 @@ export class SolusApp {
       fetchImpl: this.platform.fetch,
       onTailnet: preview.onTailnet,
     })
-    return this.savePairing(preview, paired, syncSettings)
+    return this.savePairing(preview, paired, settingsFrom)
   }
 
-  async pairByApproval(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, checkCode: string, signal?: AbortSignal, syncSettings: boolean | null = null): Promise<PairOutcome> {
+  async pairByApproval(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, checkCode: string, signal?: AbortSignal, settingsFrom: string | null = null): Promise<PairOutcome> {
     const answer = await requestPairApproval({
       url: preview.url,
       checkCode,
@@ -660,7 +661,7 @@ export class SolusApp {
     })
     switch (answer.status) {
       case 'approved':
-        return this.savePairing(preview, answer.result, syncSettings)
+        return this.savePairing(preview, answer.result, settingsFrom)
       case 'denied':
         throw new Error('The owner of that machine denied the request.')
       case 'expired':
@@ -670,7 +671,8 @@ export class SolusApp {
     }
   }
 
-  private async savePairing(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, { server, sessionToken }: PairServerResult, syncSettings: boolean | null): Promise<PairOutcome> {
+  private async savePairing(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, { server, sessionToken }: PairServerResult, settingsFrom: string | null): Promise<PairOutcome> {
+    const isKnown = this.registry.host(server.id) !== undefined
     const outcome = await this.registry.savePaired({
       id: server.id,
       label: server.label || urlHost(preview.url),
@@ -680,7 +682,7 @@ export class SolusApp {
       identityKey: server.identityKey,
       onTailnet: preview.onTailnet,
     }, sessionToken)
-    if (syncSettings !== null) this.settingsSync.hostAdded(outcome.host.id, syncSettings)
+    if (!isKnown) this.newHostSettings.hostAdded(outcome.host.id, settingsFrom)
     return outcome
   }
 
@@ -935,7 +937,6 @@ export class SolusApp {
     this.threadList.forgetHost(hostId)
     this.threadList.forgetQueued(hostId)
     this.hostSettings.forgetHost(hostId)
-    this.settingsSync.forgetHost(hostId)
     this.projects.forgetHost(hostId)
     this.hostAccess.forgetHost(hostId)
     this.hostReach.forgetHost(hostId)

@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { HostApi } from "@solus/client-core/host-api";
-import { setupAgentLabel } from "@solus/client-core/host-update-text";
+import { setupAgentLabel, uncheckedUpdatesText, updateCheckFailures } from "@solus/client-core/host-update-text";
 import {
   MANAGE_PROVIDER_WITH_SOLUS_DESCRIPTION,
   providerInstallAction,
@@ -11,7 +11,7 @@ import {
   providerUpdateManagementText,
 } from "@solus/client-core/provider-update-text";
 import { serverUpdateProgress, serverUpdateStepLine } from "@solus/client-core/server-update-steps";
-import { isProviderUpdateActive, type ProviderUpdateStatus } from "@solus/contracts/host-update-types";
+import { isProviderUpdateActive, updateCheckError, type ProviderUpdateStatus } from "@solus/contracts/host-update-types";
 import type { ProjectConfig } from "@solus/contracts/types";
 import { PROJECT_NAMING_MODES } from "@solus/contracts/projects";
 import { WORKTREE_BRANCH_NAMING_MODES } from "@solus/contracts/worktree-branch-naming";
@@ -31,6 +31,7 @@ import { Toast } from "../../../components/ui/Toast";
 import { useSettingsEnvironmentMenu } from "../components/SettingsEnvironmentFilterHeader";
 import { useSolusSettingsFilter } from "../settings-environment-filter";
 import { SettingsPage, TextSetting, useHostSettingsPolicies } from "../SettingsPages";
+import type { PageApply } from "../apply/ApplySettings";
 import { FolderProjects } from "./FolderProjects";
 import { MissingFolders } from "./MissingFolders";
 import { solus } from "../../../runtime";
@@ -192,11 +193,12 @@ function ProviderMaintenance({ status, api, refresh, isCloud, mayUpdate, hostLab
 }
 
 function providerMaintenanceDetail(status: ProviderUpdateStatus, isCloud: boolean, offersManagement: boolean) {
+  const checkError = isCloud ? null : updateCheckError(status.check);
   return [
     status.installedVersion ?? (status.installation?.path ? "Version unknown" : "Not installed"),
     providerUpdateManagementText(status, isCloud),
     status.check.kind === "available" && (offersManagement || status.installation?.canUpdate === false) ? `${status.check.latestVersion} available` : null,
-    status.check.kind === "error" ? status.check.message : null,
+    checkError ? `Update check failed: ${checkError}` : null,
     providerOperationText(status.update),
   ].filter(Boolean).join(" · ");
 }
@@ -231,18 +233,32 @@ function ProviderMaintenanceToast({ status, hostLabel, error, requesting, active
   );
 }
 
+function UncheckedUpdates({ hosts }: { hosts: readonly { hostId: string; hostName: string }[] }) {
+  const reads = solus.settingsReads.updateStatus;
+  const text = useListened(reads.changes, () =>
+    uncheckedUpdatesText(hosts.filter((host) => solus.connections.may(host.hostId, "host.admin")).map((host) => ({
+      host: host.hostName,
+      failures: reads.shownOf(host.hostId).flatMap(({ value }) => value.install === "cloud" ? [] : updateCheckFailures(value)),
+    }))),
+  );
+  return text && <Note>{text}</Note>;
+}
+
 export function MaintenanceSettings() {
   const menu = useSettingsEnvironmentMenu();
   const { scopedHosts } = useSolusSettingsFilter();
   return (
     <SettingsPage title="Maintenance" menus={[menu]}>
       {!scopedHosts.length && <Note>Select a connected environment.</Note>}
+      {scopedHosts.length > 1 && <UncheckedUpdates hosts={scopedHosts} />}
       {scopedHosts.map((host) => (
         <HostMaintenance key={host.hostId} id={host.hostId} label={host.hostName} />
       ))}
     </SettingsPage>
   );
 }
+const WORKTREE_APPLY: PageApply = { listing: ["personal.worktreeBranchNaming"] };
+
 export function WorktreeSettings() {
   const personal = useListened(solus.personal.changes, solus.personal.current);
   const settings = personal.worktreeBranchNaming;
@@ -259,7 +275,7 @@ export function WorktreeSettings() {
       throw new Error("Check the length of the branch prefix and template.");
   };
   return (
-    <SettingsPage title="Worktrees">
+    <SettingsPage title="Worktrees" apply={WORKTREE_APPLY}>
       <SettingsSection title="Worktree branch naming">
         {WORKTREE_BRANCH_NAMING_MODES.map((mode) => (
           <ListChoiceRow

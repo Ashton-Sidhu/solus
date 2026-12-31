@@ -6,11 +6,11 @@ import {
   issueFilterCandidates,
   unofferedIssueFilters,
 } from "@solus-mobile/features/issues/lib/issue-list";
-import { assigneeKey } from "@solus-mobile/features/issues/lib/issue-selection";
 import { useHostQueryStates } from "@solus-mobile/app/use-host-query";
 import { errorDisplayMessage } from "@solus-mobile/lib/error-message";
 import { shownValue } from "@solus-mobile/lib/host-query";
 import { MAX_ASSIGNEE_QUERY_LENGTH, supportsAssigneeSearch } from "@solus/contracts/task-sources";
+import { assigneeKey } from "@solus/contracts/task-types";
 import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 

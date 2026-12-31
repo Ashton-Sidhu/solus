@@ -1,10 +1,12 @@
 <script lang="ts">
   import { Check, ChevronRight, CircleAlert, Download, Ellipsis, LoaderCircle, RefreshCw, Smartphone, Trash2 } from "@lucide/svelte";
   import type { DeviceBuild, DeviceState, DeviceSummary } from "@solus/contracts/device-types";
-  import { buildRunsOn } from "@solus/client-core/device-builds";
+  import { buildDownloadName, buildRunsOn } from "@solus/client-core/device-builds";
   import { getWorkspaceContext } from "../../contexts";
   import { devicesStore, deviceErrorMessage } from "../../contexts/devices/devices.store.svelte";
   import { relativeTime } from "../../lib/relative-time";
+  import { downloadWithFeedback } from "../../lib/download-feedback";
+  import { saveSignedUrl } from "../../lib/signed-file-download";
   import { toasts } from "../../lib/toasts";
   import AppleLogoIcon from "../ui/AppleLogoIcon.svelte";
   import { Button } from "../ui/button";
@@ -55,13 +57,9 @@
     catch (cause) { toasts.error("Could not find devices", { description: deviceErrorMessage(cause) }); }
   }
 
-  async function download(build: DeviceBuild) {
-    try {
-      const link = document.createElement("a");
-      link.href = await devicesStore.buildDownloadUrl(serverId, build);
-      link.download = build.name;
-      link.click();
-    } catch (cause) { toasts.error("Could not download the APK", { description: deviceErrorMessage(cause) }); }
+  function download(build: DeviceBuild) {
+    const name = buildDownloadName(build);
+    void downloadWithFeedback(name, async () => saveSignedUrl(await devicesStore.buildDownloadUrl(serverId, build), name));
   }
 
   async function remove(build: DeviceBuild) {
@@ -111,7 +109,7 @@
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="end" class="w-max">
                 <DropdownMenu.Item onSelect={() => void findDevices()}><RefreshCw />Find devices again</DropdownMenu.Item>
-                {#if build.assetId}<DropdownMenu.Item onSelect={() => void download(build)}><Download />Download APK</DropdownMenu.Item>{/if}
+                {#if build.assetId}<DropdownMenu.Item onSelect={() => download(build)}><Download />Download APK</DropdownMenu.Item>{/if}
                 <DropdownMenu.Item variant="destructive" onSelect={() => void remove(build)}><Trash2 />Delete build</DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu.Root>

@@ -4,6 +4,7 @@
 
 
 import type { ComposerSkill } from "@solus/client-core/composer-skills";
+import { isProseQuery } from "@solus/client-core/composer-name-search";
 import { planKey } from "@solus/contracts/types";
 import type { IntegrationPlace } from "@solus/contracts/integration-types";
 import { mcpListPlace } from "@solus/client-core/mcp-scope";
@@ -113,7 +114,7 @@ export function shouldUnwrapFileReferenceOnBackspace(
   );
 }
 
-export function shouldReleaseSpacedAutocompleteQuery(
+export function shouldReleaseSpacedCommandQuery(
   query: string,
   rows: readonly MenuRow[],
 ): boolean {
@@ -135,11 +136,12 @@ export class UnifiedAutocompleteController {
   cursorAnchorRect = $state<DOMRect | null>(null);
 
   #fileResults = $state<FileMatch[]>([]);
-  #fileTotal = $state<number | null>(null);
   #fileSearchTimer: ReturnType<typeof setTimeout> | null = null;
   #fileSearchId = 0;
 
   #warmedForAnchor: number | null = null;
+  #isIndexLoaded = false;
+  #lastFound = "";
   #lastKeyAt = 0;
   #pointer: { x: number; y: number } | null = null;
 
@@ -151,6 +153,7 @@ export class UnifiedAutocompleteController {
       workingDirectory: () => deps.workingDirectory(),
       otherFolders: () => deps.otherFolders?.() ?? [],
       tabId: () => deps.tabId(),
+      serverId: () => deps.serverId?.(),
       hosts: () => deps.hosts(),
     });
   }
@@ -322,7 +325,6 @@ export class UnifiedAutocompleteController {
       openFiles: this.#openFileItems,
       projects: trigger.char === "@" && trigger.query.trim() ? this.deps.projectItems?.() : undefined,
       worktreeFiles: this.#worktreeFileItems,
-      worktreeFileCount: this.#fileTotal,
       mcpResources: this.#resourceItems,
       byKind: this.#byKind,
       linked: this.#index.linkedItems,
@@ -390,7 +392,7 @@ export class UnifiedAutocompleteController {
       return `${this.selectableRows.length} commands`;
     if (trigger.char === "@")
       return atMenuFooter(
-        this.#fileTotal,
+        this.selectableRows.filter((row) => row.key.startsWith("worktree:")).length,
         this.selectableRows.filter((row) => row.type === "item" && row.item.resource).length,
         this.selectableRows.filter((row) => row.key.startsWith("projects:")).length,
       );
@@ -419,20 +421,12 @@ export class UnifiedAutocompleteController {
   }
 
   handleEditorChange(textBeforeCursor: string, trackedRefsChanged = false, firstLine?: boolean) {
-    this.#textBeforeCursor = textBeforeCursor;
-
-    let anchor = this.#anchor;
-    if (
-      anchor === null ||
-      anchor >= textBeforeCursor.length ||
-      !"/@#.~:".includes(textBeforeCursor.charAt(anchor))
-    ) {
-      anchor = findAnchor(textBeforeCursor);
-      if (anchor !== this.#anchor) this.#selectedIndex = 0;
-    } else if (!readTrigger(textBeforeCursor, anchor)) {
-      anchor = findAnchor(textBeforeCursor);
-      if (anchor !== this.#anchor) this.#selectedIndex = 0;
+    const anchor = findAnchor(textBeforeCursor) ?? this.#continuedAnchor(textBeforeCursor);
+    if (anchor !== this.#anchor) {
+      this.#selectedIndex = 0;
+      this.#lastFound = "";
     }
+    this.#textBeforeCursor = textBeforeCursor;
     this.#anchor = anchor;
     this.#firstLine = firstLine === true;
     this.#dismissed = false;
@@ -445,9 +439,8 @@ export class UnifiedAutocompleteController {
       return;
     }
 
-    if (shouldReleaseSpacedAutocompleteQuery(trigger.query, this.rows)) {
-      this.#anchor = null;
-      this.#warmedForAnchor = null;
+    if (trigger.char === "/" && shouldReleaseSpacedCommandQuery(trigger.query, this.rows)) {
+      this.#releaseAnchor();
       return;
     }
 
@@ -467,7 +460,31 @@ export class UnifiedAutocompleteController {
       this.#warmedForAnchor = trigger.anchor;
       this.#loadReferenceIndexes();
     }
-    this.updateCursorAnchor();
+    if (!this.#releaseProse(trigger.char === "#" && this.#isIndexLoaded)) this.updateCursorAnchor();
+  }
+
+  /** The open trigger, when the text after it now has a space. Never an older trigger in the prose. */
+  #continuedAnchor(textBeforeCursor: string): number | null {
+    const anchor = this.#anchor;
+    if (anchor === null || this.#dismissed) return null;
+    if (!textBeforeCursor.startsWith(this.#textBeforeCursor.slice(0, anchor + 1))) return null;
+    return readTrigger(textBeforeCursor, anchor) ? anchor : null;
+  }
+
+  #releaseAnchor() {
+    this.#anchor = null;
+    this.#warmedForAnchor = null;
+  }
+
+  #releaseProse(isSettled: boolean): boolean {
+    const trigger = this.trigger;
+    if (trigger?.char !== "@" && trigger?.char !== "#") return false;
+    if (this.rows.length > 0) this.#lastFound = trigger.query;
+    else if (isSettled && isProseQuery(trigger.query, this.#lastFound)) {
+      this.#releaseAnchor();
+      return true;
+    }
+    return false;
   }
 
   #searchFiles(query: string) {
@@ -479,7 +496,6 @@ export class UnifiedAutocompleteController {
         const roots = searchFolders(this.deps.workingDirectory(), this.deps.otherFolders?.() ?? []);
         if (roots.length === 0) {
           this.#fileResults = [];
-          this.#fileTotal = 0;
           this.#fileSearchTimer = null;
           return;
         }
@@ -487,12 +503,12 @@ export class UnifiedAutocompleteController {
         const api = serverId
           ? serverConnections.apiFor(serverId)
           : this.deps.session.apiFor(this.deps.tabId());
-        const result = await api.searchFiles(query, roots);
+        const result = await api.searchFiles(query.trimEnd(), roots);
         if (searchId !== this.#fileSearchId) return;
         this.#fileResults = result.files;
-        this.#fileTotal = result.files.length;
         this.#selectedIndex = 0;
         this.#fileSearchTimer = null;
+        this.#releaseProse(true);
       },
       isOpening ? 0 : 80,
     );
@@ -509,7 +525,8 @@ export class UnifiedAutocompleteController {
   }
 
   #loadReferenceIndexes() {
-    this.#index.warm();
+    this.#isIndexLoaded = false;
+    void this.#index.warm().then(() => { this.#isIndexLoaded = true; });
   }
 
   syncRefs() {

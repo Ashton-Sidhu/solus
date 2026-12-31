@@ -2,7 +2,7 @@ import { PROJECT_MCP_SERVERS_MAX, projectMcpServerSchema, type ProjectMcpServer 
 import type { CatalogEntry, FoundServer, Integration } from '@solus/contracts/integration-types'
 import { splitCommandLine } from '@solus/contracts/integrations/command-line'
 import { suggestedCommandName } from '@solus/contracts/integrations/command-server'
-import { PROJECT_SERVER_NAME_MAX, projectServerName, projectServerOf, sameTarget, serverTarget } from '@solus/contracts/integrations/project-server'
+import { isSameAddressOrigin, PROJECT_SERVER_NAME_MAX, projectServerName, projectServerOf, sameTarget, serverTarget } from '@solus/contracts/integrations/project-server'
 import { isForAllProjects } from '@solus/client-core/mcp-scope'
 import { readServerSource } from '@solus/contracts/integrations/server-source'
 
@@ -103,12 +103,41 @@ export function addableServer(server: ProjectMcpServer, held: readonly ProjectMc
   return checkedServer({ ...server, name: freeName(projectServerName(server.name), [...held, ...others]) }, held)
 }
 
+export function serverClash(server: ProjectMcpServer, held: readonly ProjectMcpServer[]): { field: 'name' | 'target'; reason: string } | null {
+  if (isHeld(server, held)) return { field: 'target', reason: 'This project has that server already.' }
+  return held.some((other) => other.name.toLowerCase() === server.name.toLowerCase())
+    ? { field: 'name', reason: `This project has a different server named ${server.name}.` }
+    : null
+}
+
 export function checkedServer(server: ProjectMcpServer, held: readonly ProjectMcpServer[]): ServerCheck {
-  if (isHeld(server, held)) return { problem: 'This project has that server already.' }
-  if (held.some((other) => other.name.toLowerCase() === server.name.toLowerCase())) return { problem: `This project has a different server named ${server.name}.` }
+  const clash = serverClash(server, held)
+  if (clash) return { problem: clash.reason }
   if (held.length >= PROJECT_MCP_SERVERS_MAX) return { problem: `A project can have ${PROJECT_MCP_SERVERS_MAX} MCP servers. Remove one first.` }
   const refused = server.variables.find((name) => !VARIABLE_NAME.test(name))
   if (refused) return { problem: `A project cannot keep the name ${refused}. Use letters, digits, and underscores.` }
   const parsed = projectMcpServerSchema.safeParse(server)
   return parsed.success ? { server: parsed.data } : { problem: 'A project cannot keep this server. Look at its address or its command.' }
+}
+
+export function isSameServer(left: ProjectMcpServer, right: ProjectMcpServer): boolean {
+  return left.kind === right.kind && left.name === right.name && serverTarget(left) === serverTarget(right)
+    && left.variables.join() === right.variables.join()
+}
+
+export function editedServers(previous: ProjectMcpServer, server: ProjectMcpServer, held: readonly ProjectMcpServer[]): { servers: ProjectMcpServer[] } | { problem: string } {
+  const index = held.findIndex((each) => isSameServer(each, previous))
+  if (index < 0) return { problem: `${previous.name} changed while you edited it. Cancel, then open it again.` }
+  const check = checkedServer(server, held.filter((_, other) => other !== index))
+  return 'problem' in check ? check : { servers: held.with(index, check.server) }
+}
+
+export function serverEditNote(previous: ProjectMcpServer, server: ProjectMcpServer): string | null {
+  if (previous.kind === 'url' && server.kind === 'url') {
+    return URL.canParse(server.url) && !isSameAddressOrigin(previous.url, server.url) ? 'This is a different host, so each person signs in again.' : null
+  }
+  if (serverTarget(previous) === serverTarget(server)) return null
+  return previous.name.toLowerCase() === server.name.toLowerCase()
+    ? 'Each person approves the changed command before it starts. Saved values stay.'
+    : 'A new name with a changed command makes a new server. Each person approves it and enters its values again.'
 }

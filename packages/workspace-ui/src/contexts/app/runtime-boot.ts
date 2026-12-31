@@ -16,7 +16,8 @@ import type { RunLocation } from '@solus/contracts/types'
 import { openFolder, runHost } from '../workspace/run-location'
 import { sendOutbox } from '@solus/client-core/send-outbox'
 import { PersonalSettingsHosts, personalSettingsHomeId } from '@solus/client-core/host-personal-settings'
-import { settingsSyncStore } from './settings-sync.store.svelte'
+import { newHostSettingsStore } from './new-host-settings.store.svelte'
+import { policiesOn } from '../policy/work-policy.svelte'
 import { agentProfileHomeHost } from '@solus/client-core/agent-profile-sync'
 import { agentProfileLocalStore } from '../seats/agent-profile-local.store.svelte'
 import { accountSyncStore } from '../account/account-sync.store.svelte'
@@ -127,6 +128,7 @@ export function initializeRuntime(
     if (session.activeTabId) session.bootstrap.prioritizeTabHydration(session.activeTabId)
   })
   const stopProviderInstances = subscribeAllHosts('provider-instances.changed', (serverId) => {
+    session.lifecycle.forgetPluginCommands(serverId)
     if (hosts.runOn?.id === serverId) void session.lifecycle.refreshAgentAvailability().catch((error) => logConnectionReadError('provider settings refresh', error))
   })
   const stopSeats = subscribeAllHosts('host.seatChanged', (serverId) => {
@@ -177,11 +179,14 @@ export function initializeRuntime(
   const stopPersonalHosts = serverConnections.onReadinessChange(refreshPersonalHosts)
   const stopPersonalPrimary = serverConnections.onPrimaryChange(refreshPersonalHosts)
   const stopSettingsHost = personal.onSettingsHostChange(refreshPersonalHosts)
-  const stopSettingsSync = settingsSyncStore.start({ isSignedIn: () => personal.isSignedIn, homeHostId, mayWriteHostConfig: (hostId) => hosts.get(hostId).me.may('host.admin') })
+  const stopNewHostSettings = newHostSettingsStore.start({
+    isSignedIn: () => personal.isSignedIn,
+    defaultHostId: homeHostId,
+    guard: (hostId) => ({ mayWriteHostConfig: hosts.get(hostId).me.may('host.admin'), policies: policiesOn(hostId) }),
+  })
   const stopPersonalChanges = personal.onChange((change, origin) => {
     if (origin !== 'local' || personal.isSignedIn) return
     personalHosts.recordLocalChange(change)
-    settingsSyncStore.personalChanged(personalHosts.homeHostId, change)
   })
   const stopPersonalAccount = accountSyncStore.onSettingsCopyChanged(() => {
     session.sessionLoader.stop()
@@ -192,7 +197,6 @@ export function initializeRuntime(
     profileHome.forget()
     profileHome.refresh()
     personal.homeHostId = personalHosts.homeHostId
-    settingsSyncStore.refresh()
   })
   const stopPersonalHostEvents = subscribeAllHosts('personalDocument.changed', (serverId, payload) => {
     if (payload.kind === 'settings') personalHosts.hostChanged(serverId)
@@ -244,7 +248,7 @@ export function initializeRuntime(
     stopPersonalHosts()
     stopPersonalPrimary()
     stopSettingsHost()
-    stopSettingsSync()
+    stopNewHostSettings()
     stopPersonalChanges()
     stopFoundHostAnswers()
     stopPersonalAccount()

@@ -4,7 +4,7 @@ import { enforce, hostPolicies } from '../../host/policy/host-policy-store'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 import { ROOT_CONTEXT, type Span } from '@opentelemetry/api'
 import type { AgentBackend, RunHandle } from './agent-backend'
-import type { AgentTool } from './tools/agent-tool'
+import type { AgentTool, RunToolChanges } from './tools/agent-tool'
 import type { ProjectBlock } from './runtime-instructions'
 import type { PromptFileAttachment } from './prompt-file-refs'
 import type { IntegrationInstruction } from '../../integrations/integration-tools'
@@ -49,6 +49,7 @@ export interface AgentRunRequest {
   prompt: string
   cwd: string
   tools: AgentTool[]
+  toolChanges?: RunToolChanges
   model?: string | null
   reasoningEffort?: ReasoningEffort
   permissionMode: PermissionMode

@@ -110,7 +110,7 @@
         <FitWidthIcon />
       </Button>
     </div>
-    <div class="relative min-h-0 flex-1 bg-(--solus-surface-secondary)">
+    <div class="relative min-h-0 flex-1 bg-background">
       {#if findOpen}
         <div class="absolute top-2 right-3 z-20">
           <FindBar
@@ -142,11 +142,11 @@
         <div bind:this={viewerElement} class="pdfViewer"></div>
       </div>
       {#if passwordRequest}
-        <div class="absolute inset-0 z-10 flex bg-(--solus-surface-secondary)">
+        <div class="absolute inset-0 z-10 flex bg-background">
           <FilePasswordPrompt incorrect={passwordRequest.incorrect} onSubmit={submitPassword} />
         </div>
       {:else if !viewState}
-        <div class="absolute inset-0 flex bg-(--solus-surface-secondary)">
+        <div class="absolute inset-0 flex bg-background">
           <ContentSkeleton label="Loading PDF" />
         </div>
       {/if}

@@ -40,6 +40,12 @@ Your sessions stay connected to the same host and use the same routes.
 
 For an organization cloud host, choose **Organization label** to change its shared name.
 
+## Change access on several hosts
+
+To change who can reach several hosts, open **Settings → Sharing & access** and choose **All servers** in the host picker. On mobile, choose **All hosts**. Then choose the hosts to change.
+
+If a host refuses a change, the other hosts keep it. Solus names each host that did not change and the reason, and **Try again** changes only those hosts. To set **Local only**, open that host by itself. On mobile you can change the availability and address sharing, but not the network settings.
+
 ## Connect two hosts
 
 Your device can introduce two hosts you own when both are online. Open a host’s menu, choose **Introduce to**, and select the other host. You can also drag **+** from one host to the other.

@@ -85,6 +85,18 @@ export class ProviderInstancesClient {
     void check()
     return () => { stopped = true; cancel?.() }
   }
+  checkStatuses(instanceIds: readonly string[]): () => void {
+    let stopped = false
+    // Each check starts a provider CLI on the host, so run one at a time.
+    const checkEach = async () => {
+      for (const instanceId of instanceIds) {
+        if (stopped) return
+        await this.inspect(instanceId)
+      }
+    }
+    void checkEach()
+    return () => { stopped = true }
+  }
   private async readStatus(instanceId: string): Promise<void> {
     const request = Symbol()
     this.inspections.set(instanceId, request)
@@ -160,6 +172,19 @@ export function providerStatusLabel(status?: ProviderInstanceStatus): string {
   if (!status) return 'Checking provider status…'
   if (status.phase === 'connecting') return 'Sign-in is in progress.'
   return status.authenticated ? 'Authenticated' : 'Not authenticated'
+}
+
+export function providerListStatus(status: ProviderInstanceStatus | undefined, checkFailed = false): string {
+  if (!status) return checkFailed ? 'Status unavailable' : 'Checking…'
+  if (!status.version) return 'Could not start'
+  return `${status.version} · ${providerSignInLabel(status)}`
+}
+
+function providerSignInLabel(status: ProviderInstanceStatus): string {
+  if (status.phase === 'connecting') return 'Signing in…'
+  if (status.authenticated) return status.accountType ?? 'Signed in'
+  if (status.phase === 'failed') return 'Sign-in failed'
+  return status.error ? 'Sign-in unknown' : 'Not signed in'
 }
 
 export function codexToolApprovalRows(snapshot: ProviderInstancesSnapshot | null) {

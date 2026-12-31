@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cleanPastedCloneCommand } from "./lib/clone-url";
   import { fade, fly } from "svelte/transition";
   import { expoOut } from "svelte/easing";
   import {
@@ -10,6 +11,7 @@
     X as XIcon,
   } from "@lucide/svelte";
   import { runtime, serversStore } from "../../contexts";
+  import { hostDisplay } from "../../contexts/hosts/host-display.svelte";
   import { blurActiveTextInputOnMobile } from "../../lib/inputFocus";
   import { eventMatches, formatComboText } from "../../lib/keybindings/match";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
@@ -18,12 +20,14 @@
   import { portal } from "../portal";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
-  import HostMenu from "./HostMenu.svelte";
+  import HostCombobox from "./HostCombobox.svelte";
+  import { hostOptionOf } from "./lib/host-options";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import { hostIsCloud } from "./lib/managed-host";
   import NewProjectPanel from "../projects/NewProjectPanel.svelte";
   import { openProjectStore as store } from "./open-project.store.svelte";
   import OpenProjectFooter from "./OpenProjectFooter.svelte";
+  import OpenProjectPalette from "./OpenProjectPalette.svelte";
   import OpenProjectHome from "./OpenProjectHome.svelte";
 
   interface Props {
@@ -71,8 +75,13 @@
     void store.createNewProject();
   }
 
-  function selectHost(host: (typeof machines)[number]) {
-    store.selectHost(host);
+  function selectHost(id: string) {
+    const host = machines.find((machine) => machine.id === id);
+    if (host) store.selectHost(host);
+  }
+
+  function focusField(event: Event) {
+    event.preventDefault();
     (newFolder ? nameEl : inputEl)?.focus();
   }
 
@@ -138,7 +147,7 @@
   }
 
   $effect(() => {
-    if (!isShown) return;
+    if (!isShown || store.step === "projects") return;
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
   });
@@ -148,17 +157,21 @@
 
 {#snippet hostChip()}
   {#if canChangeHost}
-    <HostMenu
-      {machines}
-      currentId={store.serverId}
+    <HostCombobox
+      label="Run on"
+      heading="Run on"
+      options={hostDisplay.rows(machines, (machine) => machine.id).map((machine) => hostOptionOf(machine, serversStore))}
+      selected={store.serverId ? [store.serverId] : []}
+      canPin
       bind:open={hostMenuOpen}
-      layerEl={layer.el}
       onSelect={selectHost}
-      triggerLabel="Run on {store.hostName}"
-      triggerClass="flex h-7 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-2 text-workspace-chrome text-muted-foreground
+      onCloseAutoFocus={focusField}
+    >
+      {#snippet trigger({ props })}
+      <button {...props} type="button" aria-label="Run on {store.hostName}" class="flex h-7 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-2 text-workspace-chrome text-muted-foreground
         [transition:background-color_var(--duration-quick)_var(--ease-premium)] motion-reduce:transition-none
         hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--solus-accent) pointer-coarse:h-11"
-    >
+      >
       {#if selectedHost?.os || hostIsCloud(selectedHost) || !store.hostIsLocal}
         <HostOperatingSystemIcon os={selectedHost?.os} cloud={hostIsCloud(selectedHost)} size={14} class="shrink-0" />
       {:else}
@@ -166,7 +179,9 @@
       {/if}
       <span class="truncate" title="Change machine ({formatComboText(hostCombo)})">{store.hostLabel || "This computer"}</span>
       <CaretDownIcon size={12} class="shrink-0" />
-    </HostMenu>
+      </button>
+      {/snippet}
+    </HostCombobox>
   {/if}
 {/snippet}
 
@@ -195,7 +210,9 @@
   {/if}
 {/snippet}
 
-{#if isShown && layer.el}
+{#if isShown && store.step === "projects"}
+  <OpenProjectPalette {machines} />
+{:else if isShown && layer.el}
   <div
     use:portal={layer.el}
     class="fixed inset-0 z-[200] flex items-start justify-center overflow-hidden overscroll-contain modal-backdrop px-4 pt-[12vh] text-xs"
@@ -257,6 +274,7 @@
           <Input
             bind:ref={inputEl}
             bind:value={() => store.homeQuery, (query) => store.setHomeQuery(query)}
+            oninputcapture={cleanPastedCloneCommand}
             bare
             class="h-full min-w-0 flex-1 text-workspace-chrome text-foreground"
             placeholder="Folder name, path, or Git URL"

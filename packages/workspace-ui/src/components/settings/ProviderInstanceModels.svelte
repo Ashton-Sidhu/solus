@@ -1,11 +1,12 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { MODEL_PROFILES, REASONING_EFFORT_LABELS, type ModelProfile } from "@solus/contracts/types";
-  import { instanceModelCatalog, changeModelPreference, modelNeighbor } from "@solus/contracts/provider-instance-models";
+  import { instanceModelCatalog, changeModelPreference, modelNeighbor, setModelsHidden } from "@solus/contracts/provider-instance-models";
   import { providerDefaultModel } from "@solus/contracts/provider-model-settings";
   import type { ProviderInstance } from "@solus/contracts/provider-instances";
-  import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Eye, EyeOff } from "@lucide/svelte";
+  import { ArrowDown, ArrowUp, ChevronRight, Copy, Ellipsis, Eye, EyeOff } from "@lucide/svelte";
   import { getSettingsContext } from "../../contexts";
+  import { copyText, toasts } from "../../lib/toasts";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Input } from "../ui/input";
@@ -22,7 +23,8 @@
   let error = $state("");
   const catalog = $derived(instanceModelCatalog(instance, true, offered));
   const order = $derived(catalog.models.map((model) => model.id));
-  const shown = $derived(catalog.models.filter((model) => `${model.label} ${model.id}`.toLowerCase().includes(query.toLowerCase())));
+  const filter = $derived(query.trim().toLowerCase());
+  const shown = $derived(catalog.models.filter((model) => `${model.label} ${model.id}`.toLowerCase().includes(filter)));
   const isLegacy = (id: string) => catalog.modelProfiles[id]?.isLegacy === true;
   const current = $derived(shown.filter((model) => !isLegacy(model.id)));
   const legacy = $derived(shown.filter((model) => isLegacy(model.id)));
@@ -40,8 +42,18 @@
     closeForm();
   }
   function closeForm() { adding = false; modelId = ""; modelLabel = ""; copyFrom = ""; error = ""; }
-  function toggleAll() {
-    instance.hiddenModels = instance.hiddenModels.length ? [] : Object.keys(offered ?? MODEL_PROFILES[instance.provider] ?? {});
+  const shownBuiltIns = $derived(shown.map((model) => model.id).filter((id) => !instance.customModels.some((custom) => custom.id === id)));
+  const shownHidden = $derived(shownBuiltIns.filter((id) => instance.hiddenModels.includes(id)));
+  const hideable = $derived(shownBuiltIns.filter((id) => id !== defaultModelId));
+  const bulkLabel = $derived(`${shownHidden.length ? "Show" : "Hide"} ${filter ? "matches" : "all"}`);
+  function toggleShown() {
+    if (!shownHidden.length) instance = setModelsHidden(instance, hideable, true);
+    else if (filter) instance = setModelsHidden(instance, shownHidden, false);
+    else instance.hiddenModels = [];
+  }
+  async function copyModelId(id: string) {
+    if (await copyText(id)) toasts.success("Model ID copied", { description: id });
+    else toasts.error("Could not copy the model ID");
   }
 </script>
 
@@ -57,7 +69,10 @@
           {#if custom}<span class="shrink-0 rounded-full border border-border px-1.5 text-xs text-muted-foreground">Custom</span>{/if}
           {#if hidden}<span class="shrink-0 rounded-full border border-border px-1.5 text-xs text-muted-foreground">Hidden</span>{/if}
         </span>
-        <span class="block truncate text-sm text-muted-foreground">{model.id}</span>
+        <button type="button" onclick={() => void copyModelId(model.id)} title="Copy model ID" aria-label="Copy model ID {model.id}" class="flex max-w-full min-w-0 items-center gap-1.5 overflow-hidden rounded-sm text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11">
+          <span class="truncate">{model.id}</span>
+          <Copy size={12} class="shrink-0" aria-hidden="true" />
+        </button>
       </div>
       <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" title="Move up" aria-label="Move {model.label} up" disabled={modelNeighbor(catalog.modelProfiles, order, model.id, "up") < 0} onclick={() => (instance = changeModelPreference(instance, model.id, "up", offered))}><ArrowUp size={16} /></Button>
       <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" title="Move down" aria-label="Move {model.label} down" disabled={modelNeighbor(catalog.modelProfiles, order, model.id, "down") < 0} onclick={() => (instance = changeModelPreference(instance, model.id, "down", offered))}><ArrowDown size={16} /></Button>
@@ -98,9 +113,9 @@
 
 <SettingsSection {...settingsDefinitions["providers.section-models"]}>
   <div class="flex flex-col gap-4 p-4">
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 @max-[30rem]/pane:flex-wrap">
       <Input aria-label="Filter provider models" placeholder="Filter models" bind:value={query} class="min-w-0 flex-1" />
-      <Button variant="outline" size="default" class="shrink-0 pointer-coarse:min-h-11" onclick={toggleAll}>{instance.hiddenModels.length ? "Show all" : "Hide all"}</Button>
+      <Button variant="outline" size="default" class="shrink-0 pointer-coarse:min-h-11" disabled={!shownHidden.length && !hideable.length} title={shownHidden.length ? undefined : "The default model stays in the model picker"} onclick={toggleShown}>{bulkLabel}</Button>
       <Button variant="outline" size="default" class="shrink-0 pointer-coarse:min-h-11" disabled={adding} onclick={() => (adding = true)}>Add custom model</Button>
     </div>
     {#if adding}
@@ -121,11 +136,11 @@
     </div>
     {#if legacy.length}
       <div class="flex flex-col">
-        <button type="button" aria-expanded={legacyOpen || !!query} disabled={!!query} onclick={() => (legacyOpen = !legacyOpen)} class="flex min-w-0 items-center gap-2 overflow-hidden rounded-md py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
-          <ChevronRight size={16} class="shrink-0 transition-transform duration-150 motion-reduce:transition-none {legacyOpen || query ? 'rotate-90' : ''}" />
+        <button type="button" aria-expanded={legacyOpen || !!filter} disabled={!!filter} onclick={() => (legacyOpen = !legacyOpen)} class="flex min-w-0 items-center gap-2 overflow-hidden rounded-md py-1 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+          <ChevronRight size={16} class="shrink-0 transition-transform duration-150 motion-reduce:transition-none {legacyOpen || filter ? 'rotate-90' : ''}" />
           <span class="truncate">Legacy models</span><span class="shrink-0">{legacy.length}</span>
         </button>
-        {#if legacyOpen || query}
+        {#if legacyOpen || filter}
           <div class="divide-y divide-border">
             {#each legacy as model (model.id)}{@render modelRow(model)}{/each}
           </div>

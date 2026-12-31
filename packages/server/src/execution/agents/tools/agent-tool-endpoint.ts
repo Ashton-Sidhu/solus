@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { ToolSchema } from '@modelcontextprotocol/core'
 
-import { Server, type CallToolRequest, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
+import { Server, WebStandardStreamableHTTPServerTransport, type CallToolRequest, type CallToolResult, type ServerContext, type Tool } from '@modelcontextprotocol/server'
 import { solusToolCallName } from '@solus/contracts/agent-tools'
 import type { PermissionMode } from '@solus/contracts/types'
 import type { AppAccess } from '@solus/contracts/host-api'
@@ -10,7 +10,7 @@ import type { Actor } from '../../../admission/actor'
 import { withWorkspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { resolveHomePath } from '../../../platform/paths'
 import { withActorScope } from '../../seats/acting-identity'
-import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
+import type { AgentTool, AgentToolContext, AgentToolResult, RunToolChanges, RunToolWatch } from './agent-tool'
 import type { AppOperationTool } from './app-tools'
 import { appOperationRefusal, appToolHints, appToolRefusal, toolAccessRefusal } from './tool-access'
 import { clientRequesterKey } from '../../orchestration/exchange'
@@ -24,6 +24,9 @@ export interface RunToolBinding {
   approve(tool: AgentTool, input: ToolArguments, toolUseId: string | undefined): Promise<boolean>
   toolUseIdOf?(toolName: string, input: ToolArguments): Promise<string | undefined>
   deferProxy?: boolean
+  toolChanges?: RunToolChanges
+  toolWatch?: RunToolWatch
+  toolRevision?: number
 }
 
 export type ToolArguments = CallToolRequest['params']['arguments']
@@ -31,11 +34,13 @@ export type ToolArguments = CallToolRequest['params']['arguments']
 export interface RunToolAccess {
   url: string
   authorization: string
+  followToolChanges(onChanged: () => void): void
   release(): void
 }
 
 const bindings = new Map<string, RunToolBinding | undefined>()
 const sessionTokens = new Map<string, string>()
+const toolChangeStreams = new Map<string, Set<() => void>>()
 let endpointUrl: string | null = null
 
 function tokenHash(token: string): string {
@@ -53,12 +58,29 @@ export function bindRunTools(binding: RunToolBinding, sessionId?: string): RunTo
   if (sessionId) sessionTokens.set(sessionId, token)
   const hash = tokenHash(token)
   bindings.set(hash, binding)
+  if (!binding.toolChanges) toolChangeStreams.delete(hash)
+  else if (!toolChangeStreams.has(hash)) toolChangeStreams.set(hash, new Set())
+  let isReleased = false
   const release = () => {
+    isReleased = true
+    binding.toolWatch?.stop()
     if (bindings.get(hash) !== binding) return
-    if (sessionId) bindings.set(hash, undefined)
-    else bindings.delete(hash)
+    if (sessionId) return void bindings.set(hash, undefined)
+    bindings.delete(hash)
+    toolChangeStreams.delete(hash)
   }
-  return { url: endpointUrl, authorization: `Bearer ${token}`, release }
+  const followToolChanges = (onChanged: () => void) => {
+    if (isReleased || binding.toolWatch) return
+    binding.toolWatch = binding.toolChanges?.watch((tools) => {
+      assertUniqueAgentTools(tools)
+      binding.tools = tools
+      binding.toolRevision = (binding.toolRevision ?? 0) + 1
+      onChanged()
+      if (bindings.get(hash) !== binding) return
+      for (const announce of toolChangeStreams.get(hash) ?? []) announce()
+    })
+  }
+  return { url: endpointUrl, authorization: `Bearer ${token}`, followToolChanges, release }
 }
 
 export function runToolBindingFor(token: string): RunToolBinding | undefined {
@@ -67,6 +89,33 @@ export function runToolBindingFor(token: string): RunToolBinding | undefined {
 
 export function isRunToolToken(token: string): boolean {
   return bindings.has(tokenHash(token))
+}
+
+// Codex opens the GET stream only when the server gives a session id. Requests stay stateless, so the id needs no lookup.
+export function toolChangeSessionId(token: string): string | null {
+  const hash = tokenHash(token)
+  return toolChangeStreams.has(hash) ? hash.slice(0, 32) : null
+}
+
+export async function openToolChangeStream(request: Request, token: string): Promise<Response> {
+  const hash = tokenHash(token)
+  const server = runToolServer(bindings.get(hash), true)
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined })
+  await server.connect(transport)
+  const response = await transport.handleRequest(request)
+  if (!response.ok) {
+    void server.close()
+    return response
+  }
+  const announce = () => void server.sendToolListChanged().catch(() => undefined)
+  const streams = toolChangeStreams.get(hash)
+  streams?.add(announce)
+  request.signal.addEventListener('abort', () => {
+    streams?.delete(announce)
+    void server.close()
+  }, { once: true })
+  if (bindings.get(hash)?.toolRevision) announce()
+  return response
 }
 
 const TOOL_USE_ID_META_KEY = 'claudecode/toolUseId'
@@ -109,26 +158,31 @@ async function invokeRunTool(
   agentTool: AgentTool,
   input: ToolArguments,
   request: CallToolRequest,
-  signal: AbortSignal,
+  { mcpReq }: ServerContext,
 ): Promise<CallToolResult> {
   const toolUseId = callToolUseId(request.params._meta) ?? await binding.toolUseIdOf?.(agentTool.name, input)
   if (agentTool.requiresApproval) {
     if (binding.permissionMode() === 'plan') return refused(`Cannot run ${agentTool.name} in plan mode. Exit plan mode to apply changes.`)
     if (!await binding.approve(agentTool, input, toolUseId)) return refused(`The user declined ${agentTool.name}.`)
   }
+  const { toolRevision } = binding
   try {
     return mcpToolResult(await executeAgentTool(agentTool, input ?? {}, {
       ...binding.context,
-      abortSignal: AbortSignal.any([binding.context.abortSignal, signal]),
+      abortSignal: AbortSignal.any([binding.context.abortSignal, mcpReq.signal]),
       parentToolUseId: () => toolUseId,
     }))
   } catch (error) {
     return refused(error instanceof Error ? error.message : String(error))
+  } finally {
+    // A call can make its server advertise more tools. Announced before the result, they are in the model's next step.
+    await binding.toolWatch?.settledAfter(agentTool.name)
+    if (binding.toolRevision !== toolRevision) await mcpReq.notify({ method: 'notifications/tools/list_changed' }).catch(() => undefined)
   }
 }
 
-export function runToolServer(binding: RunToolBinding | undefined): Server {
-  const server = new Server({ name: 'solus', version: '1.0.0' }, { capabilities: { tools: {} } })
+export function runToolServer(binding: RunToolBinding | undefined, announcesChanges = !!binding?.toolChanges): Server {
+  const server = new Server({ name: 'solus', version: '1.0.0' }, { capabilities: { tools: announcesChanges ? { listChanged: true } : {} } })
   server.setRequestHandler('tools/list', () => {
     if (!binding) return { tools: [] }
     const enabled = enabledAgentTools(binding.tools)
@@ -147,11 +201,11 @@ export function runToolServer(binding: RunToolBinding | undefined): Server {
       if (!parsed.ok) return refused(parsed.error)
       const target = enabledAgentTools(binding.tools).find((candidate) => candidate.name === parsed.name)
       if (!target) return refused(`Unknown tool: ${parsed.name}`)
-      return invokeRunTool(binding, target, parsed.arguments, request, extra.mcpReq.signal)
+      return invokeRunTool(binding, target, parsed.arguments, request, extra)
     }
     const agentTool = binding.tools.find((candidate) => candidate.name === request.params.name)
     if (!agentTool) return refused(`Unknown tool: ${request.params.name}`)
-    return invokeRunTool(binding, agentTool, request.params.arguments, request, extra.mcpReq.signal)
+    return invokeRunTool(binding, agentTool, request.params.arguments, request, extra)
   })
   return server
 }
