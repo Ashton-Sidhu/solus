@@ -24,7 +24,7 @@ async function selectContents(page: import('@playwright/test').Page, selector: s
 }
 
 test.describe('Quote in reply', () => {
-  test('Cite in the selection menu inserts the snippet as a blockquote in the composer', { tag: '@ci' }, async ({ page }) => {
+  test('Cite in the selection menu inserts the snippet as a Markdown quote in the composer', { tag: '@ci' }, async ({ page }) => {
     const app = new AppPage(page)
     const conversation = new ConversationPage(page)
     await app.waitForAppReady()
@@ -41,8 +41,8 @@ test.describe('Quote in reply', () => {
     await expect(menu.getByRole('menuitem', { name: 'Copy' })).toBeVisible()
     await menu.getByRole('menuitem', { name: 'Cite' }).click()
 
-    const quote = page.locator(`${MESSAGE_INPUT} blockquote`)
-    await expect(quote).toContainText(snippet, { timeout: 5_000 })
+    const lines = page.locator(`${MESSAGE_INPUT} .cm-line`)
+    await expect(lines.first()).toHaveText(`> ${snippet}`, { timeout: 5_000 })
 
     await expect.poll(() =>
       page.evaluate((sel) => {
@@ -52,8 +52,7 @@ test.describe('Quote in reply', () => {
     ).toBe(true)
 
     await page.keyboard.type('my response')
-    await expect(quote).toContainText(snippet)
-    await expect(page.locator(`${MESSAGE_INPUT} blockquote >> text=my response`)).toHaveCount(0)
-    await expect(page.locator(`${MESSAGE_INPUT} p`).last()).toHaveText('my response')
+    await expect(lines.first()).toHaveText(`> ${snippet}`)
+    await expect(lines.last()).toHaveText('my response')
   })
 })
